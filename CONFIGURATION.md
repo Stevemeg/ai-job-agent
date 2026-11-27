@@ -8,9 +8,9 @@ The engines call `backend.llm.generate(prompt)` and never know which backend ser
 
 | `LLM_PROVIDER` | Condition | Provider | Default model |
 |---|---|---|---|
-| `auto` (default) | `GROQ_API_KEY` present (Streamlit Secrets or env) | **Groq** (hosted — production) | `llama-3.3-70b-versatile` |
+| `auto` (default) | `GROQ_API_KEY` present (Streamlit Secrets or env) | **Groq** (hosted — production) | `openai/gpt-oss-120b` |
 | `auto` (default) | No key | **Ollama** (localhost — development) | `mistral` |
-| `groq` | Needs `GROQ_API_KEY` (error without it) | **Groq** | `llama-3.3-70b-versatile` |
+| `groq` | Needs `GROQ_API_KEY` (error without it) | **Groq** | `openai/gpt-oss-120b` |
 | `ollama` | Ignores any `GROQ_API_KEY` | **Ollama** | `mistral` |
 | `fake` | Always | **Fake**: deterministic and offline, for CI and tests (`backend/llm/fake_provider.py`) | — |
 
@@ -37,7 +37,7 @@ If the key is missing AND Ollama isn't running, document generation shows a frie
 | Variable | Where | Default | Purpose |
 |---|---|---|---|
 | `GROQ_API_KEY` | Secrets / env | — | Enables Groq hosted inference |
-| `GROQ_MODEL` | Secrets / env | `llama-3.3-70b-versatile` | Override Groq model (production-tier IDs only) |
+| `GROQ_MODEL` | Secrets / env | `openai/gpt-oss-120b` | Override Groq model (production-tier IDs only) |
 | `GROQ_TIMEOUT` | env | `120` | Groq request timeout (s) |
 | `OLLAMA_TIMEOUT` | env | `480` | Local Ollama timeout (s); first call loads the model |
 | `OLLAMA_MODEL` | env | `mistral` | Override the local Ollama model (any model you have pulled, e.g. `qwen2.5:1.5b-instruct-fp16`) |
@@ -153,6 +153,6 @@ python -m backend.database.corpus status                # which source is active
 
 With no database, the collector dedupes into `data/jobs.json` on (company, normalized title) instead of appending.
 
-## Why `llama-3.3-70b-versatile`
+## Why `openai/gpt-oss-120b`
 
-Groq's **production-tier** list (preview models "may be discontinued at short notice" per Groq's deprecation policy). 70B-class instruction following matters here: the tailoring prompts demand strict JSON plus hard constraints ("do NOT add tools not in the original bullets") — smaller models are cheaper but violate constraints more often, and the validator would simply reject more of their output. It also supports `response_format: json_object`, eliminating markdown-fence parsing failures. Verified against [Groq's model docs](https://console.groq.com/docs/models) at implementation time; re-check that page before changing `GROQ_MODEL`.
+Groq shut down v1's `llama-3.3-70b-versatile` on 2026-08-16 (calls to it now fail with 404 `model_not_found`) and names `openai/gpt-oss-120b` as the replacement in its [deprecations list](https://console.groq.com/docs/deprecations). It is on Groq's **production-tier** list (preview models "may be discontinued at short notice" per Groq's deprecation policy) and is the largest model there: the tailoring prompts demand strict JSON plus hard constraints ("do NOT add tools not in the original bullets"), and the validator rejects whatever breaks them. `openai/gpt-oss-20b` is the cheaper production alternative. It supports `response_format: json_object`, eliminating markdown-fence parsing failures. It is a reasoning model: the reasoning comes back in a separate field (the JSON answer is parsed alone), and its tokens count toward the tokens-per-minute limit. Verified against [Groq's model docs](https://console.groq.com/docs/models) on 2026-11-27; re-check that page before changing `GROQ_MODEL`.

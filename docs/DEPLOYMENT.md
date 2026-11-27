@@ -5,7 +5,7 @@
 The engines call `backend.llm.generate(prompt)`; the provider is selected automatically:
 
 ```
-GROQ_API_KEY present  →  Groq  (llama-3.3-70b-versatile, hosted)
+GROQ_API_KEY present  →  Groq  (openai/gpt-oss-120b, hosted)
 otherwise             →  Ollama (mistral, localhost — dev only)
 ```
 

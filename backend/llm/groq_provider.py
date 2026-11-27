@@ -1,15 +1,20 @@
 """Groq provider -- hosted inference for deployment.
 
-MODEL CHOICE: llama-3.3-70b-versatile.
+MODEL CHOICE: openai/gpt-oss-120b.
+- Groq shut down v1's llama-3.3-70b-versatile on 2026-08-16 (requests now
+  get 404 model_not_found) and names openai/gpt-oss-120b as its
+  replacement (https://console.groq.com/docs/deprecations).
 - Listed in Groq's PRODUCTION tier (not preview -- preview models "may be
   discontinued at short notice" per Groq's docs), verified against
-  https://console.groq.com/docs/models at implementation time.
-- 70B-class instruction following: the tailoring prompts demand strict
-  JSON and precise constraint-following ("do NOT add tools not in the
-  original") -- the smaller llama-3.1-8b-instant is cheaper but measurably
-  looser on constraints, and the validator would just reject more output.
+  https://console.groq.com/docs/models on 2026-11-27.
+- The largest production model: the tailoring prompts demand strict JSON
+  and precise constraint-following ("do NOT add tools not in the
+  original"). openai/gpt-oss-20b is the cheaper production alternative.
 - Supports response_format json_object, eliminating the markdown-fence
-  failure mode entirely.
+  failure mode entirely. It is a reasoning model: Groq returns the
+  reasoning in a separate `reasoning` field, so `content` is the JSON
+  answer alone; reasoning tokens count as completion tokens (and toward
+  the tokens-per-minute limit).
 Override without code changes: GROQ_MODEL in Streamlit Secrets or env.
 """
 from __future__ import annotations
@@ -21,7 +26,7 @@ import requests
 from .provider import LLMUnavailableError, parse_json_output
 
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
-DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile"
+DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b"
 GROQ_TIMEOUT = int(os.environ.get("GROQ_TIMEOUT", "120"))
 
 

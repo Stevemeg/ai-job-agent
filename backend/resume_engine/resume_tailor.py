@@ -38,7 +38,7 @@ from ..llm import generate as llm_generate, LLMUnavailableError
 from .validate_tailored import validate_project, print_report
 
 # None = "the provider's default": Ollama serves mistral locally; Groq
-# serves llama-3.3-70b-versatile in deployment (see backend/llm/).
+# serves openai/gpt-oss-120b in deployment (see backend/llm/).
 # Model IDs are provider-specific, so nothing here should assume one.
 DEFAULT_MODEL = None
 DOCX_SCRIPT = Path(__file__).resolve().parent / "generate_resume_docx.js"

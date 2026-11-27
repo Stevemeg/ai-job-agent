@@ -69,7 +69,7 @@ ARTIFACT_FILES = {"resume_docx": "resume.docx",
                   "cover_letter_txt": "cover_letter.txt",
                   "jd_requirements": "jd_requirements.json"}
 PACKET_FILE = "packet.json"
-# The provider's default model (Groq: llama-3.3-70b-versatile, Ollama:
+# The provider's default model (Groq: openai/gpt-oss-120b, Ollama:
 # mistral), as for the UI and CLIs.
 MODEL = None
 DECISION_ACTIONS = ("approve", "decline", "edit", "expire")

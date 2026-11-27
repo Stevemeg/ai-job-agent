@@ -81,7 +81,7 @@ It understands the candidate first (health score, skill gaps, career fit), then 
 - **One-click, in-app resume tailoring** from any job card: JD analysis → LLM rewrite → validation → downloadable ATS-safe `.docx`, with a per-project truthfulness report
 - **Deterministic hallucination validator:** every tailored bullet is checked against the original resume; fabricated tools or metrics are flagged and the project falls back to truthful originals
 - Cover letter generation (in-app, with inline preview) behind the same truthfulness gate
-- **Dual LLM backend, auto-selected:** Ollama/Mistral locally (fully private), Groq `llama-3.3-70b-versatile` in deployment — same prompts, same validator either way
+- **Dual LLM backend, auto-selected:** Ollama/Mistral locally (fully private), Groq `openai/gpt-oss-120b` in deployment — same prompts, same validator either way
 - **Application Tracker:** event-sourced pipeline (saved → applied → interview → offer) with notes and timelines; every event snapshots the match score — the training data for future learning-to-rank
 
 ##  Design Principles
@@ -272,7 +272,7 @@ Folder-by-folder purpose: **[docs/DEVELOPER_GUIDE.md](docs/DEVELOPER_GUIDE.md)**
 
 Python 3.11 · sentence-transformers (`all-MiniLM-L6-v2`) · scikit-learn · PyMuPDF · Streamlit · Node.js + docx.js (ATS-safe documents) · PostgreSQL 16 + SQLAlchemy · Docker Compose
 
-**LLM (auto-selected per environment):** Ollama + Mistral 7B locally (fully private — resume never leaves your machine) · **Groq `llama-3.3-70b-versatile`** in deployment via `GROQ_API_KEY` in Streamlit Secrets. Same prompts, same hallucination validator, same exports either way — see [CONFIGURATION.md](CONFIGURATION.md).
+**LLM (auto-selected per environment):** Ollama + Mistral 7B locally (fully private — resume never leaves your machine) · **Groq `openai/gpt-oss-120b`** in deployment via `GROQ_API_KEY` in Streamlit Secrets. Same prompts, same hallucination validator, same exports either way — see [CONFIGURATION.md](CONFIGURATION.md).
 
 ## 📈 Project Maturity
 
