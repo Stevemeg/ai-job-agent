@@ -11,7 +11,9 @@ Life of a task:
                          fail(), attempts >= max_attempts --> dead
           lease expired on its final attempt, found by claim() --> dead
           defer(): back to queued at now() + the stated wait, the attempt
-                   given back (Phase 7: rate limits), within a per-task cap
+                   given back (Phase 7: rate limits), within a per-task cap;
+                   budget=True (Phase 8: the daily token budget is spent):
+                   until the next day, outside the cap
 
 - Leases: claim() sets lease_expires_at = now() + lease_s; the worker
   heartbeats to extend it. A running task whose lease has expired is
@@ -327,6 +329,19 @@ def fail(task_id: int, worker_id: str, error: str) -> bool:
 
 
 _DEFER_LOCK = text(f"SELECT deferred_s FROM tasks {_FENCE} FOR UPDATE")
+_DEFER_BUDGET = text(f"""
+    UPDATE tasks SET
+        status = 'queued',
+        attempts = GREATEST(attempts - 1, 0),
+        budget_deferrals = budget_deferrals + 1,
+        run_after = now() + make_interval(secs => CAST(:delay AS double precision)),
+        locked_by = NULL,
+        lease_expires_at = NULL,
+        last_error = :error,
+        updated_at = now()
+    {_FENCE}
+    RETURNING attempts, budget_deferrals, run_after
+""")
 _DEFER = text(f"""
     UPDATE tasks SET
         status = 'queued',
@@ -357,12 +372,27 @@ def deferral_delay(exc: BaseException | None) -> float | None:
     return None
 
 
+def is_budget_deferral(exc: BaseException | None) -> bool:
+    """True if the exception (or one along its chain) says the daily token
+    budget is spent (`budget_deferral = True`: backend.llm's
+    LLMBudgetExceededError)."""
+    seen = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        if getattr(exc, "budget_deferral", False) is True:
+            return True
+        exc = exc.__cause__ or exc.__context__
+    return False
+
+
 def defer(task_id: int, worker_id: str, delay_s: float, error: str, *,
-          max_total_s: float = DEFAULT_MAX_DEFER_S) -> str:
+          max_total_s: float = DEFAULT_MAX_DEFER_S, budget: bool = False) -> str:
     """Put a running task back in the queue for `delay_s` seconds WITHOUT
     using up its attempt (claim() counted one; this gives it back), because
     it was told to wait (a rate limit), not because it failed. deferrals and
-    deferred_s record it. Returns:
+    deferred_s record it. budget=True (the daily token budget is spent) is
+    not capped and counts in budget_deferrals instead, so a day's wait never
+    uses up the rate-limit cap. Returns:
 
       "deferred"  done
       "cap"       deferred_s + delay_s would exceed max_total_s: nothing
@@ -379,6 +409,13 @@ def defer(task_id: int, worker_id: str, delay_s: float, error: str, *,
         if waited is None:
             _rejected("defer", task_id, worker_id)
             return "fenced"
+        if budget:
+            row = conn.execute(_DEFER_BUDGET, {**params, "delay": delay_s,
+                                               "error": error}).mappings().one()
+            log.warning("task %s deferred %.0fs to %s: the daily token budget is spent "
+                        "(budget deferral %d), attempt given back", task_id, delay_s,
+                        row["run_after"].isoformat(), row["budget_deferrals"])
+            return "deferred"
         if float(waited) + delay_s > float(max_total_s):
             log.warning("task %s: rate-limited again after %.0fs deferred; the cap is "
                         "%.0fs, so this attempt fails", task_id, waited, max_total_s)

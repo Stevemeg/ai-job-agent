@@ -21,6 +21,10 @@ AGENT_FOLLOW_UP_DAYS ago with no reply logged since, with the follow-up
 Gmail draft if one was made (never sent). Logging the reply in the
 Tracker takes one off the list.
 
+Daily token budget (Phase 8): with AGENT_DAILY_TOKEN_BUDGET set, the
+Inbox says how much of today's budget is spent and how many application
+tasks wait for tomorrow's (they resume where they stopped).
+
 Memory (Phase 6): what the agent remembers about your preferences, stated
 by you or learned from your decisions, with the evidence behind each one.
 Edit, deactivate or delete them here (backend.agent.memory, the same
@@ -80,6 +84,22 @@ def jd_term_lines(artifacts: dict) -> list[str]:
         if named:
             lines.append(f"Cover letter, paragraph {r['paragraph']}: {', '.join(named)}")
     return lines
+
+
+def budget_line(status: dict | None) -> str | None:
+    """The daily token budget in one sentence (None when no budget is set)."""
+    if not status or not status.get("budget"):
+        return None
+    line = (f"LLM budget today: {status['used_today']:,} of {status['budget']:,} tokens "
+            "used (resets at midnight, Asia/Kolkata).")
+    n = status.get("waiting_tasks") or 0
+    tasks = f"{n} task waits" if n == 1 else f"{n} tasks wait"
+    if status.get("exhausted"):
+        line += (f" The budget is spent: {tasks} for tomorrow's budget and "
+                 f"{'resumes where it' if n == 1 else 'resume where they'} stopped.")
+    elif n:
+        line += f" {tasks} for tomorrow's budget."
+    return line
 
 
 def _where(item_id) -> str:
@@ -457,6 +477,13 @@ def render(profile: dict) -> None:
     notice = st.session_state.pop("inbox_notice", None)
     if notice:
         st.success(notice)
+    try:
+        from backend.llm import usage
+        budget = budget_line(usage.budget_status())
+    except Exception:                                       # noqa: BLE001
+        budget = None
+    if budget:
+        (st.warning if "spent" in budget else st.caption)(budget)
     st.markdown(f"**{len(apps)}** application{'s' if len(apps) != 1 else ''} awaiting "
                 "your decision, best match first. Approving prepares the packet (and "
                 "at most a Gmail draft); nothing is ever sent or submitted.")

@@ -103,5 +103,11 @@ def generate(prompt: str, model: str | None = None):
     """The only function engines should call.
 
     model=None means "the provider's default" -- model IDs are
-    provider-specific, so callers should pass one only deliberately."""
+    provider-specific, so callers should pass one only deliberately.
+
+    Phase 8: inside a worker task, the daily token budget is checked first
+    (usage.check_budget: LLMBudgetExceededError defers the task to the
+    next day); every provider records its call's tokens (usage.record)."""
+    from .usage import check_budget
+    check_budget(prompt)
     return get_provider().generate(prompt, model=model)

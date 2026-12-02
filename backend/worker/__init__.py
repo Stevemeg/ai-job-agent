@@ -32,7 +32,9 @@ Phase 8: every log line written while a task runs carries its task_id,
 kind, application_id and thread_id (backend.ops.logs, JSON by default),
 the stored error text has secrets masked, and run_forever() keeps this
 process's row in process_heartbeats fresh (backend.ops.heartbeat; GET
-/readyz and the compose healthcheck read it).
+/readyz and the compose healthcheck read it). A task that hits the daily
+token budget (AGENT_DAILY_TOKEN_BUDGET) is deferred to the next day,
+apart from the rate-limit cap.
 
 Dead handlers, `dead_handler(payload: dict, last_error: str | None)`, run
 once a task of their kind is dead: its final attempt raised, or a worker
@@ -272,20 +274,22 @@ class Worker:
                           lease_lost=threading.Event())
         beat = _Heartbeat(task.id, self.worker_id, self.lease_s, ctx.lease_lost)
         beat.start()
-        result, error, delay = None, None, None
+        result, error, delay, budget = None, None, None, False
         try:
             result = self.handlers[task.kind](task.payload, ctx)
             json.dumps(result)            # unserializable -> a failed attempt
         except Exception as exc:                            # noqa: BLE001
             error = _format_error(exc)
             delay = taskqueue.deferral_delay(exc)
+            budget = taskqueue.is_budget_deferral(exc)
         finally:
             beat.stop()
 
         if error is not None and delay is not None:
-            # A rate limit: wait as told, without using up the attempt.
+            # A rate limit: wait as told, without using up the attempt. The
+            # daily token budget waits for tomorrow, outside the cap.
             state = taskqueue.defer(task.id, self.worker_id, delay, error,
-                                    max_total_s=self.max_defer_s)
+                                    max_total_s=self.max_defer_s, budget=budget)
             if state != "cap":
                 return RunResult(task_id=task.id, kind=task.kind, attempt=task.attempts,
                                  outcome="deferred" if state == "deferred" else "fenced",

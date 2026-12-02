@@ -24,6 +24,7 @@ from .core import (
     complete,
     defer,
     deferral_delay,
+    is_budget_deferral,
     enqueue,
     fail,
     get_task,
@@ -34,5 +35,6 @@ from .core import (
 __all__ = [
     "BACKOFF_BASE_S", "BACKOFF_CAP_S", "DEFAULT_MAX_DEFER_S", "ClaimedTask",
     "ConcurrencyConflict", "TaskQueueError", "claim", "complete", "defer",
-    "deferral_delay", "enqueue", "fail", "get_task", "heartbeat", "latest_task",
+    "deferral_delay", "enqueue", "fail", "get_task", "heartbeat", "is_budget_deferral",
+    "latest_task",
 ]
