@@ -78,6 +78,45 @@ _COMMON_WORDS = {
     "ensuring", "dependencies",
 }
 
+# Phase 8: ordinary resume action verbs. A tailored bullet starts with one,
+# capitalized, and a verb missing from _COMMON_WORDS was flagged as a
+# possible tool whenever the original lacked its stem ("Provided" in three
+# of the five Phase 7 Groq drafts). Audited against the validator: every
+# verb below was flagged that way, and none is a tool, company or taxonomy
+# name. (Verbs are not what this validator checks; the claim verifier
+# judges what a bullet says the candidate did.)
+_ACTION_VERBS = {
+    "provided", "provides", "supported", "supports", "managed", "maintained",
+    "collaborated", "conducted", "analyzed", "analysed", "researched", "documented",
+    "monitored", "configured", "migrated", "refactored", "debugged", "prototyped",
+    "scaled", "modeled", "modelled", "visualized", "visualised", "cleaned",
+    "preprocessed", "processed", "extracted", "explained", "explains", "predicted",
+    "predicts", "forecasted", "estimated", "computed", "calculated", "simulated",
+    "measured", "profiled", "boosted", "cut", "lowered", "raised", "grew", "expanded",
+    "minimized", "maximized", "wrote", "worked", "contributed", "coordinated",
+    "presented", "published", "mentored", "organized", "organised", "owned", "drove",
+    "launched", "shipped", "released", "identified", "investigated", "resolved", "fixed",
+    "reviewed", "wrapped", "packaged", "containerized", "containerised", "orchestrated",
+    "served", "serves", "exposed", "benchmarked", "tuned", "fine-tuned", "finetuned",
+    "labeled", "labelled", "annotated", "curated", "collected", "scraped", "parsed",
+    "indexed", "encoded", "embedded", "ranked", "classified", "segmented", "detected",
+    "handled", "added", "made", "used", "uses", "set", "ran", "runs", "adapted",
+    "assembled", "authored", "compiled", "converted", "defined", "demonstrated",
+    "derived", "devised", "directed", "executed", "facilitated", "formulated",
+    "gathered", "guided", "hosted", "incorporated", "initiated", "installed",
+    "introduced", "learned", "modified", "operated", "performed", "planned",
+    "programmed", "proposed", "queried", "rebuilt", "redesigned", "reworked",
+    "restructured", "revamped", "rewrote", "scheduled", "secured", "simplified",
+    "solved", "standardized", "studied", "summarized", "supervised", "taught",
+    "transformed", "translated", "updated", "upgraded", "wired", "combined", "compared",
+    "connected", "consolidated", "customized", "drafted", "enforced", "fetched",
+    "filtered", "generalized", "grounded", "instrumented", "mapped", "merged",
+    "normalized", "ported", "quantized", "retrained", "sampled", "scored", "shortened",
+    "split", "stored", "streamed", "surfaced", "tracked", "unified", "vectorized",
+    "chunked", "cached", "lets", "enables",
+}
+_COMMON_WORDS |= _ACTION_VERBS
+
 # Term looks "tech-like" if: ALL-CAPS acronym (2+ chars), internal capitals
 # (CamelCase / mixed), digit+letter mix (e.g. "GPT-4"), or dotted/hyphenated
 # tech tokens (e.g. "scikit-learn", "node.js").
