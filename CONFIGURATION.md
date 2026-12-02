@@ -66,7 +66,16 @@ If the key is missing AND Ollama isn't running, document generation shows a frie
 | `AGENT_FOLLOW_UP_DAYS` | env / `.env` (worker and API) | `7` | A follow-up is due this many days after you log `applied`, unless a reply is logged first. Read when `applied` is logged, so the API (or the Tracker UI) process needs it too |
 | `GMAIL_CREDENTIALS_FILE` | env / `.env` (worker) | — | Path of a Google OAuth **Desktop app** client JSON. Gmail drafts are on only when this is set |
 | `GMAIL_TOKEN_FILE` | env / `.env` (worker) | `data/secrets/gmail_token.json` | Where the OAuth token is written and read (gitignored) |
-| `API_TOKEN` | env / `.env` (API) | — | When set, every mutating API endpoint needs `Authorization: Bearer <API_TOKEN>` (401 otherwise). Unset: no check, so never expose the API beyond localhost without it |
+| `API_TOKEN` | env / `.env` (API) | — | When set, every mutating API endpoint needs `Authorization: Bearer <API_TOKEN>` (401 otherwise). Unset: no check, so the API **refuses to listen beyond localhost** without it (`python -m backend.api --host 0.0.0.0` exits 2; Phase 8). Docker Compose requires it |
+| `AGENT_DAILY_TOKEN_BUDGET` | env / `.env` (worker) | `0` (off) | Tokens per day (midnight to midnight, Asia/Kolkata) the agent may spend. Over it, an application task is deferred to the next day, not failed ([budget](#the-daily-token-budget)). UI and CLI calls count toward it but are never blocked |
+| `LOG_FORMAT` | env (worker, scheduler, API) | `json` | `json`: one JSON object per line with `task_id`, `kind`, `application_id`, `thread_id`; `text`: the previous format. Secrets are masked either way |
+| `HEARTBEAT_INTERVAL_S` | env (worker, scheduler) | `15` | How often each worker and scheduler process writes its heartbeat row |
+| `READY_HEARTBEAT_MAX_AGE_S` | env (API) | `120` | `GET /readyz`: a worker and a scheduler leader must have beaten within this many seconds |
+| `READY_MAX_QUEUE_LAG_S` | env (API) | `900` | `GET /readyz`: the oldest due task may wait at most this long |
+| `MAINTENANCE_CRON` | env / `.env` (scheduler) | `30 3 * * *` | When the daily maintenance task is queued (Asia/Kolkata; 03:30 IST) |
+| `MAINTENANCE_DRY_RUN` | env / `.env` (scheduler) | `false` | `true`: the scheduled maintenance runs only report what they would free |
+| `RETENTION_SUCCEEDED_DAYS` / `RETENTION_DEAD_DAYS` | env (worker) | `30` / `90` | Maintenance deletes succeeded / dead tasks finished longer ago than this |
+| `RETENTION_LLM_USAGE_DAYS` / `RETENTION_HEARTBEAT_DAYS` | env (worker) | `90` / `7` | Maintenance deletes `llm_usage` rows / heartbeats of processes gone this long |
 
 ## Scheduled scans
 
@@ -175,3 +184,83 @@ Without a database (the hosted demo) there is no limiter, and a 429 shows the sa
 ## Why `openai/gpt-oss-120b`
 
 Groq shut down v1's `llama-3.3-70b-versatile` on 2026-08-16 (calls to it now fail with 404 `model_not_found`) and names `openai/gpt-oss-120b` as the replacement in its [deprecations list](https://console.groq.com/docs/deprecations). It is on Groq's **production-tier** list (preview models "may be discontinued at short notice" per Groq's deprecation policy) and is the largest model there: the tailoring prompts demand strict JSON plus hard constraints ("do NOT add tools not in the original bullets"), and the validator rejects whatever breaks them. `openai/gpt-oss-20b` is the cheaper production alternative. It supports `response_format: json_object`, eliminating markdown-fence parsing failures. It is a reasoning model: the reasoning comes back in a separate field (the JSON answer is parsed alone), and its tokens count toward the tokens-per-minute limit. Verified against [Groq's model docs](https://console.groq.com/docs/models) on 2026-11-27; re-check that page before changing `GROQ_MODEL`.
+
+## Operations (Phase 8)
+
+### Health and readiness
+
+- `GET /healthz` is **liveness**: the API process answers (no database call).
+- `GET /readyz` is **readiness** of the always-on agent: 200 only when the
+  database answers, a worker wrote a heartbeat within
+  `READY_HEARTBEAT_MAX_AGE_S` (120 s), a scheduler holding the leader lock
+  did too, and the oldest due task has waited at most `READY_MAX_QUEUE_LAG_S`
+  (900 s). It returns every check either way (503 when one fails), plus the
+  daily token budget as detail.
+- The worker and the scheduler write their heartbeat (`process_heartbeats`)
+  every `HEARTBEAT_INTERVAL_S`. The compose healthchecks run
+  `python -m backend.ops.health worker|scheduler`, which wants *this
+  container's* process to have beaten within the window.
+
+### Logs and metrics
+
+- Logs are JSON lines by default (`LOG_FORMAT=text` for the old format). A
+  task's every line carries `task_id`, `kind`, `application_id` and
+  `thread_id`, including the lines its LangGraph nodes write.
+- `GET /metrics` serves Prometheus text, read from Postgres at scrape time
+  (no metrics server, no push gateway): `aja_queue_tasks{kind,status}`,
+  `aja_queue_lag_seconds`, `aja_task_duration_seconds` (histogram per
+  kind), `aja_task_rate_limit_deferrals_total`,
+  `aja_task_budget_deferrals_total`, `aja_llm_calls_total` and
+  `aja_llm_tokens_total{provider,step,type}`, `aja_llm_tokens_today`,
+  `aja_applications{status}`, `aja_applications_needs_review_ratio` and
+  `aja_process_heartbeat_age_seconds`. Every LLM call's tokens are
+  recorded in `llm_usage` with its step (`cover_letter`,
+  `verify_letter_claims`, ...).
+
+### The daily token budget
+
+`AGENT_DAILY_TOKEN_BUDGET` (off by default) caps what the agent spends per
+day. Before every LLM call made inside a worker task, today's usage (every
+process, midnight to midnight Asia/Kolkata) plus the call's prompt
+estimate is checked against it. Over budget, the task is **deferred to the
+next day**: the attempt is given back, `tasks.budget_deferrals` counts it,
+the wait is not capped like a rate limit, and the application resumes at
+the step it stopped in. The Inbox shows today's usage and how many tasks
+wait; `/readyz` and `/metrics` show it too. A call that is allowed can
+still overshoot by its own completion (the check estimates the prompt).
+
+### Maintenance and retention
+
+The scheduler queues one `maintenance` task a day (`MAINTENANCE_CRON`).
+It deletes succeeded tasks after `RETENTION_SUCCEEDED_DAYS` and dead ones
+after `RETENTION_DEAD_DAYS`; the LangGraph checkpoints of finished threads
+(applications declined, expired, ready to apply, email drafted or failed,
+and finished agent runs), **keeping each thread's latest checkpoint** so
+it can still be read and resumed; job scores of cache keys and profile
+hashes other than the current and the previous one (rows an application
+points at stay); and old usage and heartbeat rows. Run it by hand, or see
+what it would free:
+
+```bash
+python -m backend.ops.retention --dry-run
+```
+
+### Retrying a decision
+
+A decision whose task died after it was applied (for example Gmail was
+down while the draft was made) is listed in the Inbox under "Decisions
+that did not finish". **Retry** (or `POST
+/v1/applications/{id}/decision/retry`) resumes it where it stopped:
+nothing is done twice and the Gmail draft stays exactly-once.
+
+### Security
+
+- The API refuses to listen on anything but localhost without
+  `API_TOKEN` (`python -m backend.api`, which the image and compose use,
+  exits 2; a direct `uvicorn --host 0.0.0.0` run fails at startup).
+- Compose requires `API_TOKEN` and publishes the API, the UI and the
+  database on `127.0.0.1` only. The UI has no login and can approve
+  decisions: publish it on another interface only behind your own auth.
+- Logs never carry `GROQ_API_KEY`, `API_TOKEN`, the database password or
+  the Gmail tokens: both log formats mask them, and the bearer token,
+  Groq key and Google token shapes, wherever they appear.

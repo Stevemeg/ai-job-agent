@@ -50,9 +50,10 @@ Docker Desktop does not auto-start on Windows by default — enable "Start Docke
 ## One-Command Full Stack (Docker Compose)
 
 ```bash
+cp .env.example .env          # set API_TOKEN (required), GROQ_API_KEY, AGENT_ENABLED
 docker compose up --build
 # UI:  http://localhost:8501
-# API: http://localhost:8000/docs
+# API: http://localhost:8000/docs   (GET /readyz, GET /metrics)
 # DB:  localhost:5432
 
 # First run only: seed the database corpus the worker ranks against
@@ -64,7 +65,9 @@ One shared image serves the API, UI, **worker** and **scheduler** (same engines,
 
 - `./data` and `./uploads` are **bind-mounted** — profiles, corpora, and rankings persist on the host and stay shared with host-side CLI runs
 - The embedding model caches in a named `models` volume (`HF_HOME=/models`) — the ~90 MB download happens once, not per container
-- The API waits for Postgres via healthcheck (`condition: service_healthy`); its own `/healthz` backs the container healthcheck
+- The API waits for Postgres via healthcheck (`condition: service_healthy`); its own `/healthz` backs the container healthcheck. **Phase 8:** the worker and scheduler healthchecks run `python -m backend.ops.health worker|scheduler` (this container's heartbeat under 2 minutes), the UI's hits Streamlit's `/_stcore/health`, and `GET /readyz` is the whole stack's readiness
+- **Phase 8 security:** `API_TOKEN` is required (compose stops with a message without it; the API won't listen on 0.0.0.0 without one), and the API, UI and database are published on `127.0.0.1` only — the UI has no login and can approve decisions. Publish elsewhere deliberately, behind your own auth
+- **Phase 8 operations:** logs are JSON lines carrying `task_id` / `application_id` / `thread_id` (`LOG_FORMAT=text` for the old format); the scheduler queues a daily `maintenance` task (`MAINTENANCE_CRON`) that prunes old tasks, finished threads' checkpoints and stale job scores ([CONFIGURATION.md](../CONFIGURATION.md#maintenance-and-retention)); `AGENT_DAILY_TOKEN_BUDGET` caps the agent's daily LLM spend
 - `requirements-docker.txt` is a curated runtime set, not the dev-machine freeze — smaller, Linux-clean image
 - **Ollama stays host-side** (resume tailoring / cover letters are CLI workflows); `backend/database/docker-compose.yml` still works standalone for DB-only development
 - Credentials override via `.env` at the repo root (`DB_USER` / `DB_PASSWORD` / `DB_NAME`)
@@ -152,7 +155,7 @@ Add before exposing publicly: `API_TOKEN` for the API's mutating endpoints (and 
 2. **Workers** — ranking runs on the Postgres task queue and `python -m backend.worker` (done in v2 Phase 2; a Postgres queue was chosen over Celery/RQ, see ADR-001). LLM document generation moves onto the same queue next
 3. **Storage** — profiles → Postgres; job corpus → Postgres + precomputed embedding index (encode corpus once per refresh, not per user)
 4. **LLM serving** — pool of Ollama instances or a hosted-model API; if hosted, the "resume never leaves the device" promise changes and must be disclosed prominently
-5. **Observability** — parse-confidence distributions, gate-pass rates, and validator flag rates are the natural health metrics; log them per run
+5. **Observability** — done in v2 Phase 8 for the agent: JSON logs with task context, `GET /metrics` (queue, durations, tokens, needs_review rate) and `GET /readyz`. Parse-confidence distributions and gate-pass rates are the natural next metrics
 
 ## Data & Privacy Notes
 

@@ -5,9 +5,15 @@
 Run from project root:
 
 ```bash
-uvicorn backend.api.app:app --reload
+python -m backend.api                      # 127.0.0.1:8000, JSON logs
+# or, for development: uvicorn backend.api.app:app --reload
 # interactive docs: http://localhost:8000/docs
 ```
+
+`python -m backend.api --host 0.0.0.0` (what the image and compose run)
+**refuses to start without `API_TOKEN`** (exit 2), and a direct
+`uvicorn ... --host 0.0.0.0` run fails at startup: without a token every
+mutating endpoint is open (Phase 8, `backend/api/bind.py`).
 
 Design rules: routers contain no business logic (every endpoint is a thin adapter over a tested engine function); heavy imports (torch, PyMuPDF, SQLAlchemy) are deferred so the API boots instantly and non-dependent routes work when Postgres/Ollama are down; everything is versioned under `/v1`; `/healthz` exposes `formula_version` so clients can detect scoring-regime changes.
 
@@ -15,10 +21,14 @@ Design rules: routers contain no business logic (every endpoint is a thin adapte
 
 | Method | Path | Backing function | Description |
 |---|---|---|---|
-| GET | `/healthz` | — | Liveness + `formula_version` |
+| GET | `/healthz` | — | Liveness + `formula_version` (no database call) |
+| GET | `/readyz` | `ops.health.readiness` | Readiness of the always-on agent: 200 with the database reachable, a worker heartbeat under 2 minutes, a scheduler leader and the queue lag under `READY_MAX_QUEUE_LAG_S`; 503 otherwise. Every check's detail either way, plus the daily token budget ([details](#health-metrics-and-retries-phase-8)) |
+| GET | `/metrics` | `ops.metrics.render` | Prometheus text: queue depth and lag, task durations, rate-limit and budget deferrals, LLM calls and tokens by provider and step, applications and the needs_review rate, heartbeat ages |
 | POST | `/v1/resumes` | `resume_parser.api.parse_resume_pdf` | Upload PDF → parsed profile + parse confidence |
 | GET | `/v1/profile` | — | Current profile |
-| PUT | `/v1/profile` | `resume_parser.api.save_profile` | Save user-corrected profile (Review & Edit) |
+| PUT | `/v1/profile` | `resume_parser.api.save_profile` | Save user-corrected profile (Review & Edit). Phase 8: the profile carries `experience` ({title, company, dates, location, bullets}) |
+| PUT | `/v1/profile/education` | `resume_parser.api.save_profile` | Replace just the education entries (Phase 8) |
+| PUT | `/v1/profile/experience` | `resume_parser.api.save_profile` | Replace just the jobs and internships (Phase 8); the prompts, validators and claim verifier read them, the resume renders them as written |
 | GET | `/v1/profile/health` | `analysis.resume_health.compute_health` | Health score + breakdown + findings |
 | GET | `/v1/profile/gaps` | `analysis.skill_gap.compute_skill_gaps` | Role-weighted skill gaps |
 | GET | `/v1/profile/careers` | `analysis.career_recommender.recommend_careers` | Role fits + evidence + missing |
@@ -34,6 +44,7 @@ Design rules: routers contain no business logic (every endpoint is a thin adapte
 | GET | `/v1/applications/{id}` | `agent.store.get_application` | Status, score, validator reports, task state, artifact list; why it matched, the documents' text, the packet, actions and decisions ([details](#approval-gate-phase-5)) |
 | GET | `/v1/applications/{id}/artifacts/{kind}` | — | Download one drafted file (or the packet) |
 | POST | `/v1/applications/{id}/decision` | `agent.decisions.submit_decision` → worker runs `agent.application_graph.run_decision_task` | Approve / decline / edit the version you reviewed (202). 409 if it isn't awaiting approval at that version or was already decided; 422 for a flagged edit without `acknowledge_flags`; 503 without a database ([details](#approval-gate-phase-5)) |
+| POST | `/v1/applications/{id}/decision/retry` | `agent.decisions.retry_decision` → worker runs `agent.application_graph.run_decision_task` | Phase 8: re-drive the latest decision when its task died **after** it was applied (202, with `retry`). It resumes where it stopped; the packet and the Gmail draft stay exactly-once. 409 when nothing failed or it is being applied |
 | GET | `/v1/tracker` | `database.tracker.get_tracked_jobs` | Tracked applications with derived status |
 | POST | `/v1/tracker/events` | `database.events.log_outcome` | Log save/applied/interview/rejected/offer/dismiss. Phase 6: `applied` for a job the agent has an application for queues its follow-up; a later outcome clears a due one ([details](#follow-ups)) |
 | GET | `/v1/memories` | `agent.memory.list_memories` | What the agent remembers: every memory with its provenance (`stated` / `learned`) and evidence (`kind`, `active`, `provenance` filters) ([details](#memory)) |
@@ -42,7 +53,7 @@ Design rules: routers contain no business logic (every endpoint is a thin adapte
 | DELETE | `/v1/memories/{id}` | `agent.memory.delete` | Remove a memory (204, 404) |
 | GET | `/v1/ltr/export` | `ltr.export.export_rows` | The learning-to-rank dataset as CSV ([details](#learning-to-rank-export)); 503 without a database |
 
-**Auth.** With `API_TOKEN` set, every mutating endpoint (`POST`/`PUT`/`PATCH`/`DELETE`) needs `Authorization: Bearer <API_TOKEN>`, else 401. Without it nothing is checked, so **never expose the API beyond localhost or a private network without `API_TOKEN`**. Reads stay unauthenticated even with a token, and they include personal documents (`GET /v1/applications/{id}/artifacts/...`), so keep the API off the public internet either way ([DEPLOYMENT.md](DEPLOYMENT.md#approval-gate-and-gmail-drafts)).
+**Auth.** With `API_TOKEN` set, every mutating endpoint (`POST`/`PUT`/`PATCH`/`DELETE`) needs `Authorization: Bearer <API_TOKEN>`, else 401. Without it nothing is checked, so the API **refuses to listen beyond localhost without `API_TOKEN`** (Phase 8). Reads stay unauthenticated even with a token, and they include personal documents (`GET /v1/applications/{id}/artifacts/...`), so keep the API off the public internet either way ([DEPLOYMENT.md](DEPLOYMENT.md#approval-gate-and-gmail-drafts)).
 
 ## Rankings on the task queue
 
@@ -237,6 +248,30 @@ Phase 7, both validators (`backend/resume_engine/truthtext.py`): the text and th
 **Claim verifier.** Every validator report (`validator.resume`, `validator.cover_letter`, and each artifact's `report`) has `claims`: `{id, claim, category, label, model_label, evidence_quote, reason}` per claim, where `id` is `p<n>` (letter paragraph) or `r<project>.<bullet>` (resume), `category` one of skill, tool, metric, degree, employer, availability, performance, other, and `label` the final verdict after the guard (`SUPPORTED` only if `evidence_quote` is in your profile verbatim and holds the claim's numbers). `ok` is false on any unsupported claim. `documents.claims` has the current version's claims; an edit removes the edited text's claims (no LLM call). The fixture is `tests/fixtures/claim_verifier/`.
 
 **Company names.** `company` is the ATS board slug (the corpus key, unchanged); `company_display` (additive, on every application) is the name letters use: the board's name from Greenhouse, a configured name for Lever and Ashby, else the slug. Titles are returned trimmed.
+
+## Health, metrics and retries (Phase 8)
+
+`GET /readyz`:
+
+```json
+{"ready": true, "checks": {
+  "database": {"ok": true},
+  "worker": {"ok": true, "alive": 1, "newest_age_s": 4.2, "max_age_s": 120.0},
+  "scheduler": {"ok": true, "alive": 1, "leader": "host:41:3f9a1c2b", "age_s": 9.8, "max_age_s": 120.0},
+  "queue": {"ok": true, "due": 0, "deferred": 1, "running": 1, "lag_s": 0, "max_lag_s": 900.0},
+  "llm_budget": {"ok": true, "budget": 200000, "used_today": 41250, "remaining": 158750,
+                 "exhausted": false, "waiting_tasks": 0, "day_start": "...", "resets_at": "..."}}}
+```
+
+`GET /metrics` (Prometheus text format 0.0.4) is computed from Postgres at
+scrape time, so it covers every process; counters are sums over the rows
+retention keeps (a pruning run looks like a counter reset).
+
+`POST /v1/applications/{id}/decision/retry` answers like a decision
+(`DecisionAccepted`, plus `retry`: 1 for the first retry). The new task's
+idempotency key is `decision:<approval_id>:retry:<n>`; the error on the
+application is cleared when it succeeds. A decision that died **before**
+it was applied is still removed (decide again) and is not retryable.
 
 ## Learning-to-rank export
 
