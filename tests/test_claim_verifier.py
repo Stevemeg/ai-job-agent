@@ -125,6 +125,79 @@ def test_quotes_compare_after_normalization_case_and_bullets():
     assert _guard("x", quote="a ... b")["label"] == "UNSUPPORTED"
 
 
+# ---- Phase 8: the claim's own names, and elided quotes from one item -------------------------
+LATENCY_PROFILE = {
+    "education": [{"degree": "B.E. Information Science", "college": "Example Institute",
+                   "years": "2022 - 2026"}],
+    "skills": [{"skill": "Python"}, {"skill": "Redis"}],
+    "projects": [{"title": "Search API", "description": (
+        "• Reduced p95 search latency by adding a Redis cache in front of the index. "
+        "• Wrote load tests for the API.")}]}
+LATENCY_EVIDENCE = cv.evidence_block(LATENCY_PROFILE)
+
+
+def test_a_real_quote_does_not_save_a_claim_that_names_an_unlisted_tool():
+    # The quote is real (both fragments in one bullet), so before Phase 8
+    # the claim stood; it names Kafka, which the profile never does.
+    r = cv.guard({"id": "p2", "claim": "sub-second latency with Kafka", "category": "performance",
+                  "label": "SUPPORTED", "evidence_quote": "Reduced ... latency"},
+                 LATENCY_EVIDENCE)
+    assert cv.quote_in_evidence("Reduced ... latency", LATENCY_EVIDENCE)
+    assert r["label"] == "UNSUPPORTED"
+    assert r["reason"] == "the claim names Kafka, which the profile does not"
+    assert r["model_label"] == "SUPPORTED"
+
+
+def test_a_claim_naming_only_profile_tools_still_stands():
+    r = cv.guard({"id": "p2", "claim": "reduced search latency with a Redis cache",
+                  "label": "SUPPORTED", "evidence_quote": "Reduced p95 search latency ... Redis cache"},
+                 LATENCY_EVIDENCE)
+    assert (r["label"], r["reason"]) == ("SUPPORTED", "quote found in the profile")
+
+
+def test_unlisted_names_are_caught_in_any_case_and_the_target_company_is_not_one():
+    claim = {"id": "p3", "claim": "cut latency for Acme with kafka streams",
+             "label": "SUPPORTED", "evidence_quote": "Reduced p95 search latency"}
+    assert cv.guard(claim, LATENCY_EVIDENCE)["reason"] == (
+        "the claim names Acme, kafka, which the profile does not")
+    assert cv.guard(claim, LATENCY_EVIDENCE, targets=["Acme"])["reason"] == (
+        "the claim names kafka, which the profile does not")
+
+
+def test_elided_fragments_must_come_from_one_evidence_item():
+    # Each fragment is in the evidence, but in two different bullets.
+    quote = "Implemented semantic retrieval ... Streamlit-based frontend"
+    assert not cv.quote_in_evidence(quote, EVIDENCE)
+    assert _guard("semantic retrieval behind a Streamlit frontend", quote=quote)[
+        "reason"] == "the quote is not in the profile (verbatim)"
+    # Two sentences of one line are two items as well; one sentence is one.
+    assert not cv.quote_in_evidence("Reduced ... load tests", LATENCY_EVIDENCE)
+    assert cv.quote_in_evidence("Integrated ... Streamlit-based frontend", EVIDENCE)
+    # A contiguous quote is checked against the whole block, as before.
+    assert cv.quote_in_evidence("medical document. Integrated Groq-hosted", EVIDENCE)
+
+
+def test_evidence_items_split_lines_bullets_and_sentences_but_not_abbreviations():
+    items = cv.evidence_items(EVIDENCE)
+    assert "b.e. information science, example institute of technology, 2022 - 2026, cgpa 8.2" \
+        in items
+    assert any(i.startswith("integrated groq-hosted llama 3.1 inference") for i in items)
+    assert "medical ai copilot (rag-based clinical assistant)" in items
+    assert not any(i.startswith("1 inference") for i in items)
+
+
+def test_verify_passes_the_target_company_to_the_guard(fake_llm):
+    fake_llm.on("verify_letter_claims", lambda prompt, answer: {"claims": [
+        {"id": "p1", "claim": "built RAG for clinical Q&A, as TestCo does", "label": "SUPPORTED",
+         "evidence_quote": "Designed and deployed a Retrieval-Augmented Generation (RAG) system"}]})
+    items = [("p1", "I built RAG.")]
+    [without] = cv.verify("letter", items, PROFILE, None)
+    [with_job] = cv.verify("letter", items, PROFILE, None, job={"company": "testco",
+                                                              "company_display": "TestCo"})
+    assert without["label"] == "UNSUPPORTED" and "TestCo" in without["reason"]
+    assert with_job["label"] == "SUPPORTED"
+
+
 # ---- the call -------------------------------------------------------------------------------
 def test_no_items_means_no_call(fake_llm):
     assert cv.verify("resume", [], PROFILE, None) == []

@@ -20,11 +20,20 @@ a SUPPORTED claim stands only if its quote, after truthtext normalization
 (dashes, spaces, NFKC), whitespace collapsing and case folding, appears
 verbatim in the same evidence block, and every number in the claim is in
 the quote (by value). Bullet symbols (and the parser's private-use
-characters) are ignored on both sides, so a quote may run across two of a
-project's bullets; a quote elided with "..." passes only if every
-fragment (3+ characters) appears verbatim, in order. Anything else -- no quote, a quote the evidence
-doesn't contain, a missing number, an unknown label -- is UNSUPPORTED,
-with the reason recorded. Each claim is kept:
+characters) are ignored on both sides, so a contiguous quote may run
+across two of a project's bullets. A quote elided with "..." passes only
+if every fragment (3+ characters) appears verbatim, in order, inside ONE
+evidence item (evidence_items(): one bullet, one sentence, or one line
+such as the education entry or the Skills line), so "Reduced ... latency"
+can't stitch a claim together from two unrelated bullets (Phase 8).
+Finally (Phase 8), the CLAIM's own text goes through the cover-letter
+term validator (letter_validator.validate_letter_paragraph) against the
+evidence: a claim that names a tool, product or company the profile
+doesn't is UNSUPPORTED even when its quote is real ("sub-second latency
+with Kafka" quoted from "Reduced ... latency"). The target company is not
+such a name. Anything else -- no quote, a quote the evidence doesn't
+contain, a missing number, an unverified name, an unknown label -- is
+UNSUPPORTED, with the reason recorded. Each claim is kept:
 
   {"id": "p2" | "r1.3", "claim", "category", "label": final label,
    "model_label", "evidence_quote", "reason"}
@@ -98,14 +107,29 @@ def _comparable(text: str) -> str:
     return " ".join(text.split()).casefold()
 
 
-def quote_in_evidence(quote: str, evidence: str) -> bool:
-    """The guard's verbatim test: the quote (or each "..."-separated
-    fragment of it, in order, each 3+ characters) is in the evidence."""
-    haystack = _comparable(evidence)
-    fragments = [f.strip(" \"'.,;:") for f in _comparable(quote).split("...")]
-    fragments = [f for f in fragments if f]
-    if not fragments or any(len(f) < 3 for f in fragments):
-        return False
+_ITEM_SPLIT = re.compile("[" + "".join(sorted(_BULLETS)) + "-]")
+# A sentence ends at . ! ? after a lower-case letter, a digit or a closing
+# bracket, before an upper-case start: "B.E. Information" and "Llama 3.1"
+# stay whole.
+_SENTENCE_SPLIT = re.compile(r"(?<=[a-z0-9)%+\]][.!?])\s+(?=[A-Z(\"'])")
+
+
+def evidence_items(evidence: str) -> list[str]:
+    """The evidence block cut into items, comparable form: each line
+    (an education or experience entry, the Skills line, a project), each
+    bullet of a line, and each sentence of a bullet. An elided quote's
+    fragments must all come from one of them."""
+    items = []
+    for line in normalize_text(str(evidence or "")).splitlines():
+        for piece in _ITEM_SPLIT.split(line):
+            for sentence in _SENTENCE_SPLIT.split(piece):
+                item = _comparable(sentence).strip(" -:")
+                if item:
+                    items.append(item)
+    return items
+
+
+def _in_order(fragments: list[str], haystack: str) -> bool:
     pos = 0
     for fragment in fragments:
         i = haystack.find(fragment, pos)
@@ -113,6 +137,28 @@ def quote_in_evidence(quote: str, evidence: str) -> bool:
             return False
         pos = i + len(fragment)
     return True
+
+
+def quote_in_evidence(quote: str, evidence: str) -> bool:
+    """The guard's verbatim test: the quote is in the evidence; or, elided
+    with "...", every fragment (3+ characters) is, in order, inside ONE
+    evidence item (evidence_items())."""
+    fragments = [f.strip(" \"'.,;:") for f in _comparable(quote).split("...")]
+    fragments = [f for f in fragments if f]
+    if not fragments or any(len(f) < 3 for f in fragments):
+        return False
+    if len(fragments) == 1:
+        return fragments[0] in _comparable(evidence)
+    return any(_in_order(fragments, item) for item in evidence_items(evidence))
+
+
+def unverified_names(claim: str, evidence: str, targets=()) -> list[str]:
+    """The tools, products and companies the claim's text names that the
+    evidence doesn't (the cover-letter term validator, Phase 6/7 rules;
+    the target company's names are not flagged)."""
+    from .letter_validator import validate_letter_paragraph
+    return validate_letter_paragraph(claim, evidence, (),
+                                     target_company=list(targets or ()))["flagged_terms"]
 
 
 # ---- the items ---------------------------------------------------------------------------
@@ -181,9 +227,10 @@ Return this exact JSON structure:
 }}"""
 
 
-def guard(claim: dict, evidence: str) -> dict:
+def guard(claim: dict, evidence: str, targets=()) -> dict:
     """The deterministic check of one model-labelled claim (see the module
-    docstring). Returns the stored record, with the final label."""
+    docstring); `targets` are the target company's names, which a claim
+    may mention. Returns the stored record, with the final label."""
     text = str(claim.get("claim") or "").strip()
     quote = str(claim.get("evidence_quote") or "").strip()
     model_label = str(claim.get("label") or "").strip().upper()
@@ -205,12 +252,18 @@ def guard(claim: dict, evidence: str) -> dict:
     if missing:
         return {**record, "label": "UNSUPPORTED",
                 "reason": f"the quote lacks the number(s) {', '.join(sorted(missing))}"}
+    names = unverified_names(text, evidence, targets)
+    if names:
+        return {**record, "label": "UNSUPPORTED",
+                "reason": f"the claim names {', '.join(names)}, which the profile does not"}
     return {**record, "label": "SUPPORTED", "reason": "quote found in the profile"}
 
 
-def verify(kind: str, items: list[tuple[str, str]], profile: dict, model) -> list[dict]:
-    """One LLM call: every claim of `items`, labelled and guarded. No items,
-    no call. Raises VerifierOutputError on an answer without a claims list."""
+def verify(kind: str, items: list[tuple[str, str]], profile: dict, model,
+           job: dict | None = None) -> list[dict]:
+    """One LLM call: every claim of `items`, labelled and guarded (`job`
+    names the target company, which a claim may mention). No items, no
+    call. Raises VerifierOutputError on an answer without a claims list."""
     if not items:
         return []
     from .resume_tailor import call_ollama
@@ -221,12 +274,16 @@ def verify(kind: str, items: list[tuple[str, str]], profile: dict, model) -> lis
             f"The claim verifier returned no claims list for the {kind} "
             f"(got {json.dumps(result)[:120]}); the task retries this step.")
     evidence = evidence_block(profile)
+    targets = ()
+    if job:
+        from .cover_letter import company_names
+        targets = company_names(job)
     ids = {item_id for item_id, _ in items}
     out = []
     for c in claims:
         if not isinstance(c, dict):
             continue
-        record = guard(c, evidence)
+        record = guard(c, evidence, targets)
         if record["id"] not in ids:
             record["id"] = _closest_id(record["claim"], items) or record["id"]
         out.append(record)

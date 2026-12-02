@@ -181,7 +181,7 @@ def build_application_graph(ctx: Any = None):
     def verify_resume_claims(state: AppState) -> dict:
         items = claim_verifier.resume_items(state["resume_content"], state["resume_report"])
         return {"resume_claims": claim_verifier.verify("resume", items, state["profile"],
-                                                       MODEL)}
+                                                       MODEL, job=state["job"])}
 
     def write_cover_letter(state: AppState) -> dict:
         paragraphs = cover_letter.draft_cover_letter(
@@ -199,7 +199,7 @@ def build_application_graph(ctx: Any = None):
     def verify_letter_claims(state: AppState) -> dict:
         items = claim_verifier.letter_items(state["paragraphs"])
         return {"letter_claims": claim_verifier.verify("letter", items, state["profile"],
-                                                       MODEL)}
+                                                       MODEL, job=state["job"])}
 
     def render(state: AppState) -> dict:
         lease()
