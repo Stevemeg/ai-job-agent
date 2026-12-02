@@ -67,12 +67,14 @@ def test_default_registry_is_keyed_by_task_kind():
     assert worker.kinds == sorted([ranking.RANK_KIND, scan.SCAN_KIND,
                                    run_graph.AGENT_RUN_KIND, "application",
                                    "application_decision", "approval_expiry",
-                                   "follow_up"])
+                                   "follow_up", "maintenance"])
     assert worker.handlers[scan.SCAN_KIND] is scan.run_scan_task
     assert worker.handlers["application"] is application_graph.run_application_task
     assert worker.handlers["application_decision"] is application_graph.run_decision_task
     assert worker.handlers["approval_expiry"] is application_graph.run_expiry_task
     assert worker.handlers["follow_up"] is followups.run_follow_up_task
+    from backend.ops import retention
+    assert worker.handlers["maintenance"] is retention.run_maintenance_task
     assert worker.dead_handlers == {
         "application": application_graph.on_application_dead,
         "application_decision": application_graph.on_decision_dead,

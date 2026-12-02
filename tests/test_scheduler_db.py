@@ -152,10 +152,16 @@ def test_the_job_is_stored_once_with_the_configured_settings(pg, lock_key, enque
     assert "timezone='Asia/Kolkata'" in repr(job.trigger)
     assert job.func_ref == "backend.scheduler:enqueue_scheduled_scan"
     assert job.next_run_time.astimezone(UTC).strftime("%H:%M") == "03:30"
+    # Phase 8: the daily maintenance job sits next to it (03:30 IST).
+    maintenance = run.service.scheduler.get_job(scheduler.MAINTENANCE_JOB_ID)
+    assert maintenance.func_ref == "backend.scheduler:enqueue_scheduled_maintenance"
+    assert maintenance.kwargs == {"dry_run": False}
+    assert maintenance.next_run_time.astimezone(UTC).strftime("%H:%M") == "22:00"
     assert run.stop() == scheduler.EXIT_OK
     with pg.connect() as conn:
         assert conn.execute(text(
-            f"SELECT count(*) FROM {scheduler.JOBSTORE_TABLE}")).scalar() == 1
+            f"SELECT id FROM {scheduler.JOBSTORE_TABLE} ORDER BY id")).scalars().all() == [
+            scheduler.MAINTENANCE_JOB_ID, scheduler.JOB_ID]
 
     # A changed SCAN_CRON replaces the job (same id) with the new schedule.
     run = Running(cron="30 6 * * *", lock_key=lock_key).start()
@@ -163,7 +169,7 @@ def test_the_job_is_stored_once_with_the_configured_settings(pg, lock_key, enque
     run.stop()
     with pg.connect() as conn:
         assert conn.execute(text(
-            f"SELECT count(*) FROM {scheduler.JOBSTORE_TABLE}")).scalar() == 1
+            f"SELECT count(*) FROM {scheduler.JOBSTORE_TABLE}")).scalar() == 2
     assert enqueues == []                           # nothing was due
 
 

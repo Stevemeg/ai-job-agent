@@ -128,9 +128,11 @@ def default_handlers() -> dict[str, Handler]:
     from ..agent.followups import FOLLOW_UP_KIND, run_follow_up_task
     from ..agent.run_graph import AGENT_RUN_KIND, run_agent_run_task
     from ..agent.store import APPLICATION_KIND, APPROVAL_EXPIRY_KIND
+    from ..ops.retention import MAINTENANCE_KIND, run_maintenance_task
     from ..services.ranking import RANK_KIND, run_rank_task
     from ..services.scan import SCAN_KIND, run_scan_task
     return {RANK_KIND: run_rank_task, SCAN_KIND: run_scan_task,
+            MAINTENANCE_KIND: run_maintenance_task,
             AGENT_RUN_KIND: run_agent_run_task,
             APPLICATION_KIND: run_application_task,
             DECISION_KIND: run_decision_task,

@@ -34,6 +34,14 @@ processing due jobs it re-checks the lock, so a scheduler that lost it
 fires nothing and leaves the stored next run time alone for whichever
 scheduler is leader next.
 
+Maintenance (Phase 8): a second job, "maintenance:scheduled" (cron
+MAINTENANCE_CRON, default "30 3 * * *" = 03:30 IST), enqueues one
+"maintenance" task per slot the same way (idempotency key
+"maintenance:scheduled:<fire time>", one at a time); the worker prunes old
+tasks, finished threads' checkpoints, stale job scores and usage rows
+(backend/ops/retention.py). MAINTENANCE_DRY_RUN=true makes those runs
+report what they would free and change nothing.
+
 Health (Phase 8): run() keeps this process's row in process_heartbeats
 fresh (backend.ops.heartbeat) with its state (standby / leader) and
 is_leader, so GET /readyz can tell a leader is running and the compose
@@ -57,6 +65,8 @@ TIMEZONE = "Asia/Kolkata"
 JOB_ID = "scan:scheduled"
 JOBSTORE_TABLE = "apscheduler_jobs"
 DEFAULT_SCAN_CRON = "0 9 * * *"
+MAINTENANCE_JOB_ID = "maintenance:scheduled"
+DEFAULT_MAINTENANCE_CRON = "30 3 * * *"
 DEFAULT_MISFIRE_GRACE_S = 3600
 LEADER_LOCK_KEY = 0x7363686C        # b"schl"
 STANDBY_RETRY_S = 15.0
@@ -93,8 +103,19 @@ def settings_from_env(env: dict | None = None) -> tuple[str, int]:
     return cron, grace
 
 
+def maintenance_settings_from_env(env: dict | None = None) -> tuple[str, bool]:
+    """(MAINTENANCE_CRON, MAINTENANCE_DRY_RUN), validated. Raises ValueError."""
+    env = os.environ if env is None else env
+    cron = (env.get("MAINTENANCE_CRON") or DEFAULT_MAINTENANCE_CRON).strip()
+    build_trigger(cron)                              # ValueError if malformed
+    raw = (env.get("MAINTENANCE_DRY_RUN") or "false").strip().lower()
+    if raw not in ("true", "false", "1", "0", "yes", "no"):
+        raise ValueError(f"MAINTENANCE_DRY_RUN must be true or false, got {raw!r}")
+    return cron, raw in ("true", "1", "yes")
+
+
 # --------------------------------------------------------------------------
-# the job: enqueue only
+# the jobs: enqueue only
 # --------------------------------------------------------------------------
 def scan_idempotency_key(fire_time: datetime) -> str:
     """One key per scheduled slot: its fire time in UTC."""
@@ -125,6 +146,30 @@ def enqueue_scheduled_scan(*, scheduled_for: datetime | None = None) -> int | No
                     "queued or running", slot)
         return None
     log.info("scheduled scan for %s -> task %s", slot, task_id)
+    return task_id
+
+
+def enqueue_scheduled_maintenance(*, scheduled_for: datetime | None = None,
+                                  dry_run: bool = False) -> int | None:
+    """The daily maintenance job: one "maintenance" task per slot (keyed on
+    the scheduled fire time, like the scan); None if one is still queued or
+    running. Never prunes here."""
+    if scheduled_for is None:
+        raise TypeError("enqueue_scheduled_maintenance needs scheduled_for "
+                        "(FireTimeExecutor passes it)")
+    from ..ops.retention import request_maintenance
+    from ..taskqueue import ConcurrencyConflict
+    slot = scheduled_for.astimezone(timezone.utc).isoformat()
+    try:
+        task_id = request_maintenance(
+            {"trigger": "schedule", "scheduled_for": slot, "dry_run": bool(dry_run)},
+            idempotency_key=f"{MAINTENANCE_JOB_ID}:{slot}")
+    except ConcurrencyConflict:
+        log.warning("scheduled maintenance for %s skipped: one is already queued or "
+                    "running", slot)
+        return None
+    log.info("scheduled maintenance for %s -> task %s%s", slot, task_id,
+             " (dry run)" if dry_run else "")
     return task_id
 
 
@@ -195,11 +240,16 @@ class SchedulerService:
 
     def __init__(self, *, cron: str = DEFAULT_SCAN_CRON,
                  misfire_grace_s: int = DEFAULT_MISFIRE_GRACE_S,
+                 maintenance_cron: str = DEFAULT_MAINTENANCE_CRON,
+                 maintenance_dry_run: bool = False,
                  lock_key: int = LEADER_LOCK_KEY,
                  standby_retry_s: float = STANDBY_RETRY_S,
                  check_s: float = LEADER_CHECK_S):
         self.cron = cron
         self.trigger = build_trigger(cron)
+        self.maintenance_cron = maintenance_cron
+        self.maintenance_trigger = build_trigger(maintenance_cron)
+        self.maintenance_dry_run = bool(maintenance_dry_run)
         self.misfire_grace_s = int(misfire_grace_s)
         self.lock_key = int(lock_key)
         self.standby_retry_s = float(standby_retry_s)
@@ -302,26 +352,33 @@ class SchedulerService:
         self.scheduler.resume()
 
     def _ensure_job(self) -> None:
-        """(Re)define "scan:scheduled" from the current settings. With the
-        same trigger, the stored next_run_time is kept, so a slot missed
-        while no scheduler ran is still fired (within the grace window)."""
-        existing = self.scheduler.get_job(JOB_ID)
-        keep = {}
-        if existing is not None and existing.next_run_time is not None:
-            if repr(existing.trigger) == repr(self.trigger):
-                keep["next_run_time"] = existing.next_run_time
-            else:
-                log.warning("scheduler: SCAN_CRON changed (%s -> %s); the next "
-                            "run is recomputed from now", existing.trigger,
-                            self.trigger)
-        self.scheduler.add_job(
-            enqueue_scheduled_scan, self.trigger, id=JOB_ID,
-            name="scheduled scan", replace_existing=True, coalesce=True,
-            max_instances=1, misfire_grace_time=self.misfire_grace_s, **keep)
-        job = self.scheduler.get_job(JOB_ID)
-        log.info("scheduler: %s cron=%r (%s), misfire grace %ds, next run %s",
-                 JOB_ID, self.cron, TIMEZONE, self.misfire_grace_s,
-                 job.next_run_time.isoformat() if job.next_run_time else "paused")
+        """(Re)define "scan:scheduled" and "maintenance:scheduled" from the
+        current settings. With the same trigger, the stored next_run_time is
+        kept, so a slot missed while no scheduler ran is still fired (within
+        the grace window)."""
+        for job_id, func, trigger, cron, kwargs, name in (
+                (JOB_ID, enqueue_scheduled_scan, self.trigger, self.cron, {},
+                 "scheduled scan"),
+                (MAINTENANCE_JOB_ID, enqueue_scheduled_maintenance,
+                 self.maintenance_trigger, self.maintenance_cron,
+                 {"dry_run": self.maintenance_dry_run}, "daily maintenance")):
+            existing = self.scheduler.get_job(job_id)
+            keep = {}
+            if existing is not None and existing.next_run_time is not None:
+                if repr(existing.trigger) == repr(trigger):
+                    keep["next_run_time"] = existing.next_run_time
+                else:
+                    log.warning("scheduler: %s cron changed (%s -> %s); the next "
+                                "run is recomputed from now", job_id, existing.trigger,
+                                trigger)
+            self.scheduler.add_job(
+                func, trigger, id=job_id, name=name, kwargs=kwargs,
+                replace_existing=True, coalesce=True, max_instances=1,
+                misfire_grace_time=self.misfire_grace_s, **keep)
+            job = self.scheduler.get_job(job_id)
+            log.info("scheduler: %s cron=%r (%s), misfire grace %ds, next run %s",
+                     job_id, cron, TIMEZONE, self.misfire_grace_s,
+                     job.next_run_time.isoformat() if job.next_run_time else "paused")
 
     def _shutdown_scheduler(self) -> None:
         if self.scheduler is not None and self.scheduler.running:
@@ -440,6 +497,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         cron, grace = settings_from_env()
+        maintenance_cron, dry_run = maintenance_settings_from_env()
     except ValueError as exc:
         print(f"scheduler: refusing to start -- {exc}", file=sys.stderr)
         return EXIT_BAD_CONFIG
@@ -447,4 +505,6 @@ def main(argv: list[str] | None = None) -> int:
     if problem:
         print(f"scheduler: refusing to start -- {problem}", file=sys.stderr)
         return EXIT_NO_DB
-    return SchedulerService(cron=cron, misfire_grace_s=grace).run()
+    return SchedulerService(cron=cron, misfire_grace_s=grace,
+                            maintenance_cron=maintenance_cron,
+                            maintenance_dry_run=dry_run).run()
