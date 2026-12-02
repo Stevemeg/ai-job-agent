@@ -66,7 +66,7 @@ def _join(*parts) -> str:
 def evidence_block(profile: dict) -> str:
     """Everything the candidate can truthfully claim, as the text the model
     quotes from and the guard checks quotes against."""
-    from .cover_letter import _strings, experience_entries
+    from .profile_facts import experience_entries, strings as _strings
     lines = ["Education:"]
     for e in profile.get("education") or []:
         lines.append("- " + _join(e.get("degree"), e.get("college"), e.get("years"),

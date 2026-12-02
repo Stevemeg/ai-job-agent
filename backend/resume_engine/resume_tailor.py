@@ -36,6 +36,7 @@ from pathlib import Path
 from ..config import DATA_DIR, PROFILE_FILE, RANKED_FILE
 from ..llm import generate as llm_generate, LLMUnavailableError
 from .validate_tailored import validate_project, print_report
+from .profile_facts import education_text, experience_text
 from .truthtext import normalize_list
 
 # None = "the provider's default": Ollama serves mistral locally; Groq
@@ -85,13 +86,16 @@ Return this exact JSON structure:
     return call_ollama(prompt, model)
 
 
-def tailor_project_bullets(project, jd_requirements, model):
-    """Rewrite a project's bullet points to better mirror the JD's language."""
+def tailor_project_bullets(project, jd_requirements, model, profile=None):
+    """Rewrite a project's bullet points to better mirror the JD's language.
+    `profile` gives the prompt the candidate's education and experience."""
     if not jd_requirements:
         return project["description"]
 
     keywords = jd_requirements.get("keywords_to_include", [])
     responsibilities = jd_requirements.get("key_responsibilities", [])
+    education_text_ = " ".join(education_text(profile).split()) if profile else "- none listed"
+    experience_text_ = " ".join(experience_text(profile).split()) if profile else "- none listed"
 
     prompt = f"""You are an expert resume coach. Rewrite the project bullet points below
 to better align with this job's requirements, while remaining 100% truthful.
@@ -104,12 +108,20 @@ STRICT RULES -- violations make the resume fraudulent:
 2. Do NOT invent achievements, metrics, or outcomes not in the original.
 3. ONLY mirror JD language where the ORIGINAL already demonstrates that capability.
 4. If a JD keyword has NO evidence in the original bullets, DO NOT include it.
+5. Do NOT add a performance, latency, speed, scale, throughput or user figure, or a
+   quality upgrade ("production-style" is not "production-grade"), that the
+   original does not state.
+6. Do NOT mention a degree, an employer, availability or a start date in a bullet.
 
 What you CAN do:
 - Reorder information within a bullet for better impact
 - Replace weak verbs with stronger action verbs
-- Rephrase descriptions to echo JD terminology (e.g. "built" -> "deployed production-grade")
+- Rephrase descriptions to echo JD terminology (e.g. "built" -> "developed")
 - Emphasize metrics that already exist in the original
+
+Candidate education (context only; never add it to a bullet, never infer a
+different degree): {education_text_}
+Candidate experience: {experience_text_}
 
 Original project bullets:
 {project["description"]}
@@ -227,12 +239,23 @@ STRICT RULES -- violations make the resume fraudulent:
 3. ONLY mirror JD language where the ORIGINAL already demonstrates that capability.
 4. If a JD keyword has NO evidence in the original bullets, DO NOT include it.
 5. Never move a tool, metric, or claim from one project to another.
+6. Do NOT add a performance, latency, speed, scale, throughput or user figure, or a
+   quality upgrade ("production-style" is not "production-grade"), that the
+   original does not state.
+7. Do NOT mention a degree, an employer, availability or a start date in a bullet.
 
 What you CAN do:
 - Reorder information within a bullet for better impact
 - Replace weak verbs with stronger action verbs
-- Rephrase descriptions to echo JD terminology (e.g. "built" -> "deployed production-grade")
+- Rephrase descriptions to echo JD terminology (e.g. "built" -> "developed")
 - Emphasize metrics that already exist in the original
+
+Candidate education (context only; never add it to a bullet, never infer a
+different degree):
+{education_text(profile)}
+
+Candidate experience (jobs and internships):
+{experience_text(profile)}
 
 Projects (JSON):
 {projects_json}
@@ -333,7 +356,7 @@ def build_tailored_resume(profile, job, jd_requirements, model, tailored=None,
     validation_report = []
     for i, proj in enumerate(profile["projects"]):
         bullets = (tailored["bullets"][i] if tailored is not None
-                   else tailor_project_bullets(proj, jd_requirements, model))
+                   else tailor_project_bullets(proj, jd_requirements, model, profile))
         bullets, entry = validate_tailored_project(proj, bullets, skill_names,
                                                    verbose=verbose)
         validation_report.append(entry)

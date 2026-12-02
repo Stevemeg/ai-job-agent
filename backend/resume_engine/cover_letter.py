@@ -36,29 +36,11 @@ from .resume_tailor import (call_ollama, extract_jd_requirements,
                             DEFAULT_MODEL, OllamaUnavailableError,
                             DocxRenderError, _run_node)
 from .letter_validator import validate_letter_paragraph
+from .profile_facts import (degree_names, education_text, experience_entries,
+                            experience_text, strings as _strings)
 from .truthtext import normalize_text
 
 DOCX_SCRIPT = Path(__file__).resolve().parent / "generate_cover_letter_docx.js"
-
-
-def experience_entries(profile):
-    """The profile's work experience (internships included), as a list of
-    dicts. The resume parser doesn't extract experience yet, so this is
-    usually empty; an entry may use any of title/role/position,
-    company/organization/employer, duration/dates/years, location and
-    description/bullets (a string or a list)."""
-    entries = profile.get("experience") or []
-    return [e for e in entries if isinstance(e, dict)] if isinstance(entries, list) else []
-
-
-def _strings(value):
-    if isinstance(value, str):
-        return [value]
-    if isinstance(value, (list, tuple)):
-        return [s for v in value for s in _strings(v)]
-    if isinstance(value, dict):
-        return [s for v in value.values() for s in _strings(v)]
-    return []
 
 
 def _profile_evidence_text(profile):
@@ -77,28 +59,49 @@ def _profile_evidence_text(profile):
 
 
 def draft_cover_letter(profile, job, jd_requirements, model):
-    """Ask Mistral for 3 short body paragraphs grounded in the real profile."""
+    """Ask the model for 3 short body paragraphs grounded in the real
+    profile: its education and experience are stated, never inferred, and
+    availability, unlisted performance figures, unlisted tools and other
+    degree names are forbidden (Phase 7)."""
     projects_text = "\n".join(
         f"- {p['title']}: {p['description'][:400]}"
         for p in profile.get("projects", []))
     skills_text = ", ".join(s["skill"] for s in profile.get("skills", []))
     role_summary = (jd_requirements or {}).get("role_summary", "")
     must_have = (jd_requirements or {}).get("must_have_skills", [])
+    degrees = " / ".join(degree_names(profile)) or "none listed"
+    experience_rule = ("Do NOT claim any work experience, internship or employer beyond "
+                       "the experience listed below."
+                       if experience_entries(profile) else
+                       "Do NOT claim professional work experience, an internship or an "
+                       "employer -- none is listed; the candidate's evidence is projects.")
 
     prompt = f"""You are an expert career coach writing a cover letter body for a new
 graduate applying to a specific role. Return ONLY valid JSON.
 
 STRICT RULES -- violations make the letter fraudulent:
-1. Use ONLY skills, projects, metrics, and facts listed below. Do NOT add any
-   tool, platform, company, or achievement that is not listed.
-2. Do NOT claim professional work experience -- the candidate is a graduating
-   student; their evidence is projects.
-3. Keep it specific and concrete: name the actual projects and real metrics.
-4. No cliches like "I am writing to express my interest" -- open with substance.
+1. Use ONLY the skills, projects, metrics, education and experience listed below.
+   Do NOT add any tool, platform, framework, language or company that is not
+   listed.
+2. {experience_rule}
+3. Education: name the degree exactly as given ({degrees}). Never name another
+   degree or field of study, and never infer one (no "computer science" unless
+   that is the degree given).
+4. Do NOT mention availability, a start date, a notice period or relocation.
+5. Do NOT claim any performance, latency, speed, scale, throughput, uptime or
+   user figure unless it is written in the evidence below.
+6. Keep it specific and concrete: name the actual projects and real metrics.
+7. No cliches like "I am writing to express my interest" -- open with substance.
 
 Target role: {job.get('title', '')} at {job.get('company', '')}
 Role summary: {role_summary}
 Role must-have skills: {json.dumps(must_have)}
+
+Candidate education (state it exactly as written):
+{education_text(profile)}
+
+Candidate experience (jobs and internships):
+{experience_text(profile)}
 
 Candidate skills: {skills_text}
 
@@ -106,9 +109,10 @@ Candidate projects (the ONLY permitted evidence):
 {projects_text}
 
 Write 3 short paragraphs (2-3 sentences each):
-- paragraph 1: who the candidate is + the single strongest reason they fit THIS role
+- paragraph 1: who the candidate is (their degree as given) + the single strongest
+  reason they fit THIS role
 - paragraph 2: 1-2 specific projects with real metrics that prove the fit
-- paragraph 3: brief close -- what they'd bring, availability, thanks
+- paragraph 3: brief close -- what they would bring to the role, and thanks
 
 Return this exact JSON structure:
 {{

@@ -144,7 +144,7 @@ def _cover_letter(prompt: str) -> dict:
         f"The candidate is applying to {company} with project evidence.",
         f"The strongest evidence is the {project} project." if project
         else "The strongest evidence is the project work.",
-        "The candidate is available immediately.",
+        "The candidate would bring this project work to the role. Thank you.",
     ]}
 
 
