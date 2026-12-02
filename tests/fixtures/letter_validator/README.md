@@ -35,8 +35,11 @@ runs it.
 - **`bullet_rules_flags`**: what the resume-bullet validator
   (`validate_tailored.validate_bullet`, the rules letters used before
   Phase 6) reports for each paragraph, captured before the letter rules
-  existed. The test pins it, which shows that bullet validation is
-  unchanged.
+  existed. The test pins it, so any change to bullet validation shows up
+  here. Phase 7 changed one entry on purpose: `real-6` paragraph 1 no
+  longer flags `AI-powered`, because "X-powered" (like "X-based") now
+  claims only X, and the profile has "AI". That moves the bullet rules'
+  "before" score from 24 false positives to 23.
 
 Precision and recall, counted per flag over `cases`:
 

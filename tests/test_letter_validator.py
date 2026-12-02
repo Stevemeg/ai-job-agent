@@ -100,7 +100,9 @@ def test_the_known_misses_are_what_the_docs_say(case):
 @pytest.mark.parametrize("case", CASES + MISSES, ids=lambda c: c["id"])
 def test_the_bullet_validators_output_is_unchanged(case):
     """validate_bullet (resume bullets) on every paragraph gives exactly the
-    output captured before the letter rules existed."""
+    pinned output: what it gave before the letter rules existed, except the
+    one entry Phase 7 changed on purpose (real-6 paragraph 1: "AI-powered"
+    claims only "AI" now; see the fixture README)."""
     assert _bullet_flags(case) == case["bullet_rules_flags"]
 
 
@@ -110,7 +112,9 @@ def test_precision_and_recall_before_and_after():
     print(f"\n[letter-validator] before (bullet rules): {before}")
     print(f"[letter-validator] after  (letter rules): {after}")
     print(f"[letter-validator] with the known misses, after: {with_misses}")
-    assert before == {"tp": 9, "fp": 24, "fn": 2, "precision": 0.273, "recall": 0.818}
+    # Phase 6 measured fp 24 / precision 0.273; Phase 7's "X-powered" rule
+    # removed the bullet rules' AI-powered false positive.
+    assert before == {"tp": 9, "fp": 23, "fn": 2, "precision": 0.281, "recall": 0.818}
     assert after == {"tp": 11, "fp": 0, "fn": 0, "precision": 1.0, "recall": 1.0}
     assert with_misses == {"tp": 11, "fp": 0, "fn": 1, "precision": 1.0, "recall": 0.917}
 
