@@ -21,6 +21,11 @@ for the person to apply with.
   (or that version was already decided); 422 for an edit the validator
   flags unless acknowledge_flags=true. Applied by the worker.
 
+- POST /v1/applications/{id}/decision/retry (202, Phase 8): re-drive the
+  latest decision when its task died after the decision was applied (the
+  error is on the application); it resumes where it stopped, exactly once.
+  409 when nothing failed or it is being applied right now.
+
 Mutating endpoints need "Authorization: Bearer <API_TOKEN>" when API_TOKEN
 is set (backend/api/auth.py).
 """
@@ -232,6 +237,27 @@ def decide(application_id: int, body: DecisionRequest):
             acknowledge_flags=body.acknowledge_flags)
     except decisions.FlaggedEdit as exc:
         raise HTTPException(422, {"message": str(exc), "flags": exc.flags})
+    except decisions.DecisionError as exc:
+        raise HTTPException(exc.status_code, str(exc))
+    except (CorpusUnavailable, SQLAlchemyError) as exc:
+        raise _db_unavailable(exc)
+
+
+@router.post("/applications/{application_id}/decision/retry",
+             response_model=DecisionAccepted, status_code=202,
+             dependencies=[Depends(require_token)])
+def retry_decision(application_id: int):
+    """Re-drive the latest decision of an application whose decision task
+    died after the decision was applied (e.g. Gmail was down while the
+    draft was made). One new task resumes the graph where it stopped; the
+    packet and the Gmail draft stay exactly-once. Nothing is sent."""
+    _require_queue()
+    from sqlalchemy.exc import SQLAlchemyError
+    from ...agent import decisions
+    from ...database.corpus import CorpusUnavailable, require_database
+    try:
+        require_database()
+        return decisions.retry_decision(application_id)
     except decisions.DecisionError as exc:
         raise HTTPException(exc.status_code, str(exc))
     except (CorpusUnavailable, SQLAlchemyError) as exc:

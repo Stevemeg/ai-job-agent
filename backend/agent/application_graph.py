@@ -494,6 +494,8 @@ def run_decision_task(payload: dict, ctx: Any = None) -> dict:
     decision = _decision_from(approval)
     with thread_lock(application_id):
         final, outcome = _resume(application_id, decision, ctx)
+    if payload.get("retry"):            # Phase 8: a re-driven decision went through
+        decisions.clear_error(application_id)
     app = store.get_application(application_id) or {}
     learned = None
     if decision["action"] in ("approve", "decline") and decision["source"] == "user" \
@@ -509,6 +511,8 @@ def run_decision_task(payload: dict, ctx: Any = None) -> dict:
         result["email"] = final["email"]
     if learned is not None:
         result["learned"] = learned
+    if payload.get("retry"):
+        result["retry"] = payload["retry"]
     log.info("application %s: %s on version %d -> %s (%s)", application_id,
              decision["action"], decision["version"], result["status"], outcome)
     return result

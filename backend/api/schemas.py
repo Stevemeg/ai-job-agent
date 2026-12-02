@@ -303,6 +303,7 @@ class DecisionAccepted(BaseModel):
     decision: str
     version: int
     source: str
+    retry: Optional[int] = None    # Phase 8: the retry number, for a re-driven decision
 
 
 # ---- agent memory (Phase 6) ---------------------------------------------------

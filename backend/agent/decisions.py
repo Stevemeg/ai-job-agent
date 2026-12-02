@@ -20,6 +20,16 @@ How a decision travels:
 
 Every status change is guarded by the status (and version) it expects,
 so a retried node changes nothing twice, and each event is logged once.
+
+A decision task that dies AFTER its decision was applied (the graph had
+moved past the gate: e.g. Gmail kept failing in email_draft) leaves the
+error on the application (on_decision_dead). retry_decision() (Phase 8;
+POST /v1/applications/{id}/decision/retry, the Inbox's Retry) queues ONE
+new "application_decision" task for the same approval, keyed
+"decision:<approval_id>:retry:<n>": it resumes the thread where it
+stopped -- finished nodes do not re-run, the packet is an upsert, and the
+Gmail draft keeps its exactly-once Message-ID (a pending or failed action
+row means "search Gmail first"). On success the error is cleared.
 """
 from __future__ import annotations
 
@@ -39,6 +49,10 @@ EXECUTED = ("ready_to_apply", "email_drafted")
 
 def decision_idempotency_key(approval_id: int) -> str:
     return f"decision:{approval_id}"
+
+
+def retry_idempotency_key(approval_id: int, n: int) -> str:
+    return f"decision:{approval_id}:retry:{n}"
 
 
 class DecisionError(Exception):
@@ -191,6 +205,96 @@ def expire_if_unanswered(application_id: int, version: int) -> dict:
         if made is None:
             return {"expired": False, "reason": f"version {version} already has a decision"}
     return {"expired": True, **made}
+
+
+# --------------------------------------------------------------------------
+# re-driving a decision that died after it was applied (Phase 8)
+# --------------------------------------------------------------------------
+_LATEST_APPROVAL = text("""
+    SELECT * FROM approvals WHERE application_id = :id
+    ORDER BY application_version DESC, id DESC LIMIT 1
+""")
+_DECISION_TASKS = text("""
+    SELECT id, status FROM tasks
+    WHERE kind = :kind AND payload ->> 'approval_id' = :approval ORDER BY id
+""")
+
+
+def retry_decision(application_id: int) -> dict:
+    """Queue one more "application_decision" task for the application's
+    latest decision, when the last task for it is dead (see the module
+    docstring). Returns the approval and the new task, with "retry": n.
+    Raises ApplicationMissing (404), or DecisionConflict (409) when there
+    is no decision, a task for it is queued or running, or its last task
+    did not die (nothing to retry; a decision that died before it was
+    applied was removed, so the person decides again instead)."""
+    from .. import taskqueue
+    init_db()
+    with get_engine().begin() as conn:
+        app = conn.execute(_LOCK, {"id": application_id}).mappings().first()
+        if app is None:
+            raise ApplicationMissing(f"No application {application_id}.")
+        approval = conn.execute(_LATEST_APPROVAL, {"id": application_id}).mappings().first()
+        if approval is None:
+            raise DecisionConflict(f"Application {application_id} has no decision to retry.",
+                                   status=app["status"])
+        tasks = conn.execute(_DECISION_TASKS, {"kind": DECISION_KIND,
+                                               "approval": str(approval["id"])}).mappings().all()
+        if any(t["status"] in ("queued", "running") for t in tasks):
+            raise DecisionConflict(f"The {approval['decision']} of application "
+                                   f"{application_id} is being applied right now.",
+                                   status=app["status"])
+        if not tasks or tasks[-1]["status"] != "dead":
+            raise DecisionConflict(f"Nothing to retry: the {approval['decision']} of "
+                                   f"application {application_id} did not fail.",
+                                   status=app["status"])
+        n = len(tasks)
+        task_id = taskqueue.enqueue(
+            DECISION_KIND, {"application_id": application_id,
+                            "approval_id": approval["id"], "retry": n},
+            idempotency_key=retry_idempotency_key(approval["id"], n),
+            max_attempts=DECISION_MAX_ATTEMPTS, conn=conn)
+    return {"approval_id": approval["id"], "task_id": task_id,
+            "application_id": application_id, "decision": approval["decision"],
+            "version": approval["application_version"], "source": approval["source"],
+            "retry": n}
+
+
+def failed_decisions(limit: int = 50) -> list[dict]:
+    """Applications whose latest decision's last task is dead -- what
+    retry_decision() can re-drive -- newest first, with the error."""
+    init_db()
+    with get_engine().connect() as conn:
+        rows = conn.execute(text("""
+            WITH latest AS (
+                SELECT DISTINCT ON (application_id) id, application_id, decision,
+                       application_version
+                FROM approvals ORDER BY application_id, application_version DESC, id DESC),
+            last_task AS (
+                SELECT DISTINCT ON (payload ->> 'approval_id') payload ->> 'approval_id'
+                       AS approval_id, id AS task_id, status
+                FROM tasks WHERE kind = :kind
+                ORDER BY payload ->> 'approval_id', id DESC)
+            SELECT a.id AS application_id, a.status, a.error, a.version,
+                   l.id AS approval_id, l.decision, l.application_version,
+                   c.title, COALESCE(c.company_display, c.company) AS company,
+                   t.task_id
+            FROM applications a
+            JOIN latest l ON l.application_id = a.id
+            JOIN last_task t ON t.approval_id = CAST(l.id AS TEXT)
+            JOIN canonical_jobs c ON c.id = a.job_id
+            WHERE t.status = 'dead'
+            ORDER BY a.updated_at DESC LIMIT :limit"""),
+            {"kind": DECISION_KIND, "limit": limit}).mappings().all()
+    return [dict(r) for r in rows]
+
+
+def clear_error(application_id: int) -> None:
+    """A retried decision went through: the error it left is gone."""
+    init_db()
+    with get_engine().begin() as conn:
+        conn.execute(text("UPDATE applications SET error = NULL, updated_at = now() "
+                          "WHERE id = :id AND error IS NOT NULL"), {"id": application_id})
 
 
 # --------------------------------------------------------------------------

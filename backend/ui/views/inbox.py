@@ -21,6 +21,12 @@ AGENT_FOLLOW_UP_DAYS ago with no reply logged since, with the follow-up
 Gmail draft if one was made (never sent). Logging the reply in the
 Tracker takes one off the list.
 
+Decisions that did not finish (Phase 8): a decision whose task died after
+it was applied (e.g. Gmail was down while the draft was made) is listed
+with its error and a Retry button (decisions.retry_decision, the same as
+POST /v1/applications/{id}/decision/retry): it resumes where it stopped,
+nothing is done twice, nothing is sent.
+
 Daily token budget (Phase 8): with AGENT_DAILY_TOKEN_BUDGET set, the
 Inbox says how much of today's budget is spent and how many application
 tasks wait for tomorrow's (they resume where they stopped).
@@ -84,6 +90,13 @@ def jd_term_lines(artifacts: dict) -> list[str]:
         if named:
             lines.append(f"Cover letter, paragraph {r['paragraph']}: {', '.join(named)}")
     return lines
+
+
+def failed_decision_line(row: dict) -> str:
+    """One decision that did not finish, for the Inbox."""
+    return (f"{row['title']} — {row['company']}: your {row['decision']} of version "
+            f"{row['application_version']} did not finish "
+            f"(status {row['status']}): {row.get('error') or 'its task died'}")
 
 
 def budget_line(status: dict | None) -> str | None:
@@ -355,6 +368,31 @@ def _card(app: dict) -> None:
                         _submit(app, "edit", edits=edits, acknowledge_flags=keep)
 
 
+def _failed_decisions_section() -> None:
+    from backend.agent import decisions
+    try:
+        rows = decisions.failed_decisions()
+    except Exception:                                       # noqa: BLE001
+        return
+    if not rows:
+        return
+    st.markdown("#### Decisions that did not finish")
+    st.caption("Recorded and partly applied, then their task failed. Retry resumes "
+               "where it stopped: nothing is done twice and nothing is sent.")
+    for row in rows:
+        c1, c2 = st.columns([5, 1])
+        c1.markdown(escape(failed_decision_line(row)))
+        if c2.button("Retry", key=f"retry_{row['application_id']}"):
+            try:
+                decisions.retry_decision(row["application_id"])
+            except decisions.DecisionError as exc:
+                st.warning(str(exc))
+                continue
+            st.session_state["inbox_notice"] = (f"Retry queued for {row['title']} — the "
+                                                "worker is applying it.")
+            st.rerun()
+
+
 def _load_follow_ups(profile: dict) -> list[dict]:
     from backend.agent import followups, store
     return followups.list_follow_ups_due(store.user_for_profile(profile))
@@ -493,5 +531,6 @@ def render(profile: dict) -> None:
                     'POST /v1/agent/runs.</p>', unsafe_allow_html=True)
     for app in apps:
         _card(app)
+    _failed_decisions_section()
     _follow_ups_section(profile)
     _memory_section(profile)
