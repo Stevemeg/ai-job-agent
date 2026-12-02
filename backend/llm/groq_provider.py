@@ -167,6 +167,8 @@ class GroqProvider:
     name = "groq"
 
     def __init__(self, api_key: str):
+        from ..ops.logs import register_secret
+        register_secret(api_key)          # e.g. from Streamlit Secrets, not the env
         self._api_key = api_key
 
     def generate(self, prompt: str, model: str | None = None):

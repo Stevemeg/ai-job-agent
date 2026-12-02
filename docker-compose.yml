@@ -5,8 +5,14 @@
 #   docker compose exec api python -m backend.database.corpus import data/sample_jobs.json
 #
 #   UI:   http://localhost:8501
-#   API:  http://localhost:8000/docs
+#   API:  http://localhost:8000/docs  (GET /readyz, GET /metrics)
 #   DB:   localhost:5432 (ai_job_agent / see .env)
+#
+# Security (Phase 8): API_TOKEN must be set in .env -- the API refuses to
+# listen beyond localhost without it, and compose stops with a message if
+# it is missing. Published ports bind 127.0.0.1 only: the UI has no login
+# and can approve decisions, and the database has a default password.
+# Publish them on other interfaces deliberately, behind your own auth.
 #
 # ./data and ./uploads are bind-mounted, so profiles, corpora, and rankings
 # are shared between containers AND with host-side CLI runs (resume tailoring
@@ -37,7 +43,7 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD:-dev_password_change_me}
       POSTGRES_DB: ${DB_NAME:-ai_job_agent}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./backend/database/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql
@@ -50,19 +56,19 @@ services:
   api:
     build: .
     restart: unless-stopped
-    command: uvicorn backend.api.app:app --host 0.0.0.0 --port 8000
+    command: python -m backend.api --host 0.0.0.0 --port 8000
     environment:
       DB_HOST: db
       DB_USER: ${DB_USER:-ai_job_agent}
       DB_PASSWORD: ${DB_PASSWORD:-dev_password_change_me}
       DB_NAME: ${DB_NAME:-ai_job_agent}
-      # Bearer token for the mutating endpoints (decisions included). Set it
-      # before the API is reachable by anyone but you; reads stay open.
-      API_TOKEN: ${API_TOKEN:-}
+      # Bearer token for the mutating endpoints (decisions included); reads
+      # stay open. Required: the API won't listen on 0.0.0.0 without it.
+      API_TOKEN: ${API_TOKEN:?set API_TOKEN in .env -- the API refuses to listen beyond localhost without it}
       # Logging 'applied' (POST /v1/tracker/events) schedules the follow-up.
       AGENT_FOLLOW_UP_DAYS: ${AGENT_FOLLOW_UP_DAYS:-7}
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     volumes:
       - ./data:/app/data
       - ./uploads:/app/uploads
@@ -185,7 +191,7 @@ services:
       # The Tracker's 'applied' schedules the follow-up (Phase 6).
       AGENT_FOLLOW_UP_DAYS: ${AGENT_FOLLOW_UP_DAYS:-7}
     ports:
-      - "8501:8501"
+      - "127.0.0.1:8501:8501"
     volumes:
       - ./data:/app/data
       - ./uploads:/app/uploads

@@ -38,5 +38,6 @@ ENV PYTHONUNBUFFERED=1 \
 
 EXPOSE 8000 8501
 
-# Default command is the API; compose overrides for the UI service.
-CMD ["uvicorn", "backend.api.app:app", "--host", "0.0.0.0", "--port", "8000"]
+# Default command is the API; compose overrides for the UI service. The
+# launcher refuses a non-localhost host without API_TOKEN (backend/api/bind.py).
+CMD ["python", "-m", "backend.api", "--host", "0.0.0.0", "--port", "8000"]

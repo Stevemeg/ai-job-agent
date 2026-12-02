@@ -79,6 +79,7 @@ def _client() -> dict:
     if not client.get("client_id") or not client.get("client_secret"):
         raise GmailAuthError(f"{path} is not a Google OAuth client file "
                              "(no installed.client_id / client_secret)")
+    _never_log(client.get("client_secret"))
     return {"client_id": client["client_id"], "client_secret": client["client_secret"],
             "auth_uri": client.get("auth_uri") or AUTH_URI,
             "token_uri": client.get("token_uri") or TOKEN_URI}
@@ -104,6 +105,7 @@ def _read_token() -> dict:
             "`python -m backend.integrations.gmail_auth`") from None
     except (OSError, ValueError) as exc:
         raise GmailAuthError(f"can't read the Gmail token {path} ({exc})") from None
+    _never_log(token.get("access_token"), token.get("refresh_token"))
     if SCOPE not in (token.get("scope") or "").split():
         raise GmailAuthError(f"the token at {path} was not granted {SCOPE}; "
                              "authorize again")
@@ -118,7 +120,15 @@ def _token_request(http: Any, token_uri: str, form: dict) -> dict:
     return resp.json()
 
 
+def _never_log(*secrets_: str | None) -> None:
+    """Phase 8: mask these values in every log line (backend.ops.logs)."""
+    from ..ops.logs import register_secret
+    for value in secrets_:
+        register_secret(value)
+
+
 def _with_expiry(answer: dict, previous: dict | None = None) -> dict:
+    _never_log(answer.get("access_token"), answer.get("refresh_token"))
     token = dict(previous or {})
     token.update({k: v for k, v in answer.items() if k != "expires_in"})
     token["expires_at"] = time.time() + float(answer.get("expires_in") or 3600)

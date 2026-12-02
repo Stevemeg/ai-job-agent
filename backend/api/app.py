@@ -7,7 +7,9 @@ Interactive docs at http://localhost:8000/docs (auto-generated).
 
 Auth: with API_TOKEN set, every mutating endpoint needs "Authorization:
 Bearer <API_TOKEN>" (backend/api/auth.py). Without it the API is open, so
-never expose it beyond localhost / a private network without API_TOKEN.
+it refuses to listen beyond localhost without API_TOKEN (Phase 8,
+backend/api/bind.py): `python -m backend.api --host 0.0.0.0` exits 2, and
+so does `uvicorn ... --host 0.0.0.0` at startup.
 
 Versioning: everything under /v1 from day one. Score-formula changes bump
 `formula_version` here so clients can detect scoring regime changes -- the
@@ -15,12 +17,29 @@ events table snapshots scores for the same reason.
 """
 from __future__ import annotations
 
+import os
+import sys
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 
 from ..version import __version__, FORMULA_VERSION
 from .routers import agent, analysis, ltr, memories, profile, rankings, scans, tracker
 
+@asynccontextmanager
+async def _lifespan(_app):
+    """Refuse to serve a non-localhost --host without API_TOKEN (a direct
+    `uvicorn backend.api.app:app --host ...` run; `python -m backend.api`
+    checks before it starts uvicorn)."""
+    from .bind import host_from_argv, refusal
+    problem = refusal(host_from_argv(sys.argv, os.environ))
+    if problem:
+        raise RuntimeError(problem)
+    yield
+
+
 app = FastAPI(
+    lifespan=_lifespan,
     title="Universal AI Job Agent API",
     version=__version__,
     description=(
