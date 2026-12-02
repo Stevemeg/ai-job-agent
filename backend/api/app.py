@@ -41,6 +41,29 @@ app.include_router(ltr.router, prefix="/v1")
 
 @app.get("/healthz", tags=["meta"])
 def healthz():
-    """Liveness probe + version info for clients."""
+    """Liveness probe + version info for clients (no database call)."""
     return {"status": "ok", "version": __version__,
             "formula_version": FORMULA_VERSION}
+
+
+@app.get("/readyz", tags=["meta"])
+def readyz():
+    """Readiness of the always-on agent (Phase 8, backend/ops/health.py):
+    the database answers, a worker beat within 2 minutes, a scheduler holds
+    the leader lock, and the queue's lag is under READY_MAX_QUEUE_LAG_S;
+    plus the daily token budget as detail. 200 when ready, else 503, with
+    every check either way."""
+    from fastapi.responses import JSONResponse
+    from ..ops.health import readiness
+    ready, report = readiness()
+    return JSONResponse(report, status_code=200 if ready else 503)
+
+
+@app.get("/metrics", tags=["meta"])
+def metrics():
+    """Prometheus text format (Phase 8, backend/ops/metrics.py): queue
+    depth, task durations, LLM tokens by step and provider, rate-limit and
+    budget deferrals, the needs_review rate, process heartbeats."""
+    from fastapi.responses import PlainTextResponse
+    from ..ops.metrics import CONTENT_TYPE, render
+    return PlainTextResponse(render(), media_type=CONTENT_TYPE)

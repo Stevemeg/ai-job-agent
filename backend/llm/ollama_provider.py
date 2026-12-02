@@ -9,6 +9,7 @@ import os
 
 import requests
 
+from . import usage as llm_usage
 from .provider import LLMUnavailableError, parse_json_output
 
 OLLAMA_URL = "http://localhost:11434/api/generate"
@@ -47,4 +48,8 @@ class OllamaProvider:
                 "(~4.4 GB) into memory, which is slow on modest hardware. "
                 "Try again (the model is likely warm now), or raise the "
                 "OLLAMA_TIMEOUT environment variable.")
-        return parse_json_output(resp.json().get("response", ""))
+        body = resp.json()
+        llm_usage.record("ollama", payload["model"], prompt,
+                         prompt_tokens=body.get("prompt_eval_count"),
+                         completion_tokens=body.get("eval_count"))
+        return parse_json_output(body.get("response", ""))

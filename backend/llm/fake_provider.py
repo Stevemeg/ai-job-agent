@@ -241,4 +241,10 @@ class FakeProvider:
             return None
         answer = ANSWERS[step](prompt)
         override = CONTROL._overrides.get(step)
-        return override(prompt, answer) if override else answer
+        answer = override(prompt, answer) if override else answer
+        # Phase 8: usage like a real provider's, estimated from the text.
+        from . import usage as llm_usage
+        llm_usage.record("fake", "fake", prompt,
+                         prompt_tokens=llm_usage.estimate_tokens(prompt),
+                         completion_tokens=llm_usage.estimate_tokens(json.dumps(answer)))
+        return answer

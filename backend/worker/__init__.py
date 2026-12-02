@@ -28,6 +28,12 @@ given back, so rate limits never exhaust max_attempts. A task's deferrals
 are capped in total (RATE_LIMIT_MAX_WAIT_S, default 900s); past the cap a
 rate limit fails the attempt like any other error.
 
+Phase 8: every log line written while a task runs carries its task_id,
+kind, application_id and thread_id (backend.ops.logs, JSON by default),
+the stored error text has secrets masked, and run_forever() keeps this
+process's row in process_heartbeats fresh (backend.ops.heartbeat; GET
+/readyz and the compose healthcheck read it).
+
 Dead handlers, `dead_handler(payload: dict, last_error: str | None)`, run
 once a task of their kind is dead: its final attempt raised, or a worker
 found its lease expired with no attempts left. (The agent's "application"
@@ -36,6 +42,7 @@ and "follow_up" to record why their step could not be done.)
 """
 from __future__ import annotations
 
+import contextvars
 import json
 import logging
 import os
@@ -49,6 +56,7 @@ from dataclasses import dataclass
 from typing import Callable, Optional
 
 from .. import taskqueue
+from ..ops.logs import log_context, redact
 
 log = logging.getLogger(__name__)
 
@@ -144,7 +152,21 @@ def _format_error(exc: BaseException) -> str:
     tb = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
     if len(tb) > _TRACEBACK_CHARS:
         tb = "...\n" + tb[-_TRACEBACK_CHARS:]
-    return f"{summary}\n\n{tb}"
+    return redact(f"{summary}\n\n{tb}")         # stored and shown: no secrets
+
+
+def _log_fields(task: taskqueue.ClaimedTask, worker_id: str) -> dict:
+    """The log context of a task: its id and kind, and the application and
+    LangGraph thread it drives, if any."""
+    payload = task.payload or {}
+    application_id = payload.get("application_id")
+    thread_id = None
+    if application_id is not None and task.kind in ("application", "application_decision"):
+        thread_id = f"application:{application_id}"
+    elif task.kind == "agent_run":
+        thread_id = f"agent_run:{task.id}"
+    return {"task_id": task.id, "kind": task.kind, "application_id": application_id,
+            "thread_id": thread_id, "worker_id": worker_id}
 
 
 class _Heartbeat(threading.Thread):
@@ -154,8 +176,12 @@ class _Heartbeat(threading.Thread):
         self.task_id, self.worker_id, self.lease_s = task_id, worker_id, lease_s
         self.lease_lost = lease_lost
         self._halt = threading.Event()
+        self._ctx = contextvars.copy_context()       # the task's log fields
 
     def run(self) -> None:
+        self._ctx.run(self._loop)
+
+    def _loop(self) -> None:
         while not self._halt.wait(self.lease_s / 3):
             try:
                 ok = taskqueue.heartbeat(self.task_id, self.worker_id, self.lease_s)
@@ -202,6 +228,7 @@ class Worker:
         self._stopping = threading.Event()
         self._force = threading.Event()
         self._loop_thread: threading.Thread | None = None
+        self._current: dict | None = None        # the task running now (heartbeat info)
 
     @property
     def kinds(self) -> list[str]:
@@ -231,6 +258,14 @@ class Worker:
         self._on_dead(row["kind"], row.get("payload") or {}, row.get("last_error"))
 
     def _execute(self, task: taskqueue.ClaimedTask) -> RunResult:
+        self._current = {"task_id": task.id, "kind": task.kind}
+        try:
+            with log_context(**_log_fields(task, self.worker_id)):
+                return self._execute_in_context(task)
+        finally:
+            self._current = None
+
+    def _execute_in_context(self, task: taskqueue.ClaimedTask) -> RunResult:
         log.info("task %s (%s) claimed by %s, attempt %d/%d", task.id,
                  task.kind, self.worker_id, task.attempts, task.max_attempts)
         ctx = TaskContext(task=task, worker_id=self.worker_id,
@@ -322,25 +357,37 @@ class Worker:
         """Run until stopped (signal or request_stop()). Tasks execute on a
         loop thread so this (main) thread stays free to handle signals and
         enforce the grace period. Returns an EXIT_* code."""
+        from ..ops.heartbeat import Heartbeat
         self._install_signal_handlers()
+        alive = Heartbeat(self.worker_id, "worker", self._status)
+        alive.start()
         loop = threading.Thread(target=self._loop, name="worker-loop", daemon=True)
         self._loop_thread = loop
         loop.start()
         deadline = None
-        while loop.is_alive():
-            loop.join(0.25)
-            if not loop.is_alive():
-                break
-            if self._stopping.is_set() and deadline is None:
-                deadline = time.monotonic() + self.grace_s
-            if self._force.is_set() or (deadline is not None
-                                        and time.monotonic() >= deadline):
-                log.error("worker %s: exiting with a task unfinished; its "
-                          "lease will expire and another worker will retry it",
-                          self.worker_id)
-                return EXIT_GRACE_EXPIRED
-        log.info("worker %s stopped", self.worker_id)
-        return EXIT_OK
+        try:
+            while loop.is_alive():
+                loop.join(0.25)
+                if not loop.is_alive():
+                    break
+                if self._stopping.is_set() and deadline is None:
+                    deadline = time.monotonic() + self.grace_s
+                if self._force.is_set() or (deadline is not None
+                                            and time.monotonic() >= deadline):
+                    log.error("worker %s: exiting with a task unfinished; its "
+                              "lease will expire and another worker will retry it",
+                              self.worker_id)
+                    return EXIT_GRACE_EXPIRED
+            log.info("worker %s stopped", self.worker_id)
+            return EXIT_OK
+        finally:
+            alive.stop()
+
+    def _status(self) -> tuple:
+        current = self._current
+        state = "stopping" if self._stopping.is_set() else (
+            "running" if current else "idle")
+        return state, False, {"kinds": self.kinds, **({"task": current} if current else {})}
 
 
 # --------------------------------------------------------------------------
@@ -389,8 +436,8 @@ def main(argv: list[str] | None = None) -> int:
                              f"(default {DEFAULT_POLL_MAX_S:.0f})")
     parser.add_argument("--log-level", default="INFO")
     args = parser.parse_args(argv)
-    logging.basicConfig(level=args.log_level.upper(),
-                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    from ..ops.logs import configure
+    configure(args.log_level)                 # LOG_FORMAT: json (default) or text
 
     problem = check_database()
     if problem:

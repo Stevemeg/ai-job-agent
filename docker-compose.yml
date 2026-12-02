@@ -19,6 +19,14 @@
 #
 # The old backend/database/docker-compose.yml still works standalone for
 # DB-only local development; this file is the one-command full stack.
+#
+# Health (Phase 8): every service has a healthcheck. The worker and the
+# scheduler write a heartbeat row every HEARTBEAT_INTERVAL_S (15 s) and
+# their healthcheck wants this container's row to be under 2 minutes old
+# (python -m backend.ops.health worker|scheduler). GET /readyz on the API
+# is the whole stack's readiness (database, a live worker, a scheduler
+# leader, queue lag); GET /metrics is Prometheus text. Logs are JSON lines
+# (LOG_FORMAT=text for the old format).
 
 services:
   db:
@@ -124,6 +132,12 @@ services:
       db:
         condition: service_healthy
     stop_grace_period: 45s
+    healthcheck:
+      test: ["CMD", "python", "-m", "backend.ops.health", "worker"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
 
   # Scan scheduler (ADR-001 §3): APScheduler with its job store in Postgres,
   # timezone Asia/Kolkata. It only ENQUEUES "scan" tasks (one per scheduled
@@ -146,6 +160,12 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-m", "backend.ops.health", "scheduler"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
 
   ui:
     build: .
@@ -173,6 +193,12 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8501/_stcore/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
 
 volumes:
   pgdata:

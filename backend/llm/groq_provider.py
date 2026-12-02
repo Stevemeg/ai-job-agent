@@ -46,6 +46,7 @@ import re
 import requests
 
 from . import limiter as token_limiter
+from . import usage as llm_usage
 from .provider import LLMRateLimitedError, LLMUnavailableError, parse_json_output
 
 log = logging.getLogger(__name__)
@@ -218,5 +219,9 @@ class GroqProvider:
         log.info("Groq %s: %s prompt + %s completion tokens (%s reasoning)", model,
                  usage.get("prompt_tokens"), usage.get("completion_tokens"),
                  details.get("reasoning_tokens"))
+        llm_usage.record("groq", model, prompt, prompt_tokens=usage.get("prompt_tokens"),
+                         completion_tokens=usage.get("completion_tokens"),
+                         reasoning_tokens=details.get("reasoning_tokens"),
+                         total_tokens=usage.get("total_tokens"))
         raw = body["choices"][0]["message"]["content"]
         return parse_json_output(raw)

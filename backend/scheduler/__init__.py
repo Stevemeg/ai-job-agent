@@ -33,13 +33,21 @@ released the lock) exits non-zero so its container restarts; and before
 processing due jobs it re-checks the lock, so a scheduler that lost it
 fires nothing and leaves the stored next run time alone for whichever
 scheduler is leader next.
+
+Health (Phase 8): run() keeps this process's row in process_heartbeats
+fresh (backend.ops.heartbeat) with its state (standby / leader) and
+is_leader, so GET /readyz can tell a leader is running and the compose
+healthcheck that this container's scheduler is alive. Logs are JSON by
+default (LOG_FORMAT).
 """
 from __future__ import annotations
 
 import logging
 import os
 import signal
+import socket
 import threading
+import uuid
 from datetime import datetime, timezone
 from typing import Any, Callable
 
@@ -204,6 +212,7 @@ class SchedulerService:
         self._leader_conn: Any = None
         self._leader_engine: Any = None
         self._conn_lock = threading.Lock()
+        self.process_id = f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
 
     # ---- leadership ---------------------------------------------------------
     def _connect(self) -> tuple[Any, Any]:
@@ -340,7 +349,19 @@ class SchedulerService:
         for sig in (signal.SIGTERM, signal.SIGINT):
             signal.signal(sig, self._on_signal)
 
+    def _status(self) -> tuple:
+        return self.state, self.state == "leader", {"cron": self.cron}
+
     def run(self) -> int:
+        from ..ops.heartbeat import Heartbeat
+        alive = Heartbeat(self.process_id, "scheduler", self._status)
+        alive.start()
+        try:
+            return self._run()
+        finally:
+            alive.stop(final_state=self.state if self.state in ("lost",) else "stopped")
+
+    def _run(self) -> int:
         self._install_signal_handlers()
         announced = False
         while not self._stop.is_set():
@@ -414,8 +435,8 @@ def main(argv: list[str] | None = None) -> int:
                     "one leader at a time).")
     parser.add_argument("--log-level", default="INFO")
     args = parser.parse_args(argv)
-    logging.basicConfig(level=args.log_level.upper(),
-                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    from ..ops.logs import configure
+    configure(args.log_level)                 # LOG_FORMAT: json (default) or text
 
     try:
         cron, grace = settings_from_env()
