@@ -1,7 +1,8 @@
 """
 db.py — Postgres connection layer + ORM models for users, canonical_jobs,
 events, tasks, job_scores, applications, application_artifacts, approvals,
-application_actions, agent_memories and llm_rate_limits.
+application_actions, agent_memories, llm_rate_limits and (Phase 8)
+process_heartbeats and llm_usage.
 
 Connection string is read from environment variables (see .env.example).
 Never hardcode credentials here -- this file is committed to your repo.
@@ -233,6 +234,9 @@ class Task(Base):
     # and their total wait, which is capped per task.
     deferrals = Column(Integer, nullable=False, server_default=text("0"))
     deferred_s = Column(Float, nullable=False, server_default=text("0"))
+    # Phase 8: deferred to the next day because the daily token budget
+    # (AGENT_DAILY_TOKEN_BUDGET) was spent; not counted in deferred_s.
+    budget_deferrals = Column(Integer, nullable=False, server_default=text("0"))
     created_at = Column(TIMESTAMP(timezone=True), nullable=False,
                         server_default=func.now())
     updated_at = Column(TIMESTAMP(timezone=True), nullable=False,
@@ -252,6 +256,52 @@ class LLMRateLimit(Base):
     est_completion = Column(Float, nullable=False)
     updated_at = Column(TIMESTAMP(timezone=True), nullable=False,
                         server_default=func.now())
+
+
+HEARTBEAT_KINDS = ("worker", "scheduler")
+
+
+class ProcessHeartbeat(Base):
+    """One worker or scheduler process (Phase 8, backend/ops/heartbeat.py):
+    refreshed every HEARTBEAT_INTERVAL_S while it runs; /readyz and the
+    compose healthchecks read it."""
+    __tablename__ = "process_heartbeats"
+    __table_args__ = (
+        CheckConstraint(f"kind IN ({', '.join(repr(k) for k in HEARTBEAT_KINDS)})",
+                        name="process_heartbeats_kind_check"),
+    )
+
+    process_id = Column(Text, primary_key=True)          # host:pid:uuid
+    kind = Column(Text, nullable=False)
+    host = Column(Text, nullable=False)
+    pid = Column(Integer, nullable=False)
+    state = Column(Text)
+    is_leader = Column(Boolean, nullable=False, server_default=text("false"))
+    info = Column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    started_at = Column(TIMESTAMP(timezone=True), nullable=False, server_default=func.now())
+    last_seen_at = Column(TIMESTAMP(timezone=True), nullable=False, server_default=func.now())
+
+
+LLM_USAGE_CREATED_INDEX = "idx_llm_usage_created_at"
+
+
+class LLMUsage(Base):
+    """One LLM call's token usage (Phase 8, backend/llm/usage.py): the
+    daily token budget and GET /metrics read it."""
+    __tablename__ = "llm_usage"
+    __table_args__ = (Index(LLM_USAGE_CREATED_INDEX, "created_at"),)
+
+    id = Column(BigInteger, primary_key=True)            # BIGSERIAL
+    created_at = Column(TIMESTAMP(timezone=True), nullable=False, server_default=func.now())
+    provider = Column(Text, nullable=False)
+    model = Column(Text)
+    step = Column(Text, nullable=False)
+    prompt_tokens = Column(Integer, nullable=False, server_default=text("0"))
+    completion_tokens = Column(Integer, nullable=False, server_default=text("0"))
+    reasoning_tokens = Column(Integer, nullable=False, server_default=text("0"))
+    total_tokens = Column(Integer, nullable=False, server_default=text("0"))
+    task_id = Column(BigInteger)
+    application_id = Column(Integer)
 
 
 JOB_SCORES_LOOKUP_INDEX = "idx_job_scores_profile_formula"
@@ -619,8 +669,17 @@ def _run_migrations(conn=None):
     _migrate_phase5(conn)
     _migrate_phase6(conn)
     _migrate_phase7(conn)
+    _migrate_phase8(conn)
     if not event_type_check_is_current(_event_type_check_def(conn)):
         _replace_check(conn, "events", EVENT_TYPE_CHECK_NAME, event_type_check_sql())
+
+
+def _migrate_phase8(conn):
+    """Phase 8 on a Phase 7 database. process_heartbeats and llm_usage are
+    new tables: create_all() made them."""
+    # Budget deferrals are counted apart from rate-limit deferrals.
+    conn.execute(text(
+        "ALTER TABLE tasks ADD COLUMN IF NOT EXISTS budget_deferrals INT NOT NULL DEFAULT 0"))
 
 
 def _migrate_phase7(conn):

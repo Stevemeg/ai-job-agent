@@ -125,6 +125,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     finished_at         TIMESTAMPTZ,                   -- succeeded / dead
     deferrals           INT NOT NULL DEFAULT 0,        -- rate-limit retries that consumed no attempt (Phase 7)
     deferred_s          DOUBLE PRECISION NOT NULL DEFAULT 0,  -- their total wait, capped per task
+    budget_deferrals    INT NOT NULL DEFAULT 0,        -- deferred to the next day: daily token budget spent (Phase 8)
     created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at          TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -322,6 +323,40 @@ CREATE TABLE IF NOT EXISTS llm_rate_limits (
     est_completion  DOUBLE PRECISION NOT NULL,         -- moving average of completion tokens
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- v2 health (Phase 8): one row per worker / scheduler process, refreshed
+-- every HEARTBEAT_INTERVAL_S (backend/ops/heartbeat.py). /readyz needs a
+-- worker seen in the last 2 minutes and a scheduler leader.
+CREATE TABLE IF NOT EXISTS process_heartbeats (
+    process_id      TEXT PRIMARY KEY,                  -- host:pid:uuid
+    kind            TEXT NOT NULL CHECK (kind IN ('worker', 'scheduler')),
+    host            TEXT NOT NULL,
+    pid             INTEGER NOT NULL,
+    state           TEXT,                              -- idle | running | standby | leader | stopped
+    is_leader       BOOLEAN NOT NULL DEFAULT false,    -- scheduler: holds the leader lock
+    info            JSONB NOT NULL DEFAULT '{}',       -- e.g. the task it is running
+    started_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_seen_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- v2 LLM usage (Phase 8): one row per LLM call with the tokens the
+-- provider reported (backend/llm/usage.py). The daily token budget
+-- (AGENT_DAILY_TOKEN_BUDGET) and GET /metrics read it.
+CREATE TABLE IF NOT EXISTS llm_usage (
+    id                  BIGSERIAL PRIMARY KEY,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    provider            TEXT NOT NULL,                 -- groq | ollama | fake
+    model               TEXT,
+    step                TEXT NOT NULL,                 -- cover_letter, verify_letter_claims, ...
+    prompt_tokens       INTEGER NOT NULL DEFAULT 0,
+    completion_tokens   INTEGER NOT NULL DEFAULT 0,
+    reasoning_tokens    INTEGER NOT NULL DEFAULT 0,
+    total_tokens        INTEGER NOT NULL DEFAULT 0,
+    task_id             BIGINT,                        -- the worker task, if any
+    application_id      INTEGER
+);
+
+CREATE INDEX IF NOT EXISTS idx_llm_usage_created_at ON llm_usage (created_at);
 
 -- Not in this file: APScheduler's job store table (apscheduler_jobs), which
 -- the scheduler (python -m backend.scheduler) creates and owns, and
