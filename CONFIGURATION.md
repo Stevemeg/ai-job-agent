@@ -157,6 +157,12 @@ python -m backend.database.corpus status                # which source is active
 
 With no database, the collector dedupes into `data/jobs.json` on (company, normalized title) instead of appending.
 
+## Draft quality (Phase 7)
+
+- **Claim verifier.** Every drafted application makes two extra LLM calls (`verify_resume_claims`, `verify_letter_claims`) that list the documents' factual claims about you and check each against your profile; a deterministic guard keeps a claim "supported" only with a verbatim profile quote. Unsupported claims mark the application *needs review* in the Inbox. There is no setting: it is part of the truthfulness check (guardrail 5).
+- **Your profile's facts.** The drafting prompts state your degree, college and years and your experience exactly as your profile has them. The resume parser does not extract work experience yet, so `experience` is usually empty and the prompts say so; an `experience` list in `data/candidate_profile.json` (each entry: title / company / duration / description) is used as evidence when present.
+- **Company names.** Letters use a company's display name (`canonical_jobs.company_display`). Greenhouse postings carry it; for Lever and Ashby boards add the slug's name to `COMPANY_DISPLAY_NAMES` in `backend/job_scraper/company_names.py` when you add the board. Without one, the slug is used.
+
 ## Groq rate limits
 
 Groq limits tokens per minute per model (8,000 for `openai/gpt-oss-120b` on the free tier, refilled continuously). One drafted application is three calls of about 1.5–2.5K tokens each. Two things keep the agent inside the limit:

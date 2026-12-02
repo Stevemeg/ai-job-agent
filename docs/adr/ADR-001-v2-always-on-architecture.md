@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-22
-- **Scope:** v2 (branch `v2-always-on`), phases 0–7 in [V2_PLAN.md](../V2_PLAN.md)
+- **Scope:** v2 (branch `v2-always-on`), phases 0–8 in [V2_PLAN.md](../V2_PLAN.md)
 - **Supersedes:** the "Auto-apply agent" direction under *Future* in [ROADMAP.md](../ROADMAP.md) (v2 never submits applications; see Guardrails)
 
 ## Context
@@ -121,7 +121,7 @@ A `tasks` table replaces the in-process thread and `_state` in
 
 These are enforced **structurally**, in what code exists and which edges the
 graph has. Prompts are not relied on. Each one gets an automated test by
-Phase 7.
+Phase 8.
 
 1. **Never auto-submit applications.** No node, tool or worker task can submit
    an application. "Execute" means preparing the packet and the apply link.
@@ -182,7 +182,7 @@ Phase 7.
   document types, and the validator has to handle them (per paragraph, as
   `cover_letter.validate_letter` does) before they can be generated.
 - **More moving parts to run** (API, worker, scheduler, database) than v1's
-  API, UI and database. Health checks and run logs are Phase 7 work.
+  API, UI and database. Health checks and run logs are Phase 8 work.
 
 ## Addendum (Phase 4): the queue and LangGraph split
 
@@ -243,7 +243,7 @@ durability.**
   the same thread. Nothing in Phase 4 sends, uploads or submits anything.
 
 Consequences: there are two kinds of durable state to operate, task rows
-and checkpoint threads, and nothing prunes old threads yet (Phase 7). Their
+and checkpoint threads, and nothing prunes old threads yet (Phase 8). Their
 names make each one traceable from the other.
 
 ## Addendum (Phase 5): the approval gate
@@ -328,7 +328,7 @@ layer never sees a send URL. OAuth is the installed-app flow for one scope,
 Consequences: a decision task that dies before its decision was consumed
 (the gate still waits on that version) has its `approvals` row removed so
 the person can decide again. One that dies after leaves the error on the
-application, and a manual retry path is Phase 7 work. Old versions' files
+application, and a manual retry path is Phase 8 work. Old versions' files
 are overwritten by an edit; the `approvals.edits` history records what
 changed.
 
@@ -392,4 +392,61 @@ formula.
 
 Consequences: a third durable thing to operate (`agent_memories`), and a
 second exactly-once Gmail action. Nothing prunes old follow-up tasks or
-learned-memory evidence yet (Phase 7).
+learned-memory evidence yet (Phase 8).
+
+## Addendum (Phase 7): rate limits and the claim verifier
+
+- **Date:** 2026-12-02
+- **Status:** Accepted (Phase 7)
+
+**A rate limit is not a failure.** §2's retries count attempts because a
+failing task must not loop forever. A 429 says nothing about the task: it
+says when to come back. So an exception carrying a `retry_after_s`
+(`LLMRateLimitedError`, from a 429 or from the limiter) makes the worker
+**defer** the task instead of failing it: `taskqueue.defer()` puts it back
+to `queued` at `now() + wait` and gives back the attempt `claim()`
+counted, recording `tasks.deferrals` and `tasks.deferred_s`. The
+checkpoint (Phase 4 addendum) means the retry resumes at the node that was
+rate-limited; finished LLM calls are not repeated. Deferral is bounded: a
+task that has spent `RATE_LIMIT_MAX_WAIT_S` (900s) deferred fails its next
+rate-limited attempt normally, so a dead key or a daily cap still ends in
+a dead task and a `failed` application.
+
+**The tokens-per-minute budget lives in Postgres.** Every process that
+calls Groq (each worker, the API, the UI) shares one token bucket per model
+in `llm_rate_limits`, read and written under `SELECT ... FOR UPDATE`, so
+the budget holds across processes without a new service. A call reserves
+its estimate first and settles to the usage the response reports, clamped
+to Groq's own remaining-tokens header. The limiter fails open (a database
+error lets the call through; Groq's 429 still protects the account), and
+it is off without a database, so the hosted demo is unchanged.
+
+**The model checks claims; code checks the model.** Guardrail 5's
+validators are deterministic and catch unknown names and numbers. They
+cannot catch a claim made of ordinary words ("sub-second latency", "a
+computer science student"). Phase 7 adds a claim verifier: one LLM call per
+document that lists every factual claim about the candidate and labels it
+SUPPORTED, with a quote from the profile, or UNSUPPORTED. The model's
+label is advisory; a **deterministic guard** keeps SUPPORTED only if the
+quote is in the profile evidence verbatim (after normalization) and holds
+the claim's numbers. The verifier adds flags, never removes or rewrites
+text: unsupported claims set `needs_review` and are shown per claim with
+the reason. Like every LLM step it is its own checkpointed node
+(`verify_resume_claims`, `verify_letter_claims`), so it costs one call per
+document and a kill repeats at most the call in flight. A person's edit
+takes the edited text's claims off without a call (the person is the
+author, as in Phase 5), and the deterministic validators still run on it.
+
+**Names are not keys.** `canonical_jobs.company` stays the board slug (the
+corpus key, and what scoring, memory and the learning-to-rank export
+read); `company_display` is what a person reads. It comes from the ATS API
+where the API names the company (Greenhouse) and from a display-name map
+in the source configuration where it does not (Lever, Ashby).
+
+Consequences: a drafted application costs five LLM calls instead of
+three, about 6-9K tokens with reasoning effort low, so the shared budget
+matters more; on the free tier five applications take about four minutes.
+The verifier's own mistakes are bounded by its guard in one direction
+only: it can wrongly flag (a false positive the reviewer dismisses), and a
+wrong SUPPORTED needs a verbatim profile quote to survive.
+

@@ -9,7 +9,7 @@ GROQ_API_KEY present  →  Groq  (openai/gpt-oss-120b, hosted)
 otherwise             →  Ollama (mistral, localhost — dev only)
 ```
 
-Deployed apps cannot reach a developer's local Ollama, so production uses Groq. The prompts, hallucination validator, validation reports, and .docx/.txt exports are identical for both providers. Configuration details: [CONFIGURATION.md](../CONFIGURATION.md).
+Deployed apps cannot reach a developer's local Ollama, so production uses Groq. With a database, every process shares one Groq tokens-per-minute budget (`GROQ_TPM`, 8000 on the free tier) and a rate limit defers a drafting task instead of failing it; set `GROQ_TPM` to your plan's limit ([CONFIGURATION.md](../CONFIGURATION.md#groq-rate-limits)). The prompts, hallucination validator, validation reports, and .docx/.txt exports are identical for both providers. Configuration details: [CONFIGURATION.md](../CONFIGURATION.md).
 
 **Privacy note:** with Groq, resume content IS sent to a hosted API — the local-first "never leaves the device" property applies only to the Ollama path. Disclose this in any public deployment.
 

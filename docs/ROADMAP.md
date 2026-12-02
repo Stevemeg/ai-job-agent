@@ -20,9 +20,9 @@
 
 v2 turns the request-driven v1 pipeline into a durable, scheduled agent. It has a LangGraph graph with a Postgres checkpointer, a Postgres-backed task queue, APScheduler scans (`Asia/Kolkata`), and the corpus in `canonical_jobs`. It also has a human approval gate via `interrupt()`, and approval decisions are logged as events automatically, which replaces manual outcome logging for anything the agent surfaces. v2 **never submits applications** (it writes Gmail drafts only), so it replaces the "Auto-apply agent" idea under *Future* below.
 
-- **Plan and acceptance criteria:** [V2_PLAN.md](V2_PLAN.md), phases 0–7
+- **Plan and acceptance criteria:** [V2_PLAN.md](V2_PLAN.md), phases 0–8
 - **Architecture and guardrails:** [ADR-001](adr/ADR-001-v2-always-on-architecture.md)
-- **Branch:** `v2-always-on` · **Current phase:** 5 (approval gate + Gmail drafts), in review
+- **Branch:** `v2-always-on` · **Done:** phases 0–7 (through draft quality) · **Next:** Phase 8 (hardening + release)
 
 ## 📋 Planned — v1.1
 
