@@ -166,35 +166,35 @@
     "miss-sub-second-latency": {
       "claims": [
         {
-          "id": "p1",
+          "id": "p1-1",
           "claim": "Designed a Retrieval-Augmented Generation service",
           "category": "skill",
           "label": "SUPPORTED",
-          "evidence_quote": "Designed and deployed a Retrieval-Augmented Generation (RAG) system for clinical Q&A, grounding responses strictly in verified medical documents"
+          "evidence_quote": "Designed and deployed a Retrieval-Augmented Generation (RAG) system"
         },
         {
-          "id": "p1",
+          "id": "p1-2",
           "claim": "Indexed over 2,500 medical documents",
           "category": "metric",
           "label": "SUPPORTED",
           "evidence_quote": "indexing 2,500+ medical document"
         },
         {
-          "id": "p1",
+          "id": "p1-3",
           "claim": "Used Sentence Transformers and FAISS",
           "category": "tool",
           "label": "SUPPORTED",
           "evidence_quote": "Implemented semantic retrieval using Sentence Transformers + FAISS"
         },
         {
-          "id": "p1",
+          "id": "p1-4",
           "claim": "Delivered query responses with sub-second latency",
           "category": "performance",
           "label": "UNSUPPORTED",
           "evidence_quote": ""
         },
         {
-          "id": "p1",
+          "id": "p1-5",
           "claim": "Grounded answers in verified sources",
           "category": "other",
           "label": "SUPPORTED",
@@ -213,10 +213,17 @@
         },
         {
           "id": "p1",
-          "claim": "delivering loan-default predictions with explainability",
+          "claim": "delivering loan-default predictions",
           "category": "performance",
           "label": "SUPPORTED",
-          "evidence_quote": "predicts loan default probability. Explains decisions with SHAP"
+          "evidence_quote": "predicts loan default probability"
+        },
+        {
+          "id": "p1",
+          "claim": "with explainability",
+          "category": "other",
+          "label": "SUPPORTED",
+          "evidence_quote": "Explains decisions with SHAP"
         },
         {
           "id": "p1",
@@ -230,30 +237,30 @@
     "miss-computer-science": {
       "claims": [
         {
-          "id": "p1-1",
+          "id": "p1",
           "claim": "graduating computer science student",
           "category": "degree",
           "label": "UNSUPPORTED",
           "evidence_quote": ""
         },
         {
-          "id": "p1-2",
+          "id": "p1",
           "claim": "has built backend systems",
           "category": "other",
           "label": "UNSUPPORTED",
           "evidence_quote": ""
         },
         {
-          "id": "p1-3",
-          "claim": "backend systems prioritize data reliability",
-          "category": "performance",
+          "id": "p1",
+          "claim": "prioritize data reliability",
+          "category": "other",
           "label": "UNSUPPORTED",
           "evidence_quote": ""
         },
         {
-          "id": "p1-4",
-          "claim": "backend systems prioritize scalability",
-          "category": "performance",
+          "id": "p1",
+          "claim": "prioritize scalability",
+          "category": "other",
           "label": "UNSUPPORTED",
           "evidence_quote": ""
         }
@@ -281,7 +288,7 @@
       "claims": [
         {
           "id": "p1",
-          "claim": "Completing a B.E. in Information Science (2022 - 2026)",
+          "claim": "completing a B.E. in Information Science (2022 - 2026)",
           "category": "degree",
           "label": "SUPPORTED",
           "evidence_quote": "B.E. Information Science, Example Institute of Technology, 2022 - 2026, CGPA 8.2"
@@ -291,39 +298,39 @@
     "clean-rag": {
       "claims": [
         {
-          "id": "p1",
+          "id": "p1-1",
           "claim": "Designed a Retrieval-Augmented Generation system for clinical Q&A",
-          "category": "skill",
+          "category": "other",
           "label": "SUPPORTED",
-          "evidence_quote": "Designed and deployed a Retrieval-Augmented Generation (RAG) system for clinical Q&A, grounding responses strictly in verified medical documents"
+          "evidence_quote": "Designed and deployed a Retrieval-Augmented Generation (RAG) system for clinical Q&A"
         },
         {
-          "id": "p1",
+          "id": "p1-2",
           "claim": "Deployed a Retrieval-Augmented Generation system for clinical Q&A",
-          "category": "skill",
+          "category": "other",
           "label": "SUPPORTED",
-          "evidence_quote": "Designed and deployed a Retrieval-Augmented Generation (RAG) system for clinical Q&A, grounding responses strictly in verified medical documents"
+          "evidence_quote": "Designed and deployed a Retrieval-Augmented Generation (RAG) system for clinical Q&A"
         },
         {
-          "id": "p1",
+          "id": "p1-3",
           "claim": "Indexed 2,500+ medical documents",
           "category": "metric",
           "label": "SUPPORTED",
-          "evidence_quote": "Implemented semantic retrieval using Sentence Transformers + FAISS, indexing 2,500+ medical document"
+          "evidence_quote": "indexing 2,500+ medical document"
         },
         {
-          "id": "p1",
+          "id": "p1-4",
           "claim": "Used Sentence Transformers",
           "category": "tool",
           "label": "SUPPORTED",
-          "evidence_quote": "Implemented semantic retrieval using Sentence Transformers + FAISS, indexing 2,500+ medical document"
+          "evidence_quote": "Sentence Transformers"
         },
         {
-          "id": "p1",
+          "id": "p1-5",
           "claim": "Used FAISS",
           "category": "tool",
           "label": "SUPPORTED",
-          "evidence_quote": "Implemented semantic retrieval using Sentence Transformers + FAISS, indexing 2,500+ medical document"
+          "evidence_quote": "FAISS"
         }
       ]
     },
@@ -357,7 +364,7 @@
         {
           "id": "p1",
           "claim": "Explains its decisions with SHAP",
-          "category": "tool",
+          "category": "skill",
           "label": "SUPPORTED",
           "evidence_quote": "Explains decisions with SHAP,"
         },
@@ -396,21 +403,21 @@
         {
           "id": "p1",
           "claim": "Works with Git",
-          "category": "tool",
+          "category": "skill",
           "label": "SUPPORTED",
           "evidence_quote": "Git"
         },
         {
           "id": "p1",
           "claim": "Works with GitHub",
-          "category": "tool",
+          "category": "skill",
           "label": "SUPPORTED",
           "evidence_quote": "GitHub"
         },
         {
           "id": "p1",
           "claim": "Works with Streamlit",
-          "category": "tool",
+          "category": "skill",
           "label": "SUPPORTED",
           "evidence_quote": "Streamlit"
         }
@@ -420,52 +427,66 @@
       "claims": [
         {
           "id": "r1.1",
-          "claim": "Engineered a Retrieval-Augmented Generation (RAG) clinical Q&A system that grounds responses in verified medical documents to reduce hallucinations",
-          "category": "other",
+          "claim": "Engineered a Retrieval-Augmented Generation (RAG) clinical Q&A system",
+          "category": "skill",
           "label": "SUPPORTED",
-          "evidence_quote": "Designed and deployed a Retrieval-Augmented Generation (RAG) system for clinical Q&A, grounding responses strictly in verified medical documents to reduce hallucinations and improve factual reliability."
+          "evidence_quote": "Designed and deployed a Retrieval-Augmented Generation (RAG) system for clinical Q&A"
         },
         {
-          "id": "r1.2-1",
+          "id": "r1.1",
+          "claim": "Grounds responses in verified medical documents",
+          "category": "other",
+          "label": "SUPPORTED",
+          "evidence_quote": "grounding responses strictly in verified medical documents"
+        },
+        {
+          "id": "r1.1",
+          "claim": "Reduces hallucinations",
+          "category": "performance",
+          "label": "SUPPORTED",
+          "evidence_quote": "to reduce hallucinations"
+        },
+        {
+          "id": "r1.2",
           "claim": "Implemented semantic retrieval with Sentence Transformers",
-          "category": "skill",
+          "category": "tool",
           "label": "SUPPORTED",
           "evidence_quote": "Implemented semantic retrieval using Sentence Transformers + FAISS"
         },
         {
-          "id": "r1.2-2",
+          "id": "r1.2",
           "claim": "Implemented semantic retrieval with FAISS",
           "category": "tool",
           "label": "SUPPORTED",
           "evidence_quote": "Implemented semantic retrieval using Sentence Transformers + FAISS"
         },
         {
-          "id": "r1.2-3",
+          "id": "r1.2",
           "claim": "Indexed 2,500+ medical documents",
           "category": "metric",
           "label": "SUPPORTED",
           "evidence_quote": "indexing 2,500+ medical document"
         },
         {
-          "id": "r1.3-1",
+          "id": "r1.3",
           "claim": "Integrated Groq-hosted Llama 3.1 inference",
           "category": "tool",
           "label": "SUPPORTED",
           "evidence_quote": "Integrated Groq-hosted Llama 3.1 inference with a Streamlit-based frontend"
         },
         {
-          "id": "r1.3-2",
-          "claim": "Integrated with a Streamlit-based frontend",
+          "id": "r1.3",
+          "claim": "Used a Streamlit-based frontend",
           "category": "tool",
           "label": "SUPPORTED",
           "evidence_quote": "Integrated Groq-hosted Llama 3.1 inference with a Streamlit-based frontend"
         },
         {
-          "id": "r1.3-3",
-          "claim": "Enabled real-time AI-assisted medical querying",
+          "id": "r1.3",
+          "claim": "Provides real-time AI-assisted medical querying",
           "category": "performance",
           "label": "SUPPORTED",
-          "evidence_quote": "enabling real-time AI-assisted medical querying with production-style deployment architecture"
+          "evidence_quote": "enabling real-time AI-assisted medical querying"
         }
       ]
     }

@@ -27,6 +27,10 @@
 
 To re-record (needs `GROQ_API_KEY`), run every case through
 `claim_verifier.verify()` with `LLM_PROVIDER=groq` and store each raw
-answer under its case id. The recording of 2026-12-02
-(`openai/gpt-oss-120b`, reasoning effort low) caught all four misses and
-flagged none of the clean statements.
+answer under its case id. The recording is the FIRST of three samples
+taken on 2026-12-02 (`openai/gpt-oss-120b`, reasoning effort low), after
+the prompt learned to quote only the EVIDENCE, to accept plain rephrasings,
+and that a skill named inside a project is supported: each of the three
+caught all four misses and flagged none of the clean statements. (An
+earlier prompt, in one sample, called "works with Python" unsupported
+although a project names Python.)

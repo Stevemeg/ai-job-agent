@@ -154,15 +154,21 @@ Instructions:
    Split a sentence into separate claims when it makes several.
    Do NOT list statements about the employer or the job ("the team needs Go").
 2. Label each claim:
-   - "SUPPORTED": the EVIDENCE states it. evidence_quote is ONE exact, verbatim,
-     contiguous quote copied from the EVIDENCE that states it (no "...", no
-     joining of separate passages).
+   - "SUPPORTED": the EVIDENCE states it, in the same words or a plain
+     rephrasing of them ("real-time AI-assisted medical queries" is supported by
+     "real-time AI-assisted medical querying"). evidence_quote is ONE exact,
+     verbatim, contiguous quote copied from the EVIDENCE section -- never from
+     the TEXT TO CHECK -- that states it (no "...", no joining of passages).
    - "UNSUPPORTED": the EVIDENCE does not state it -- including anything
-     inferred, exaggerated, or more specific than the EVIDENCE.
-     evidence_quote is "".
+     inferred, exaggerated, or more specific than the EVIDENCE (an added
+     adjective such as "strong", "proven", "fast" or "scalable" is a claim of its
+     own). evidence_quote is "".
+   A skill, tool, language or technique named anywhere in the EVIDENCE -- the
+   Skills line or inside a project -- is SUPPORTED: quote where it is named.
 3. A degree or field of study, an employer, availability or a start date, and a
    performance, latency or scale figure are SUPPORTED only if the EVIDENCE states
-   that exact fact.
+   that exact fact. Being a student or a recent graduate is SUPPORTED by
+   quoting the education years.
 
 Return this exact JSON structure:
 {{
