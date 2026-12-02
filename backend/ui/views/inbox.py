@@ -56,13 +56,29 @@ def flag_lines(artifacts: dict, documents: dict | None) -> list[str]:
                          f"({kept})")
     letter = (artifacts.get("cover_letter_docx") or {}).get("report") or {}
     for r in letter.get("paragraphs") or []:
-        lines.append(f"Cover letter, paragraph {r['paragraph']}: unverified "
-                     f"{', '.join(map(str, r['flags']))}")
+        categories = r.get("categories") or {}
+        plain = [f for f in r["flags"] if categories.get(str(f)) != "jd_term"]
+        if plain:
+            lines.append(f"Cover letter, paragraph {r['paragraph']}: unverified "
+                         f"{', '.join(map(str, plain))}")
     for document, report in (("Resume", resume), ("Cover letter", letter)):
         for c in report.get("claims") or []:
             if c.get("label") != "SUPPORTED":
                 lines.append(f"{document}, {_where(c.get('id'))}: unsupported claim "
                              f"\"{c.get('claim')}\" ({c.get('reason')})")
+    return lines
+
+
+def jd_term_lines(artifacts: dict) -> list[str]:
+    """The letter's flags that the job description names (category
+    jd_term, Phase 8), one line per paragraph: usually the employer's
+    product, listed apart from the unverified terms but still a flag."""
+    letter = (artifacts.get("cover_letter_docx") or {}).get("report") or {}
+    lines = []
+    for r in letter.get("paragraphs") or []:
+        named = [f for f, c in (r.get("categories") or {}).items() if c == "jd_term"]
+        if named:
+            lines.append(f"Cover letter, paragraph {r['paragraph']}: {', '.join(named)}")
     return lines
 
 
@@ -235,12 +251,22 @@ def _card(app: dict) -> None:
                         + " " + theme.pills(likely), unsafe_allow_html=True)
         if gaps:
             st.markdown("**Gaps** " + theme.pills(gaps, "amber"), unsafe_allow_html=True)
+        named = jd_term_lines(artifacts)
         if flags:
             st.markdown("**Validator flags**", unsafe_allow_html=True)
             for line in flags:
                 st.markdown(f'<span class="uja-pill red">flag</span> {escape(line)}',
                             unsafe_allow_html=True)
-        else:
+        if named:
+            st.markdown("**Named in the job description, not in your profile**",
+                        unsafe_allow_html=True)
+            st.caption("Usually the employer's own product or a tool the posting asks "
+                       "for. Fine where the letter talks about the employer; edit it "
+                       "out where it says you used it.")
+            for line in named:
+                st.markdown(f'<span class="uja-pill amber">JD term</span> {escape(line)}',
+                            unsafe_allow_html=True)
+        if not flags and not named:
             st.markdown('<span class="uja-muted">The truthfulness validator found '
                         'nothing to flag.</span>', unsafe_allow_html=True)
         claims = claim_lines(artifacts)

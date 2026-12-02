@@ -165,19 +165,42 @@ def validate_letter(paragraphs, profile, job=None):
             for p in paragraphs]
 
 
-def letter_review(paragraphs, profile, job):
+def letter_review(paragraphs, profile, job, jd_text=None):
     """The truthfulness review a reader acts on: [{"paragraph": n,
     "flags": [...]}] for each paragraph with unverified claims. Company and
-    role words are not flags (a letter must name them)."""
+    role words are not flags (a letter must name them).
+
+    Phase 8: when the job description is known (`jd_text`, else the job's
+    clean_description), each entry also has "categories": {flag:
+    "jd_term" | "unverified" | "number"}. A jd_term is a flagged term the
+    JOB DESCRIPTION names (the employer's product, a tool it asks for): it
+    is still a flag -- the letter may be claiming the candidate used it --
+    but the Inbox lists it apart from terms that come from nowhere. The
+    DB-less UI passes no JD text, so its review is unchanged."""
+    from .validate_tailored import Evidence
     expected = {*(n.lower() for n in company_names(job)), *(
         w.lower() for w in re.findall(r"[A-Za-z]+", job.get("title") or ""))}
+    jd = jd_text if jd_text is not None else (job or {}).get("clean_description")
+    jd_evidence = Evidence(normalize_text(jd)) if isinstance(jd, str) and jd.strip() else None
     review = []
     for i, r in enumerate(validate_letter(paragraphs, profile, job), 1):
-        flags = ([t for t in r["flagged_terms"] if t.lower() not in expected]
-                 + r["flagged_numbers"])
-        if flags:
-            review.append({"paragraph": i, "flags": flags})
+        terms = [t for t in r["flagged_terms"] if t.lower() not in expected]
+        flags = terms + r["flagged_numbers"]
+        if not flags:
+            continue
+        entry = {"paragraph": i, "flags": flags}
+        if jd_evidence is not None:
+            entry["categories"] = {
+                **{t: "jd_term" if jd_evidence.verifies(t) else "unverified" for t in terms},
+                **{n: "number" for n in r["flagged_numbers"]}}
+        review.append(entry)
     return review
+
+
+def jd_terms(review) -> list[str]:
+    """The flags of a letter_review that are jd_term."""
+    return [f for r in review or [] for f, c in (r.get("categories") or {}).items()
+            if c == "jd_term"]
 
 
 def cover_letter_text(paragraphs, profile, job):
