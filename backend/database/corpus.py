@@ -63,7 +63,7 @@ _UPSERT_LOCK_KEY = 0x6A6F6273      # b"jobs"
 
 _lock = threading.Lock()
 _probe_result: bool | None = None  # DB reachability, cached per process
-_json_cache: tuple | None = None   # ((path, mtime), jobs)
+_json_cache: tuple | None = None   # ((path, mtime_ns, size), jobs)
 _db_cache: tuple | None = None     # (("db", count, max_last_seen), jobs)
 
 
@@ -486,16 +486,19 @@ def _json_snapshot(jobs_file: Path, sample_file: Path) -> CorpusSnapshot:
         active, source = sample_file, "sample"
     else:
         return CorpusSnapshot(jobs=[], source="none", version=("none",))
-    # Parsing ~3,875 jobs per call is wasteful; cache on (path, mtime) so a
-    # corpus refresh invalidates automatically.
-    key = (str(active), active.stat().st_mtime)
+    # Parsing ~3,875 jobs per call is wasteful; cache on (path, mtime, size)
+    # so a corpus refresh invalidates automatically -- even one written
+    # within the same mtime tick as the last (the size usually differs).
+    # (The version keeps its (path, mtime) form.)
+    stat = active.stat()
+    key = (str(active), stat.st_mtime_ns, stat.st_size)
     cached = _json_cache
     if cached is None or cached[0] != key:
         with open(active, "r", encoding="utf-8") as f:
             cached = (key, json.load(f))
         _json_cache = cached
     return CorpusSnapshot(jobs=cached[1], source=source,
-                          version=("json",) + key, path=active)
+                          version=("json", str(active), stat.st_mtime), path=active)
 
 
 def load_corpus_snapshot(jobs_file: Path | str | None = None,
