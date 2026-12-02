@@ -247,3 +247,63 @@ def test_without_api_token_nothing_is_checked(client, monkeypatch):
     r = c.post("/v1/applications/1/decision", json={"action": "approve", "version": 1})
     assert r.status_code == 503
 
+
+
+# ---- Phase 8: the profile editor's API ------------------------------------------------
+INTERNSHIP = {"title": "ML Intern", "company": "Acme Analytics", "dates": "Jun 2025 - Aug 2025",
+              "location": "Bengaluru", "bullets": ["Built a ticket classifier."]}
+
+
+@pytest.fixture
+def saving(client, monkeypatch):
+    """PUTs save where GET reads (both the tmp profile file)."""
+    from backend.resume_parser import api as parser_api
+    c, tmp = client
+    monkeypatch.setattr(parser_api, "PROFILE_FILE", deps.PROFILE_FILE)
+    return c, deps.PROFILE_FILE
+
+
+def test_put_profile_keeps_experience(saving, profile):
+    c, path = saving
+    r = c.put("/v1/profile", json={**profile, "experience": [INTERNSHIP]})
+    assert r.status_code == 200
+    assert r.json()["experience"] == [INTERNSHIP]
+    assert json.loads(path.read_text(encoding="utf-8"))["experience"] == [INTERNSHIP]
+    assert c.get("/v1/profile").json()["experience"] == [INTERNSHIP]
+
+
+def test_put_experience_replaces_only_the_experience(saving, profile):
+    c, path = saving
+    r = c.put("/v1/profile/experience", json=[INTERNSHIP, {"company": "Beta Labs",
+                                                           "team": "Search"}])
+    assert r.status_code == 200
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert saved["experience"] == [INTERNSHIP, {"title": "", "company": "Beta Labs",
+                                                "dates": "", "location": "", "bullets": [],
+                                                "team": "Search"}]
+    assert {k: saved[k] for k in profile} == profile          # nothing else changed
+    assert path.with_suffix(".json.bak").exists()             # the old one is kept
+
+
+def test_put_education_adds_and_corrects_entries(saving, profile):
+    c, path = saving
+    education = [{"college": "Test Institute", "degree": "B.E. Information Science",
+                  "cgpa": "8.2", "years": "2022 - 2026"},
+                 {"college": "Test PU College", "degree": "PUC", "years": "2020 - 2022"}]
+    r = c.put("/v1/profile/education", json=education)
+    assert r.status_code == 200
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert [e["degree"] for e in saved["education"]] == ["B.E. Information Science", "PUC"]
+    assert saved["projects"] == profile["projects"]
+
+
+def test_profile_editor_puts_need_the_token_and_a_profile(saving, monkeypatch, tmp_path):
+    c, _ = saving
+    monkeypatch.setenv("API_TOKEN", "s3cret")
+    for path in ("/v1/profile/experience", "/v1/profile/education"):
+        assert c.put(path, json=[]).status_code == 401
+        assert c.put(path, json=[], headers={"Authorization": "Bearer s3cret"}
+                     ).status_code == 200
+    monkeypatch.setattr(deps, "PROFILE_FILE", tmp_path / "none.json")
+    assert c.put("/v1/profile/experience", json=[],
+                 headers={"Authorization": "Bearer s3cret"}).status_code == 404

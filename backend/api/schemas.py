@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 # ---- profile -----------------------------------------------------------------
@@ -29,6 +29,18 @@ class Project(BaseModel):
     description: str = ""
 
 
+class Experience(BaseModel):
+    """A job or internship (Phase 8): what the resume parser extracts and
+    the profile editor corrects. Other keys an entry carries are kept."""
+    model_config = ConfigDict(extra="allow")
+
+    title: str = ""
+    company: str = ""
+    dates: str = ""
+    location: str = ""
+    bullets: list[str] = Field(default_factory=list)
+
+
 class Profile(BaseModel):
     name: str = ""
     email: str = ""
@@ -38,6 +50,7 @@ class Profile(BaseModel):
     skills: list[Skill] = Field(default_factory=list)
     education: list[Education] = Field(default_factory=list)
     projects: list[Project] = Field(default_factory=list)
+    experience: list[Experience] = Field(default_factory=list)       # Phase 8
 
 
 class ParseResult(BaseModel):
