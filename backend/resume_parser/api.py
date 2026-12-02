@@ -24,6 +24,7 @@ from .skill_extractor import load_skills_database, extract_skills
 from .entity_extractor import extract_name, extract_email, extract_phone
 from .education_extractor import extract_education
 from .project_extractor import extract_projects
+from .experience_extractor import extract_experience
 
 
 def parse_resume_pdf(pdf_path: str | Path) -> dict:
@@ -45,6 +46,9 @@ def parse_resume_pdf(pdf_path: str | Path) -> dict:
         "skills": extract_skills(cleaned, skills_df),
         "education": extract_education(cleaned),
         "projects": extract_projects(cleaned),
+        # Phase 8: jobs and internships ({title, company, dates, location,
+        # bullets}); corrected in Review & Edit or PUT /v1/profile.
+        "experience": extract_experience(cleaned),
     }
 
 
