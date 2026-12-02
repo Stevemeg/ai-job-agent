@@ -20,7 +20,13 @@ handler registered for each task's kind:
 
 Handlers are `handler(payload: dict, ctx: TaskContext) -> dict | None`;
 the return value is stored as the task's result. Raising fails the attempt
-(retried with backoff until max_attempts, then dead).
+(retried with backoff until max_attempts, then dead) -- except an exception
+that carries a `retry_after_s` (a rate limit: backend.llm's
+LLMRateLimitedError, from a 429 or the shared token limiter). That one
+DEFERS the task: it is queued again after the stated wait with its attempt
+given back, so rate limits never exhaust max_attempts. A task's deferrals
+are capped in total (RATE_LIMIT_MAX_WAIT_S, default 900s); past the cap a
+rate limit fails the attempt like any other error.
 
 Dead handlers, `dead_handler(payload: dict, last_error: str | None)`, run
 once a task of their kind is dead: its final attempt raised, or a worker
@@ -84,8 +90,21 @@ class RunResult:
     task_id: int
     kind: str
     attempt: int
-    outcome: str                 # "succeeded" | "failed" | "fenced"
+    outcome: str                 # "succeeded" | "failed" | "deferred" | "fenced"
     error: Optional[str] = None
+
+
+def max_defer_from_env() -> float:
+    """RATE_LIMIT_MAX_WAIT_S: the most one task may spend deferred by rate
+    limits (default taskqueue.DEFAULT_MAX_DEFER_S, 900s)."""
+    raw = (os.environ.get("RATE_LIMIT_MAX_WAIT_S") or "").strip()
+    try:
+        value = float(raw) if raw else taskqueue.DEFAULT_MAX_DEFER_S
+    except ValueError:
+        raise ValueError(f"RATE_LIMIT_MAX_WAIT_S must be a number; got {raw!r}") from None
+    if value < 0:
+        raise ValueError("RATE_LIMIT_MAX_WAIT_S must be >= 0")
+    return value
 
 
 def make_worker_id() -> str:
@@ -163,7 +182,8 @@ class Worker:
                  grace_s: float = DEFAULT_GRACE_S,
                  poll_min_s: float = DEFAULT_POLL_MIN_S,
                  poll_max_s: float = DEFAULT_POLL_MAX_S,
-                 dead_handlers: dict[str, DeadHandler] | None = None):
+                 dead_handlers: dict[str, DeadHandler] | None = None,
+                 max_defer_s: float | None = None):
         self.handlers = dict(default_handlers() if handlers is None else handlers)
         if not self.handlers:
             raise ValueError("a worker needs at least one handler")
@@ -177,6 +197,8 @@ class Worker:
         self.grace_s = float(grace_s)
         self.poll_min_s = float(poll_min_s)
         self.poll_max_s = float(poll_max_s)
+        self.max_defer_s = float(max_defer_s if max_defer_s is not None
+                                 else max_defer_from_env())
         self._stopping = threading.Event()
         self._force = threading.Event()
         self._loop_thread: threading.Thread | None = None
@@ -215,15 +237,24 @@ class Worker:
                           lease_lost=threading.Event())
         beat = _Heartbeat(task.id, self.worker_id, self.lease_s, ctx.lease_lost)
         beat.start()
-        result, error = None, None
+        result, error, delay = None, None, None
         try:
             result = self.handlers[task.kind](task.payload, ctx)
             json.dumps(result)            # unserializable -> a failed attempt
         except Exception as exc:                            # noqa: BLE001
             error = _format_error(exc)
+            delay = taskqueue.deferral_delay(exc)
         finally:
             beat.stop()
 
+        if error is not None and delay is not None:
+            # A rate limit: wait as told, without using up the attempt.
+            state = taskqueue.defer(task.id, self.worker_id, delay, error,
+                                    max_total_s=self.max_defer_s)
+            if state != "cap":
+                return RunResult(task_id=task.id, kind=task.kind, attempt=task.attempts,
+                                 outcome="deferred" if state == "deferred" else "fenced",
+                                 error=error)
         if error is None:
             ok = taskqueue.complete(task.id, self.worker_id, result)
             outcome = "succeeded" if ok else "fenced"

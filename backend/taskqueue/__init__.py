@@ -16,11 +16,14 @@ The worker that drives this loop is backend/worker (python -m backend.worker).
 from .core import (
     BACKOFF_BASE_S,
     BACKOFF_CAP_S,
+    DEFAULT_MAX_DEFER_S,
     ClaimedTask,
     ConcurrencyConflict,
     TaskQueueError,
     claim,
     complete,
+    defer,
+    deferral_delay,
     enqueue,
     fail,
     get_task,
@@ -29,7 +32,7 @@ from .core import (
 )
 
 __all__ = [
-    "BACKOFF_BASE_S", "BACKOFF_CAP_S", "ClaimedTask", "ConcurrencyConflict",
-    "TaskQueueError", "claim", "complete", "enqueue", "fail", "get_task",
-    "heartbeat", "latest_task",
+    "BACKOFF_BASE_S", "BACKOFF_CAP_S", "DEFAULT_MAX_DEFER_S", "ClaimedTask",
+    "ConcurrencyConflict", "TaskQueueError", "claim", "complete", "defer",
+    "deferral_delay", "enqueue", "fail", "get_task", "heartbeat", "latest_task",
 ]

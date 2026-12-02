@@ -122,6 +122,8 @@ CREATE TABLE IF NOT EXISTS tasks (
     result              JSONB,                         -- handler result, set on success
     started_at          TIMESTAMPTZ,                   -- latest claim
     finished_at         TIMESTAMPTZ,                   -- succeeded / dead
+    deferrals           INT NOT NULL DEFAULT 0,        -- rate-limit retries that consumed no attempt (Phase 7)
+    deferred_s          DOUBLE PRECISION NOT NULL DEFAULT 0,  -- their total wait, capped per task
     created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at          TIMESTAMPTZ NOT NULL DEFAULT now()
 );

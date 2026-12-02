@@ -16,18 +16,30 @@ MODEL CHOICE: openai/gpt-oss-120b.
   answer alone; reasoning tokens count as completion tokens (and toward
   the tokens-per-minute limit).
 Override without code changes: GROQ_MODEL in Streamlit Secrets or env.
+
+RATE LIMITS (Phase 7): a 429 raises LLMRateLimitedError carrying the wait
+Groq states (the larger of the Retry-After header and the "try again in
+11.1s" in its message). A worker defers the task by that wait without
+using up an attempt (backend.taskqueue.defer); the UI shows the message as
+before.
 """
 from __future__ import annotations
 
+import logging
 import os
+import re
 
 import requests
 
-from .provider import LLMUnavailableError, parse_json_output
+from .provider import LLMRateLimitedError, LLMUnavailableError, parse_json_output
+
+log = logging.getLogger(__name__)
 
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b"
 GROQ_TIMEOUT = int(os.environ.get("GROQ_TIMEOUT", "120"))
+DEFAULT_429_WAIT_S = 10.0          # a 429 that states no wait
+RATE_LIMIT_MESSAGE = "Groq rate limit reached -- wait a moment and try again."
 
 
 def _configured_model() -> str:
@@ -41,6 +53,44 @@ def _configured_model() -> str:
     except ImportError:
         pass
     return os.environ.get("GROQ_MODEL", DEFAULT_GROQ_MODEL)
+
+
+_DURATION = re.compile(r"(\d+(?:\.\d+)?)(ms|h|m|s)")
+
+
+def parse_duration_s(value: str | None) -> float | None:
+    """Groq's durations ("11.145s", "1m26.4s", "500ms", "2h3m") or a bare
+    number of seconds, in seconds; None if unreadable."""
+    if value is None:
+        return None
+    value = str(value).strip()
+    try:
+        return float(value)
+    except ValueError:
+        pass
+    parts = _DURATION.findall(value)
+    if not parts or "".join(n + u for n, u in parts) != value.replace(" ", ""):
+        return None
+    scale = {"ms": 0.001, "s": 1.0, "m": 60.0, "h": 3600.0}
+    return sum(float(n) * scale[u] for n, u in parts)
+
+
+_TRY_AGAIN = re.compile(r"try again in ([0-9hms.]+)", re.IGNORECASE)
+
+
+def rate_limit_wait_s(resp) -> float:
+    """How long a 429 asks us to wait: the larger of Retry-After and the
+    "Please try again in 11.145s" of Groq's message."""
+    waits = []
+    header = parse_duration_s(resp.headers.get("retry-after"))
+    if header is not None:
+        waits.append(header)
+    m = _TRY_AGAIN.search(resp.text or "")
+    if m:
+        stated = parse_duration_s(m.group(1).rstrip("."))
+        if stated is not None:
+            waits.append(stated)
+    return max(waits) if waits else DEFAULT_429_WAIT_S
 
 
 class GroqProvider:
@@ -73,8 +123,9 @@ class GroqProvider:
                 "Groq rejected the API key (401). Add a valid GROQ_API_KEY "
                 "in Streamlit Secrets (Manage app → Settings → Secrets).")
         if resp.status_code == 429:
-            raise RuntimeError(
-                "Groq rate limit reached -- wait a moment and try again.")
+            wait = rate_limit_wait_s(resp)
+            log.warning("Groq 429 for %s: retry in %.1fs", payload["model"], wait)
+            raise LLMRateLimitedError(RATE_LIMIT_MESSAGE, wait)
         if resp.status_code >= 400:
             raise RuntimeError(
                 f"Groq API error {resp.status_code}: {resp.text[:300]}")

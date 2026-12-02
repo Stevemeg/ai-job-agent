@@ -17,7 +17,7 @@ import re
 from contextlib import contextmanager
 
 from sqlalchemy import (
-    create_engine, Column, Integer, BigInteger, Boolean, String, Text,
+    create_engine, Column, Integer, BigInteger, Boolean, Float, String, Text,
     ForeignKey, TIMESTAMP, Numeric, ARRAY, CheckConstraint, UniqueConstraint,
     Index, func, text,
 )
@@ -226,6 +226,10 @@ class Task(Base):
     result = Column(JSONB)                               # set on success
     started_at = Column(TIMESTAMP(timezone=True))        # latest claim
     finished_at = Column(TIMESTAMP(timezone=True))       # succeeded / dead
+    # Phase 7: rate-limit retries that gave the attempt back (defer()),
+    # and their total wait, which is capped per task.
+    deferrals = Column(Integer, nullable=False, server_default=text("0"))
+    deferred_s = Column(Float, nullable=False, server_default=text("0"))
     created_at = Column(TIMESTAMP(timezone=True), nullable=False,
                         server_default=func.now())
     updated_at = Column(TIMESTAMP(timezone=True), nullable=False,
@@ -596,8 +600,19 @@ def _run_migrations(conn=None):
         "ALTER TABLE applications ADD COLUMN IF NOT EXISTS posting JSONB"))
     _migrate_phase5(conn)
     _migrate_phase6(conn)
+    _migrate_phase7(conn)
     if not event_type_check_is_current(_event_type_check_def(conn)):
         _replace_check(conn, "events", EVENT_TYPE_CHECK_NAME, event_type_check_sql())
+
+
+def _migrate_phase7(conn):
+    """Phase 7 on a Phase 6 database (each step checks first)."""
+    # Rate-limit deferrals: retries that consumed no attempt, and their wait.
+    conn.execute(text(
+        "ALTER TABLE tasks ADD COLUMN IF NOT EXISTS deferrals INT NOT NULL DEFAULT 0"))
+    conn.execute(text(
+        "ALTER TABLE tasks ADD COLUMN IF NOT EXISTS "
+        "deferred_s DOUBLE PRECISION NOT NULL DEFAULT 0"))
 
 
 def _migrate_phase6(conn):

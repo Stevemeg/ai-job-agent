@@ -10,6 +10,8 @@ Life of a task:
                                          |
                          fail(), attempts >= max_attempts --> dead
           lease expired on its final attempt, found by claim() --> dead
+          defer(): back to queued at now() + the stated wait, the attempt
+                   given back (Phase 7: rate limits), within a per-task cap
 
 - Leases: claim() sets lease_expires_at = now() + lease_s; the worker
   heartbeats to extend it. A running task whose lease has expired is
@@ -47,6 +49,9 @@ log = logging.getLogger(__name__)
 BACKOFF_BASE_S = 5.0
 BACKOFF_CAP_S = 300.0
 MAX_ERROR_CHARS = 8000
+# The most a task may spend deferred (rate-limit waits that gave the attempt
+# back) in total; past it, a rate limit fails the attempt like any error.
+DEFAULT_MAX_DEFER_S = 900.0
 
 
 class TaskQueueError(RuntimeError):
@@ -319,6 +324,70 @@ def fail(task_id: int, worker_id: str, error: str) -> bool:
                     row["attempts"], row["max_attempts"],
                     row["run_after"].isoformat())
     return True
+
+
+_DEFER_LOCK = text(f"SELECT deferred_s FROM tasks {_FENCE} FOR UPDATE")
+_DEFER = text(f"""
+    UPDATE tasks SET
+        status = 'queued',
+        attempts = GREATEST(attempts - 1, 0),
+        deferrals = deferrals + 1,
+        deferred_s = deferred_s + CAST(:delay AS double precision),
+        run_after = now() + make_interval(secs => CAST(:delay AS double precision)),
+        locked_by = NULL,
+        lease_expires_at = NULL,
+        last_error = :error,
+        updated_at = now()
+    {_FENCE}
+    RETURNING attempts, deferrals, deferred_s, run_after
+""")
+
+
+def deferral_delay(exc: BaseException | None) -> float | None:
+    """The wait an exception asks for: the first `retry_after_s` (a number)
+    on it or along its __cause__ / __context__ chain (backend.llm's
+    LLMRateLimitedError carries one). None: an ordinary failure."""
+    seen = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        delay = getattr(exc, "retry_after_s", None)
+        if isinstance(delay, (int, float)) and not isinstance(delay, bool) and delay >= 0:
+            return float(delay)
+        exc = exc.__cause__ or exc.__context__
+    return None
+
+
+def defer(task_id: int, worker_id: str, delay_s: float, error: str, *,
+          max_total_s: float = DEFAULT_MAX_DEFER_S) -> str:
+    """Put a running task back in the queue for `delay_s` seconds WITHOUT
+    using up its attempt (claim() counted one; this gives it back), because
+    it was told to wait (a rate limit), not because it failed. deferrals and
+    deferred_s record it. Returns:
+
+      "deferred"  done
+      "cap"       deferred_s + delay_s would exceed max_total_s: nothing
+                  changed, the caller fails the attempt normally
+      "fenced"    this worker no longer holds the lease: nothing changed
+    """
+    error = str(error)
+    if len(error) > MAX_ERROR_CHARS:
+        error = error[:MAX_ERROR_CHARS - 15] + "\n...[truncated]"
+    delay_s = max(0.0, float(delay_s))
+    params = {"id": task_id, "worker_id": worker_id}
+    with get_engine().begin() as conn:
+        waited = conn.execute(_DEFER_LOCK, params).scalar()
+        if waited is None:
+            _rejected("defer", task_id, worker_id)
+            return "fenced"
+        if float(waited) + delay_s > float(max_total_s):
+            log.warning("task %s: rate-limited again after %.0fs deferred; the cap is "
+                        "%.0fs, so this attempt fails", task_id, waited, max_total_s)
+            return "cap"
+        row = conn.execute(_DEFER, {**params, "delay": delay_s,
+                                    "error": error}).mappings().one()
+    log.info("task %s deferred %.1fs (deferral %d, %.0fs in total), attempt given back",
+             task_id, delay_s, row["deferrals"], row["deferred_s"])
+    return "deferred"
 
 
 # --------------------------------------------------------------------------

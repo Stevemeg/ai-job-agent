@@ -12,6 +12,18 @@ class LLMUnavailableError(RuntimeError):
     set GROQ_API_KEY), so UIs can display str(exc) directly."""
 
 
+class LLMRateLimitedError(RuntimeError):
+    """The provider's rate limit is reached: retry after `retry_after_s`
+    seconds (the wait the provider stated, or the shared limiter's own
+    estimate). A worker defers the task to then without using up an attempt
+    (taskqueue.defer, through the retry_after_s attribute); anywhere else
+    it is a RuntimeError whose message the UI shows as before."""
+
+    def __init__(self, message: str, retry_after_s: float):
+        super().__init__(message)
+        self.retry_after_s = max(0.0, float(retry_after_s))
+
+
 def parse_json_output(raw: str):
     """Normalize model output to a dict: strip markdown fences, parse JSON.
     Returns None (never raises) on unparseable output -- every engine
