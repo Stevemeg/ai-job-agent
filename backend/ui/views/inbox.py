@@ -143,7 +143,8 @@ def follow_up_line(app: dict) -> str:
         prepared = "the follow-up Gmail draft failed"
     else:
         prepared = "no draft (no contact email in the posting, or Gmail is off)"
-    return (f"{app['title']} at {app['company']} ({app.get('location') or 'location n/a'})"
+    company = app.get("company_display") or app["company"]
+    return (f"{app['title']} at {company} ({app.get('location') or 'location n/a'})"
             f" -- {prepared}")
 
 
@@ -220,7 +221,8 @@ def _card(app: dict) -> None:
     st.markdown(
         f'<div class="uja-card"><span class="uja-pill">'
         f'{"—" if score is None else f"{score:.0f}"}</span> '
-        f'<b>{escape(app["title"])}</b> — {escape(app["company"])}'
+        f'<b>{escape(app["title"])}</b> — '
+        f'{escape(app.get("company_display") or app["company"])}'
         f'<span class="uja-muted"> · {escape(app.get("location") or "location n/a")}'
         f' · version {app["version"]}</span>{review}</div>', unsafe_allow_html=True)
 
@@ -266,7 +268,7 @@ def _card(app: dict) -> None:
             with col:
                 if path.is_file():
                     st.download_button(label, path.read_bytes(),
-                                       file_name=f"{app['company']}-{path.name}",
+                                       file_name=f"{app.get('company_display') or app['company']}-{path.name}",
                                        mime=DOCX_MIME, key=f"dl-{kind}-{app['id']}-{app['version']}")
         with cols[2]:
             if app.get("apply_link"):

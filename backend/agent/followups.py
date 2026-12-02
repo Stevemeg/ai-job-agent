@@ -103,7 +103,8 @@ def on_event_logged(conn: Any, *, user_id: int, job_id: int, event_id: int,
 # the follow-up message (a fixed template, validated)
 # --------------------------------------------------------------------------
 def paragraphs_for(app: dict) -> list[str]:
-    return [f"I recently applied for the {app['title']} role at {app['company']} and "
+    company = app.get("company_display") or app["company"]
+    return [f"I recently applied for the {app['title']} role at {company} and "
             "wanted to follow up on my application.",
             "I remain very interested in the role and would be glad to share anything "
             "else that would help your review.",
@@ -179,7 +180,8 @@ def _email_draft(app: dict, profile: dict, description: str | None, ctx: Any) ->
     if not gmail_auth.configured():
         return {"skipped": "Gmail is not configured (GMAIL_CREDENTIALS_FILE)"}
     review = cover_letter.letter_review(paragraphs_for(app), profile,
-                                        {"title": app["title"], "company": app["company"]})
+                                        {"title": app["title"], "company": app["company"],
+                                         "company_display": app.get("company_display")})
     if review:
         return {"skipped": f"the follow-up text has validator flags: {review}"}
     from ..integrations import gmail

@@ -126,6 +126,9 @@ class CanonicalJob(Base):
     # is why the corpus loader only reads rows where this is set.
     content_hash = Column(Text)
     content_changed_at = Column(TIMESTAMP(timezone=True))
+    # Phase 7: the company's display name (job_scraper/company_names.py);
+    # `company` stays the board slug and the unique key.
+    company_display = Column(Text)
 
     events = relationship("Event", back_populates="job")
 
@@ -629,6 +632,9 @@ def _migrate_phase7(conn):
     conn.execute(text(
         "ALTER TABLE tasks ADD COLUMN IF NOT EXISTS "
         "deferred_s DOUBLE PRECISION NOT NULL DEFAULT 0"))
+    # The company's display name (the unique key is unchanged).
+    conn.execute(text(
+        "ALTER TABLE canonical_jobs ADD COLUMN IF NOT EXISTS company_display TEXT"))
 
 
 def _migrate_phase6(conn):

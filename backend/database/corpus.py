@@ -263,6 +263,7 @@ def _row_for(job: dict) -> dict:
         "apply_link": _text_or_none(job.get("apply_link")),
         "source": _text_or_none(job.get("source")),
         "postings": _clean_postings(job.get("postings")),
+        "company_display": _text_or_none(job.get("company_display")),
     }
 
 
@@ -329,6 +330,9 @@ def upsert_jobs(jobs: Iterable[dict]) -> dict[str, int]:
                     "title", "location", "tags", "experience", "seniority",
                     "clean_description", "apply_link", "source", "postings",
                     "content_hash")},
+                # A sighting without a display name keeps the stored one.
+                "company_display": func.coalesce(new.company_display,
+                                                 table.c.company_display),
                 "content_changed_at": case(
                     (table.c.content_hash.is_distinct_from(new.content_hash),
                      new.content_changed_at),

@@ -331,8 +331,9 @@ def assemble_resume_content(profile, job, jd_requirements, projects, ordered_ski
         "education": profile.get("education", []),
         "skills": ordered_skills,
         "projects": projects,
-        "target_role": job.get("title", ""),
-        "target_company": job.get("company", ""),
+        "target_role": " ".join(str(job.get("title") or "").split()),
+        "target_company": " ".join(str(job.get("company_display") or job.get("company")
+                                       or "").split()),
         "jd_summary": jd_requirements.get("role_summary", "") if jd_requirements else "",
     }
 

@@ -59,8 +59,9 @@ def test_normalize_shape_is_a_superset_of_the_v1_shape():
     job = ats_collector._normalize("T", "c", "L", [], "<p>d</p>", "u")
     assert set(job) == {"title", "company", "location", "tags", "experience",
                         "seniority", "clean_description", "apply_link",
-                        "source", "postings"}
+                        "source", "postings", "company_display"}   # + Phase 7
     assert job["postings"] == []                     # no id -> no posting
+    assert job["company_display"] is None            # an unknown slug: no name
 
 
 # ---- REQUIRED: JSON-only merge dedupes -------------------------------------

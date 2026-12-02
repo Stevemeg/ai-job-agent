@@ -43,6 +43,23 @@ from .truthtext import normalize_text
 DOCX_SCRIPT = Path(__file__).resolve().parent / "generate_cover_letter_docx.js"
 
 
+def company_name(job):
+    """The company as a letter names it: its display name (Phase 7), else
+    the stored company (the board slug, or whatever a caller passed)."""
+    return " ".join(str(job.get("company_display") or job.get("company") or "").split())
+
+
+def company_names(job):
+    """Every name the target company goes by (display name and slug): a
+    letter may use either."""
+    names = [company_name(job), str(job.get("company") or "").strip()]
+    return [n for i, n in enumerate(names) if n and n not in names[:i]]
+
+
+def job_title(job):
+    return " ".join(str(job.get("title") or "").split())
+
+
 def _profile_evidence_text(profile):
     """Everything the candidate can truthfully claim, as one search string:
     name, skills, education, projects and (Phase 7) experience entries."""
@@ -93,7 +110,7 @@ STRICT RULES -- violations make the letter fraudulent:
 6. Keep it specific and concrete: name the actual projects and real metrics.
 7. No cliches like "I am writing to express my interest" -- open with substance.
 
-Target role: {job.get('title', '')} at {job.get('company', '')}
+Target role: {job_title(job)} at {company_name(job)}
 Role summary: {role_summary}
 Role must-have skills: {json.dumps(must_have)}
 
@@ -134,8 +151,8 @@ def validate_letter(paragraphs, profile, job=None):
     """
     evidence = _profile_evidence_text(profile)
     skills = [s["skill"] for s in profile.get("skills", [])]
-    target = (job or {}).get("company")
-    return [validate_letter_paragraph(p, evidence, skills, target_company=target)
+    targets = company_names(job or {})
+    return [validate_letter_paragraph(p, evidence, skills, target_company=targets)
             for p in paragraphs]
 
 
@@ -143,7 +160,7 @@ def letter_review(paragraphs, profile, job):
     """The truthfulness review a reader acts on: [{"paragraph": n,
     "flags": [...]}] for each paragraph with unverified claims. Company and
     role words are not flags (a letter must name them)."""
-    expected = {(job.get("company") or "").lower(), *(
+    expected = {*(n.lower() for n in company_names(job)), *(
         w.lower() for w in re.findall(r"[A-Za-z]+", job.get("title") or ""))}
     review = []
     for i, r in enumerate(validate_letter(paragraphs, profile, job), 1):
@@ -158,7 +175,7 @@ def cover_letter_text(paragraphs, profile, job):
     """The plain-text letter: contact lines, subject, body, sign-off."""
     letter_lines = [profile.get("name", ""), profile.get("email", ""),
                     profile.get("phone", ""), "",
-                    f"Re: {job.get('title', '')} -- {job.get('company', '')}",
+                    f"Re: {job_title(job)} -- {company_name(job)}",
                     "", "Dear Hiring Team,", ""]
     for p in paragraphs:
         letter_lines += [p, ""]
@@ -172,8 +189,8 @@ def _docx_payload(paragraphs, profile, job):
                       "email": profile.get("email", ""),
                       "phone": profile.get("phone", ""),
                       "linkedin": profile.get("linkedin", "")},
-        "target_role": job.get("title", ""),
-        "target_company": job.get("company", ""),
+        "target_role": job_title(job),
+        "target_company": company_name(job),
         "paragraphs": paragraphs,
     }
 

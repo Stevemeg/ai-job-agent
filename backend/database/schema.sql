@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS canonical_jobs (
     -- row from impression/outcome logging, never collected -> not corpus.
     content_hash        TEXT,
     content_changed_at  TIMESTAMPTZ,                          -- moves only when content_hash does
+    company_display     TEXT,                                 -- the name letters use (Phase 7; company stays the key)
 
     UNIQUE (company, normalized_title)
 );

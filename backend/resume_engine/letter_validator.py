@@ -213,6 +213,18 @@ def _entity_at(paragraph: str, tokens: list, i: int, entities: frozenset):
     return best
 
 
+def _target_at(paragraph: str, tokens: list, i: int, targets: set):
+    """The index of the last token of a target-company name starting at
+    token i (1..3 words joined by spaces), or None."""
+    best = None
+    for j in range(i, min(i + _MAX_NAME_WORDS, len(tokens))):
+        if j > i and paragraph[tokens[j - 1].end():tokens[j].start()] != " ":
+            break
+        if entity_key(paragraph[tokens[i].start():tokens[j].end()]) in targets:
+            best = j
+    return best
+
+
 def validate_letter_paragraph(paragraph: str, source_text: str, allowed_skills=(), *,
                               target_company=None, entities=None) -> dict:
     """Check one cover-letter paragraph against everything the candidate
@@ -240,6 +252,10 @@ def validate_letter_paragraph(paragraph: str, source_text: str, allowed_skills=(
     while i < len(tokens):
         token = tokens[i].group(0)
         at_start = _at_sentence_start(paragraph, tokens[i].start())
+        named = _target_at(paragraph, tokens, i, targets)
+        if named is not None:                    # the target company ("Scale AI")
+            i = named + 1
+            continue
         found = _entity_at(paragraph, tokens, i, entities)
         # A known name is one term: at a sentence start any known name
         # (rule 3), elsewhere a multi-word one ("at Hugging Face" is one

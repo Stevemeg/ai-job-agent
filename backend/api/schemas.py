@@ -193,7 +193,8 @@ class ApplicationSummary(BaseModel):
     id: int
     job_id: int
     title: str
-    company: str
+    company: str                   # the ATS board slug (the corpus key)
+    company_display: Optional[str] = None   # Phase 7: the name letters use
     location: Optional[str] = None
     apply_link: Optional[str] = None
     # queued | drafting | awaiting_approval | approved | declined | expired |

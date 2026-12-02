@@ -215,7 +215,7 @@ def dispatch(*, user_id: int, job_id: int, match_score: float,
 # --------------------------------------------------------------------------
 _LOAD = text("""
     SELECT a.id, a.user_id, a.job_id, a.status, a.match_score, a.profile_hash,
-           a.cache_key, j.title, j.company,
+           a.cache_key, j.title, j.company, j.company_display,
            COALESCE(a.posting->>'location', j.location) AS location,
            COALESCE(a.posting->>'apply_link', j.apply_link) AS apply_link,
            j.clean_description, j.tags, j.seniority
@@ -234,10 +234,20 @@ def load_application(application_id: int) -> dict:
         row = conn.execute(_LOAD, {"id": application_id}).mappings().first()
     if row is None:
         raise ApplicationNotFound(f"application {application_id} does not exist")
-    out = dict(row)
+    out = _named(dict(row))
     out["match_score"] = None if row["match_score"] is None else float(row["match_score"])
     out["tags"] = list(row["tags"] or [])
     return out
+
+
+def _named(app: dict) -> dict:
+    """Phase 7: the company's display name (stored, else the source
+    config's, else the slug) and the title trimmed. `company` stays the
+    slug."""
+    from ..job_scraper.company_names import display_name
+    app["company_display"] = display_name(app.get("company"), app.get("company_display"))
+    app["title"] = " ".join(str(app.get("title") or "").split())
+    return app
 
 
 def set_status(application_id: int, status: str, *, error: str | None = None,
@@ -342,7 +352,7 @@ _LIST = """
     SELECT a.id, a.user_id, a.job_id, a.status, a.match_score, a.profile_hash,
            a.cache_key, a.thread_id, a.error, a.needs_review, a.version,
            a.memory_effects, a.follow_up_due, a.created_at, a.updated_at,
-           j.title, j.company,
+           j.title, j.company, j.company_display,
            COALESCE(a.posting->>'location', j.location) AS location,
            COALESCE(a.posting->>'apply_link', j.apply_link) AS apply_link
     FROM applications a JOIN canonical_jobs j ON j.id = a.job_id
@@ -350,7 +360,7 @@ _LIST = """
 
 
 def _application(row) -> dict:
-    out = dict(row)
+    out = _named(dict(row))
     out["match_score"] = None if row["match_score"] is None else float(row["match_score"])
     return out
 

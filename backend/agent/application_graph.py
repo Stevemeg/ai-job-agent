@@ -159,8 +159,8 @@ def build_application_graph(ctx: Any = None):
         profile = ranking._load_profile()
         lease()
         store.set_status(app["id"], "drafting", only_if_not_done=True)
-        job = {k: app[k] for k in ("title", "company", "location", "apply_link",
-                                   "clean_description", "tags", "seniority")}
+        job = {k: app[k] for k in ("title", "company", "company_display", "location",
+                                   "apply_link", "clean_description", "tags", "seniority")}
         return {"user_id": app["user_id"], "job_id": app["job_id"], "job": job,
                 "profile": profile}
 

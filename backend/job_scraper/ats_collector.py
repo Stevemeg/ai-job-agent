@@ -38,6 +38,7 @@ from dataclasses import dataclass, field
 
 import requests
 
+from .company_names import COMPANY_DISPLAY_NAMES
 from .job_parser import clean_job_description, extract_experience, detect_seniority
 from ..config import JOBS_FILE
 
@@ -47,6 +48,8 @@ from ..config import JOBS_FILE
 # <company>, or https://jobs.ashbyhq.com/<name> to discover a company's token.
 # Or probe for them: python -m backend.job_scraper.probe_boards <names...>
 # keeps only boards that answer and have a posting in AGENT_LOCATIONS.
+# Give every new Lever or Ashby slug its display name in
+# company_names.COMPANY_DISPLAY_NAMES (Greenhouse postings carry theirs).
 # --------------------------------------------------------------------------
 GREENHOUSE_COMPANIES = [
     # DoorDash's board token is "doordashusa" (board name "DoorDash USA");
@@ -143,11 +146,11 @@ def _board(label, slug, url, params=None, jobs_key="jobs", strict=False):
 
 
 def _normalize(title, company, location, tags, description_html, apply_link,
-               ats=None, posting_id=None):
+               ats=None, posting_id=None, company_display=None):
     """Build the exact dict shape job_parser.parse_job already produces,
     so output is a drop-in match for the existing pipeline -- plus the ATS
     posting identity, which the matcher ignores and the corpus layer keys
-    postings on."""
+    postings on, and the company's display name (company stays the slug)."""
     cleaned = clean_job_description(description_html or "")
     postings = []
     if posting_id not in (None, ""):
@@ -164,6 +167,7 @@ def _normalize(title, company, location, tags, description_html, apply_link,
         "apply_link": apply_link,
         "source": "ats",          # lets you trace provenance later
         "postings": postings,     # [{source: greenhouse|lever|ashby, posting_id, ...}]
+        "company_display": company_display or COMPANY_DISPLAY_NAMES.get(company),
     }
 
 
@@ -190,6 +194,7 @@ def fetch_greenhouse_jobs(company_token, strict=False):
             apply_link=j.get("absolute_url"),
             ats="greenhouse",
             posting_id=j.get("id"),     # per-posting id (not internal_job_id)
+            company_display=j.get("company_name"),   # the board's name, e.g. "GitLab"
         ))
     print(f"  [greenhouse] {company_token}: {len(jobs)} jobs")
     return jobs
