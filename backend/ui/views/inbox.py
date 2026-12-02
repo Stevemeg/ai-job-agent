@@ -45,6 +45,7 @@ from pathlib import Path
 import streamlit as st
 
 from .. import theme
+from .inbox_lines import budget_line, failed_decision_line  # noqa: F401
 
 DOWNLOADS = (("resume_docx", "Resume (.docx)"), ("cover_letter_docx", "Cover letter (.docx)"))
 DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -90,29 +91,6 @@ def jd_term_lines(artifacts: dict) -> list[str]:
         if named:
             lines.append(f"Cover letter, paragraph {r['paragraph']}: {', '.join(named)}")
     return lines
-
-
-def failed_decision_line(row: dict) -> str:
-    """One decision that did not finish, for the Inbox."""
-    return (f"{row['title']} — {row['company']}: your {row['decision']} of version "
-            f"{row['application_version']} did not finish "
-            f"(status {row['status']}): {row.get('error') or 'its task died'}")
-
-
-def budget_line(status: dict | None) -> str | None:
-    """The daily token budget in one sentence (None when no budget is set)."""
-    if not status or not status.get("budget"):
-        return None
-    line = (f"LLM budget today: {status['used_today']:,} of {status['budget']:,} tokens "
-            "used (resets at midnight, Asia/Kolkata).")
-    n = status.get("waiting_tasks") or 0
-    tasks = f"{n} task waits" if n == 1 else f"{n} tasks wait"
-    if status.get("exhausted"):
-        line += (f" The budget is spent: {tasks} for tomorrow's budget and "
-                 f"{'resumes where it' if n == 1 else 'resume where they'} stopped.")
-    elif n:
-        line += f" {tasks} for tomorrow's budget."
-    return line
 
 
 def _where(item_id) -> str:

@@ -183,10 +183,13 @@ def test_only_localhost_binds_without_a_token(host, token, refused):
 
 
 def test_the_launcher_refuses_before_starting_uvicorn(monkeypatch, capsys):
-    import uvicorn
+    import sys
+    from types import SimpleNamespace
     from backend.api import __main__ as launcher
     started = []
-    monkeypatch.setattr(uvicorn, "run", lambda *a, **kw: started.append(kw["host"]))
+    # A stand-in uvicorn (CI's install has none): run() records the host.
+    monkeypatch.setitem(sys.modules, "uvicorn",
+                        SimpleNamespace(run=lambda *a, **kw: started.append(kw["host"])))
     root = logging.getLogger()
     saved = list(root.handlers)
     try:
