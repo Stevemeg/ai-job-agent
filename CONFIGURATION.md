@@ -39,6 +39,10 @@ If the key is missing AND Ollama isn't running, document generation shows a frie
 | `GROQ_API_KEY` | Secrets / env | — | Enables Groq hosted inference |
 | `GROQ_MODEL` | Secrets / env | `openai/gpt-oss-120b` | Override Groq model (production-tier IDs only) |
 | `GROQ_TIMEOUT` | env | `120` | Groq request timeout (s) |
+| `GROQ_REASONING_EFFORT` | Secrets / env | `low` | `reasoning_effort` for Groq's reasoning models (`openai/gpt-oss-*`: `low`, `medium`, `high`; `qwen/qwen3*` also `none`). `default` leaves it out (Groq's default, `medium` for gpt-oss). Not sent to other models. Reasoning tokens count against the tokens-per-minute limit |
+| `GROQ_TPM` | Secrets / env | `8000` | Tokens per minute the shared limiter keeps every process under (the free tier's limit for `openai/gpt-oss-120b`; raise it on a paid tier). Needs the database; `0` turns it off ([rate limits](#groq-rate-limits)) |
+| `GROQ_LIMITER_MAX_SLEEP_S` | Secrets / env | `30` | The longest wait the limiter sleeps inside a call. A longer wait is reported like a 429 (a worker defers the task) |
+| `RATE_LIMIT_MAX_WAIT_S` | env (worker) | `900` | The most one task may spend deferred by rate limits in total. Past it, a rate limit fails the attempt like any error |
 | `OLLAMA_TIMEOUT` | env | `480` | Local Ollama timeout (s); first call loads the model |
 | `OLLAMA_MODEL` | env | `mistral` | Override the local Ollama model (any model you have pulled, e.g. `qwen2.5:1.5b-instruct-fp16`) |
 | `DB_USER` / `DB_PASSWORD` / `DB_NAME` / `DB_HOST` / `DB_PORT` | env / `.env` | dev defaults | PostgreSQL connection |
@@ -152,6 +156,15 @@ python -m backend.database.corpus status                # which source is active
 ```
 
 With no database, the collector dedupes into `data/jobs.json` on (company, normalized title) instead of appending.
+
+## Groq rate limits
+
+Groq limits tokens per minute per model (8,000 for `openai/gpt-oss-120b` on the free tier, refilled continuously). One drafted application is three calls of about 1.5–2.5K tokens each. Two things keep the agent inside the limit:
+
+- **A shared limiter.** With a database, every Groq call first reserves its estimated tokens from one bucket per model in the `llm_rate_limits` table (`backend/llm/limiter.py`), shared by all workers and the UI. The reservation is corrected to the response's actual usage and clamped to Groq's own `x-ratelimit-remaining-tokens`. A short wait is slept (`GROQ_LIMITER_MAX_SLEEP_S`); a longer one is treated like a 429.
+- **429s defer instead of failing.** A 429 (or a long limiter wait) raises `LLMRateLimitedError` with the wait Groq states (the larger of `Retry-After` and "try again in 11.1s"). The worker puts the task back in the queue for that long **without using up an attempt** (`tasks.deferrals`, `tasks.deferred_s`), and the graph resumes at the step that was waiting, so finished LLM calls are not repeated. A task deferred for more than `RATE_LIMIT_MAX_WAIT_S` in total fails the attempt normally.
+
+Without a database (the hosted demo) there is no limiter, and a 429 shows the same "Groq rate limit reached" message as before.
 
 ## Why `openai/gpt-oss-120b`
 

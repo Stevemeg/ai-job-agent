@@ -17,6 +17,14 @@ MODEL CHOICE: openai/gpt-oss-120b.
   the tokens-per-minute limit).
 Override without code changes: GROQ_MODEL in Streamlit Secrets or env.
 
+REASONING EFFORT (Phase 7): Groq's reasoning page lists low / medium /
+high for openai/gpt-oss-20b and -120b (and none / default / low / medium /
+high for qwen/qwen3.x). GROQ_REASONING_EFFORT (default "low") is sent as
+`reasoning_effort` to those model families only; "default" leaves it out
+(Groq's default, medium for gpt-oss). The drafting prompts ask for
+extraction and rewriting, not deep reasoning, and every reasoning token
+counts against the tokens-per-minute budget.
+
 RATE LIMITS (Phase 7):
 - A 429 raises LLMRateLimitedError carrying the wait Groq states (the
   larger of the Retry-After header and the "try again in 11.1s" in its
@@ -46,6 +54,9 @@ GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b"
 GROQ_TIMEOUT = int(os.environ.get("GROQ_TIMEOUT", "120"))
 DEFAULT_TPM = 8000
+DEFAULT_REASONING_EFFORT = "low"
+REASONING_EFFORTS = ("low", "medium", "high", "none", "default")
+REASONING_MODEL_PREFIXES = ("openai/gpt-oss", "qwen/qwen3")
 DEFAULT_429_WAIT_S = 10.0          # a 429 that states no wait
 RATE_LIMIT_MESSAGE = "Groq rate limit reached -- wait a moment and try again."
 
@@ -66,6 +77,18 @@ def _setting(name: str, default: str | None = None) -> str | None:
 
 def _configured_model() -> str:
     return _setting("GROQ_MODEL", DEFAULT_GROQ_MODEL)
+
+
+def reasoning_effort(model: str) -> str | None:
+    """The reasoning_effort to send for `model`: GROQ_REASONING_EFFORT for
+    the reasoning model families, None for other models or "default"."""
+    value = (_setting("GROQ_REASONING_EFFORT") or DEFAULT_REASONING_EFFORT).strip().lower()
+    if value not in REASONING_EFFORTS:
+        raise ValueError(f"GROQ_REASONING_EFFORT must be one of "
+                         f"{', '.join(REASONING_EFFORTS)}; got {value!r}")
+    if value == "default" or not str(model).startswith(REASONING_MODEL_PREFIXES):
+        return None
+    return value
 
 
 def _int_setting(name: str, default: int) -> int:
@@ -153,6 +176,9 @@ class GroqProvider:
             "temperature": 0.3,                     # matches Ollama setting
             "response_format": {"type": "json_object"},
         }
+        effort = reasoning_effort(model)
+        if effort:
+            payload["reasoning_effort"] = effort
         limiter = limiter_for(model)
         reservation = limiter.acquire(prompt)
         try:
