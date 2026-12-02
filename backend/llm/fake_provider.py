@@ -12,6 +12,8 @@ a deterministic function of the prompt, shaped like the real model's JSON:
                         original bullets + the sorted skills
   cover_letter          three paragraphs that pass the truthfulness
                         validator for single-word company names
+  verify_resume_claims  (Phase 7 claim verifier) no claims: {"claims": []}
+  verify_letter_claims  the same; a test replays recorded output (CONTROL.on)
 
 Echoing the original bullets means the validator passes by default; a test
 that wants a flag overrides the step's answer (CONTROL.on).
@@ -47,6 +49,10 @@ from .provider import LLMUnavailableError
 # (step, marker): checked in order; the first marker found in the prompt
 # names the step. tailor_resume's prompt is checked before tailor_bullets'.
 STEP_MARKERS = (
+    ("verify_resume_claims",
+     "Verify the factual claims about the candidate in these RESUME BULLETS"),
+    ("verify_letter_claims",
+     "Verify the factual claims about the candidate in this COVER LETTER"),
     ("extract_requirements",
      "Extract the key information and return ONLY valid JSON"),
     ("tailor_resume", "Rewrite the bullet points of EACH project below"),
@@ -142,7 +148,13 @@ def _cover_letter(prompt: str) -> dict:
     ]}
 
 
+def _no_claims(prompt: str) -> dict:
+    return {"claims": []}
+
+
 ANSWERS: dict[str, Callable[[str], dict]] = {
+    "verify_resume_claims": _no_claims,
+    "verify_letter_claims": _no_claims,
     "extract_requirements": _extract_requirements,
     "tailor_bullets": _tailor_bullets,
     "order_skills": _order_skills,
