@@ -3,8 +3,8 @@ application_graph.py -- one application, from draft to the human's
 decision: one LangGraph thread "application:<application_id>".
 
   load -> extract_requirements -> tailor_resume -> validate_resume
-       -> cover_letter -> validate_letter -> render -> persist
-       -> await_approval --approve--> execute -> email_draft -> END
+       -> verify_resume_claims -> cover_letter -> validate_letter
+       -> verify_letter_claims -> render -> persist -> await_approval --approve--> execute -> email_draft -> END
                          --decline--> decline -> END
                          --expire---> expire -> END
                          --edit-----> apply_edit -> render -> persist
@@ -12,8 +12,15 @@ decision: one LangGraph thread "application:<application_id>".
 
 Drafting (Phase 4), run by an "application" task:
 - One LLM call per LLM node (extract_requirements, tailor_resume,
-  cover_letter); every other node makes none. The JD requirements are
-  extracted once and shared through the graph state by both documents.
+  cover_letter, verify_resume_claims, verify_letter_claims); every other
+  node makes none. The JD requirements are extracted once and shared
+  through the graph state by both documents.
+- The claim verifier (Phase 7, resume_engine/claim_verifier.py) lists every
+  factual claim of the tailored bullets and of the letter and labels it
+  SUPPORTED (with a verbatim quote from the profile, which a deterministic
+  guard checks) or UNSUPPORTED. Unsupported claims are review flags, stored
+  per claim in the validator reports; nothing is rewritten. A resume whose
+  projects all fell back to their original bullets needs no call.
 - The validators are the resume engine's: a flagged resume project falls
   back to its original bullets, a flagged letter paragraph is reported.
   Nothing is regenerated. Any flag sets needs_review. Letters use the
@@ -85,8 +92,10 @@ class AppState(TypedDict, total=False):
     tailored: dict
     resume_content: dict
     resume_report: list
+    resume_claims: list
     paragraphs: list
     letter_review: list
+    letter_claims: list
     artifacts: dict
     status: str
     needs_review: bool
@@ -110,8 +119,25 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def needs_review(resume_report: list, letter_review: list) -> bool:
-    return any(not r["ok"] for r in resume_report) or bool(letter_review)
+def needs_review(resume_report: list, letter_review: list, resume_claims=(),
+                 letter_claims=()) -> bool:
+    from ..resume_engine.claim_verifier import unsupported
+    return (any(not r["ok"] for r in resume_report) or bool(letter_review)
+            or bool(unsupported(resume_claims)) or bool(unsupported(letter_claims)))
+
+
+def validator_reports(resume_report: list, letter_review: list, resume_claims=(),
+                      letter_claims=()) -> tuple[dict, dict]:
+    """The stored validator reports: the resume's (per project, plus the
+    claim verifier's claims) and the letter's (per flagged paragraph, plus
+    its claims). "ok" is False on any flag or unsupported claim."""
+    from ..resume_engine.claim_verifier import unsupported
+    resume_claims, letter_claims = list(resume_claims or []), list(letter_claims or [])
+    resume = {"ok": all(r["ok"] for r in resume_report) and not unsupported(resume_claims),
+              "projects": resume_report, "claims": resume_claims}
+    letter = {"ok": not letter_review and not unsupported(letter_claims),
+              "paragraphs": letter_review, "claims": letter_claims}
+    return resume, letter
 
 
 def build_application_graph(ctx: Any = None):
@@ -119,7 +145,7 @@ def build_application_graph(ctx: Any = None):
     TaskContext (lease checks before writes), or None."""
     from langgraph.graph import END, START, StateGraph
     from langgraph.types import interrupt
-    from ..resume_engine import cover_letter, resume_tailor
+    from ..resume_engine import claim_verifier, cover_letter, resume_tailor
     from ..services import ranking
     from . import decisions, packet
 
@@ -152,6 +178,11 @@ def build_application_graph(ctx: Any = None):
             tailored=state["tailored"], verbose=False)
         return {"resume_content": content, "resume_report": report}
 
+    def verify_resume_claims(state: AppState) -> dict:
+        items = claim_verifier.resume_items(state["resume_content"], state["resume_report"])
+        return {"resume_claims": claim_verifier.verify("resume", items, state["profile"],
+                                                       MODEL)}
+
     def write_cover_letter(state: AppState) -> dict:
         paragraphs = cover_letter.draft_cover_letter(
             state["profile"], state["job"], state["jd_requirements"], MODEL)
@@ -164,6 +195,11 @@ def build_application_graph(ctx: Any = None):
     def validate_letter(state: AppState) -> dict:
         return {"letter_review": cover_letter.letter_review(
             state["paragraphs"], state["profile"], state["job"])}
+
+    def verify_letter_claims(state: AppState) -> dict:
+        items = claim_verifier.letter_items(state["paragraphs"])
+        return {"letter_claims": claim_verifier.verify("letter", items, state["profile"],
+                                                       MODEL)}
 
     def render(state: AppState) -> dict:
         lease()
@@ -188,10 +224,12 @@ def build_application_graph(ctx: Any = None):
 
     def persist(state: AppState) -> dict:
         resume_report, review = state["resume_report"], state["letter_review"]
-        flagged = needs_review(resume_report, review)
+        resume_claims = state.get("resume_claims") or []
+        letter_claims = state.get("letter_claims") or []
+        flagged = needs_review(resume_report, review, resume_claims, letter_claims)
         version = state.get("version") or 1        # apply_edit sets version + 1
-        resume = {"ok": all(r["ok"] for r in resume_report), "projects": resume_report}
-        letter = {"ok": not review, "paragraphs": review}
+        resume, letter = validator_reports(resume_report, review, resume_claims,
+                                           letter_claims)
         reports = {"resume_docx": resume, "cover_letter_docx": letter,
                    "cover_letter_txt": letter, "jd_requirements": None}
         artifacts = {kind: {**a, "report": reports[kind]}
@@ -229,9 +267,20 @@ def build_application_graph(ctx: Any = None):
         if result.flags:
             log.warning("application %s: edit kept with validator flags (acknowledged): %s",
                         state["application_id"], result.flags)
+        # The claim verifier checked the model's text: claims in text the
+        # person rewrote are theirs now (no LLM call for an edit), so the
+        # edited letter, or the edited projects' bullets, lose their claims.
+        letter_claims = ([] if "cover_letter_paragraphs" in result.changed
+                         else state.get("letter_claims") or [])
+        titles = [p.get("title") for p in (result.resume_content.get("projects") or [])]
+        edited = {f"r{i}." for i, t in enumerate(titles, 1)
+                  if t in (result.changed.get("resume_projects") or [])}
+        resume_claims = [c for c in state.get("resume_claims") or []
+                         if not any(str(c.get("id", "")).startswith(e) for e in edited)]
         return {"paragraphs": result.paragraphs, "resume_content": result.resume_content,
                 "resume_report": result.resume_report,
                 "letter_review": result.letter_review, "edit_flags": result.flags,
+                "resume_claims": resume_claims, "letter_claims": letter_claims,
                 "version": (state.get("version") or 1) + 1}
 
     def execute(state: AppState) -> dict:
@@ -309,7 +358,9 @@ def build_application_graph(ctx: Any = None):
     g = StateGraph(AppState)
     drafting = [("load", load), ("extract_requirements", extract_requirements),
                 ("tailor_resume", tailor_resume), ("validate_resume", validate_resume),
+                ("verify_resume_claims", verify_resume_claims),
                 ("cover_letter", write_cover_letter), ("validate_letter", validate_letter),
+                ("verify_letter_claims", verify_letter_claims),
                 ("render", render), ("persist", persist),
                 ("await_approval", await_approval)]
     for name, fn in drafting + [("apply_edit", apply_edit), ("execute", execute),
@@ -329,7 +380,8 @@ def build_application_graph(ctx: Any = None):
 
 
 NODES = ("load", "extract_requirements", "tailor_resume", "validate_resume",
-         "cover_letter", "validate_letter", "render", "persist", "await_approval",
+         "verify_resume_claims", "cover_letter", "validate_letter",
+         "verify_letter_claims", "render", "persist", "await_approval",
          "apply_edit", "execute", "email_draft", "decline", "expire")
 
 
@@ -345,7 +397,14 @@ def _summary(application_id: int, final: dict, waiting: bool) -> dict:
             "version": final.get("version"),
             "artifacts": {k: a["sha256"] for k, a in (final.get("artifacts") or {}).items()},
             "resume_flags": sum(not r["ok"] for r in final.get("resume_report") or []),
-            "letter_flags": len(final.get("letter_review") or [])}
+            "letter_flags": len(final.get("letter_review") or []),
+            "unsupported_claims": len(_unsupported(final.get("resume_claims"))
+                                      + _unsupported(final.get("letter_claims")))}
+
+
+def _unsupported(claims) -> list:
+    from ..resume_engine.claim_verifier import unsupported
+    return unsupported(claims)
 
 
 def run_application_task(payload: dict, ctx: Any = None) -> dict:
@@ -477,7 +536,9 @@ def documents(state: dict | None) -> dict | None:
             "resume_projects": [{"title": p.get("title"), "bullets": list(p.get("bullets") or [])}
                                 for p in content.get("projects") or []],
             "skills": list(content.get("skills") or []),
-            "edit_flags": list(state.get("edit_flags") or [])}
+            "edit_flags": list(state.get("edit_flags") or []),
+            "claims": {"resume": list(state.get("resume_claims") or []),
+                       "cover_letter": list(state.get("letter_claims") or [])}}
 
 
 def run_expiry_task(payload: dict, ctx: Any = None) -> dict:

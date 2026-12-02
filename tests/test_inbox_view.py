@@ -270,3 +270,36 @@ def test_the_inbox_lists_the_follow_ups_due(stubbed, monkeypatch):
 
 def test_no_follow_ups_due_shows_no_section(stubbed):
     assert "Follow-ups due" not in _markdown(_run())
+
+
+# ---- the claim verifier's claims (Phase 7) ---------------------------------------------------------------------------------
+CLAIM_ARTIFACTS = {
+    "resume_docx": {"report": {"ok": False, "projects": [], "claims": [
+        {"id": "r1.2", "claim": "production-grade deployment", "label": "UNSUPPORTED",
+         "reason": "the model found no evidence", "evidence_quote": ""},
+        {"id": "r1.1", "claim": "built a RAG system", "label": "SUPPORTED",
+         "reason": "quote found in the profile", "evidence_quote": "RAG system"}]}},
+    "cover_letter_docx": {"report": {"ok": False, "paragraphs": [], "claims": [
+        {"id": "p3", "claim": "available to start immediately", "label": "UNSUPPORTED",
+         "reason": "the model found no evidence", "evidence_quote": ""}]}},
+}
+
+
+def test_the_inbox_shows_unsupported_claims_as_flags():
+    from backend.ui.views import inbox
+    assert inbox.flag_lines(CLAIM_ARTIFACTS, None) == [
+        'Resume, project 1, bullet 2: unsupported claim "production-grade deployment" '
+        "(the model found no evidence)",
+        'Cover letter, paragraph 3: unsupported claim "available to start immediately" '
+        "(the model found no evidence)"]
+    assert inbox.flagged_paragraphs(CLAIM_ARTIFACTS) == {3}
+
+
+def test_the_inbox_lists_every_claim_with_its_evidence():
+    from backend.ui.views import inbox
+    assert inbox.claim_lines(CLAIM_ARTIFACTS) == [
+        "UNSUPPORTED · Resume, project 1, bullet 2: production-grade deployment -- "
+        "the model found no evidence",
+        'SUPPORTED · Resume, project 1, bullet 1: built a RAG system -- "RAG system"',
+        "UNSUPPORTED · Cover letter, paragraph 3: available to start immediately -- "
+        "the model found no evidence"]

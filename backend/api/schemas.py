@@ -251,6 +251,9 @@ class ApplicationDocuments(BaseModel):
     resume_projects: list[dict[str, Any]] = Field(default_factory=list)  # {title, bullets}
     skills: list[str] = Field(default_factory=list)
     edit_flags: list[dict[str, Any]] = Field(default_factory=list)       # acknowledged
+    # Phase 7: the claim verifier's claims, {"resume": [...], "cover_letter": [...]},
+    # each {id, claim, category, label, model_label, evidence_quote, reason}.
+    claims: dict[str, list[dict[str, Any]]] = Field(default_factory=dict)
 
 
 class ApplicationDetail(ApplicationSummary):

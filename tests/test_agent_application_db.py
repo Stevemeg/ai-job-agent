@@ -89,7 +89,7 @@ def test_happy_path_drafts_four_artifacts_and_logs_one_event(agent_env, monkeypa
         assert a["path"] == str(path)
         assert a["sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
     assert artifacts["resume_docx"]["report"]["ok"] is True
-    assert artifacts["cover_letter_docx"]["report"] == {"ok": True, "paragraphs": []}
+    assert artifacts["cover_letter_docx"]["report"] == {"ok": True, "paragraphs": [], "claims": []}
     assert artifacts["jd_requirements"]["report"] is None
     assert "RAG" in json.loads((folder / "jd_requirements.json").read_text())[
         "must_have_skills"]

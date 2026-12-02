@@ -69,7 +69,7 @@ def test_post_runs_and_the_application_endpoints(api, agent_env):
     assert detail["thread_id"] == f"application:{queued['id']}"
     assert detail["task"]["state"] == "done"
     assert detail["validator"]["resume"]["ok"] is True
-    assert detail["validator"]["cover_letter"] == {"ok": True, "paragraphs": []}
+    assert detail["validator"]["cover_letter"] == {"ok": True, "paragraphs": [], "claims": []}
     kinds = {a["kind"]: a for a in detail["artifacts"]}
     assert set(kinds) == {"resume_docx", "cover_letter_docx", "cover_letter_txt",
                           "jd_requirements"}

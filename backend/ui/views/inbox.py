@@ -4,9 +4,10 @@ the tab only when Postgres is configured and reachable, so the DB-less
 demo never sees it.
 
 Every application awaiting approval, best match first: why it matched and
-the gaps, the truthfulness validator's flags (highlighted), the cover
-letter and resume bullets, the .docx downloads and the apply link -- then
-Approve, Edit or Decline (with a reason).
+the gaps, the truthfulness validator's flags (highlighted) and the claim
+verifier's unsupported claims, every checked claim with its evidence
+quote, the cover letter and resume bullets, the .docx downloads and the
+apply link -- then Approve, Edit or Decline (with a reason).
 
 A decision goes through backend.agent.decisions.submit_decision(), the
 same function the API's POST /v1/applications/{id}/decision uses: it is
@@ -57,12 +58,48 @@ def flag_lines(artifacts: dict, documents: dict | None) -> list[str]:
     for r in letter.get("paragraphs") or []:
         lines.append(f"Cover letter, paragraph {r['paragraph']}: unverified "
                      f"{', '.join(map(str, r['flags']))}")
+    for document, report in (("Resume", resume), ("Cover letter", letter)):
+        for c in report.get("claims") or []:
+            if c.get("label") != "SUPPORTED":
+                lines.append(f"{document}, {_where(c.get('id'))}: unsupported claim "
+                             f"\"{c.get('claim')}\" ({c.get('reason')})")
+    return lines
+
+
+def _where(item_id) -> str:
+    item_id = str(item_id or "")
+    if item_id.startswith("p") and item_id[1:].isdigit():
+        return f"paragraph {item_id[1:]}"
+    if item_id.startswith("r") and "." in item_id:
+        project, _, bullet = item_id[1:].partition(".")
+        return f"project {project}, bullet {bullet}"
+    return item_id or "text"
+
+
+def claim_lines(artifacts: dict) -> list[str]:
+    """Every claim the claim verifier checked, one line each: the label,
+    where, the claim and its evidence quote (or why it isn't supported)."""
+    lines = []
+    for kind, document in (("resume_docx", "Resume"), ("cover_letter_docx", "Cover letter")):
+        report = (artifacts.get(kind) or {}).get("report") or {}
+        for c in report.get("claims") or []:
+            if c.get("label") == "SUPPORTED":
+                lines.append(f"SUPPORTED · {document}, {_where(c.get('id'))}: "
+                             f"{c.get('claim')} -- \"{c.get('evidence_quote')}\"")
+            else:
+                lines.append(f"UNSUPPORTED · {document}, {_where(c.get('id'))}: "
+                             f"{c.get('claim')} -- {c.get('reason')}")
     return lines
 
 
 def flagged_paragraphs(artifacts: dict) -> set[int]:
     letter = (artifacts.get("cover_letter_docx") or {}).get("report") or {}
-    return {r["paragraph"] for r in letter.get("paragraphs") or []}
+    marked = {r["paragraph"] for r in letter.get("paragraphs") or []}
+    for c in letter.get("claims") or []:
+        item_id = str(c.get("id") or "")
+        if c.get("label") != "SUPPORTED" and item_id[1:].isdigit():
+            marked.add(int(item_id[1:]))
+    return marked
 
 
 def edits_from_form(documents: dict, paragraphs: list[str],
@@ -204,6 +241,11 @@ def _card(app: dict) -> None:
         else:
             st.markdown('<span class="uja-muted">The truthfulness validator found '
                         'nothing to flag.</span>', unsafe_allow_html=True)
+        claims = claim_lines(artifacts)
+        if claims:
+            with st.expander(f"Claim check ({len(claims)} claims)", expanded=False):
+                for line in claims:
+                    st.markdown(f"- {escape(line)}", unsafe_allow_html=True)
 
         if documents:
             st.markdown("**Cover letter**")
