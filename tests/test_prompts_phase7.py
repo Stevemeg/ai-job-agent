@@ -60,8 +60,10 @@ def test_the_letter_prompt_forbids_what_the_groq_run_made_up(profile, prompts):
     assert "performance, latency, speed, scale" in letter
     assert "Do NOT add any tool, platform, framework, language or company" in letter
     assert "none is listed; the candidate's evidence is projects" in letter
-    # paragraph 3 no longer asks for availability
-    assert "- paragraph 3: brief close -- what they would bring to the role, and thanks" in letter
+    # paragraph 3 no longer asks for availability (nor, since Phase 8, for
+    # "what they would bring": a concrete fact instead)
+    assert "- paragraph 3: brief close -- one concrete thing from the evidence" in letter
+    assert "availability" not in letter.split("- paragraph 3:")[1]
     for request in FORBIDDEN_REQUESTS:
         assert request not in letter
 
@@ -81,3 +83,15 @@ def test_the_tailoring_prompts_forbid_the_same_claims(profile, prompts):
 def test_a_profile_without_education_says_so(profile, prompts):
     letter = _all({**profile, "education": []}, prompts)["cover_letter"]
     assert "(none listed)" in letter and "Candidate education (state it exactly as written):\n- none listed" in letter
+
+
+def test_the_letter_prompt_forbids_unsupported_adjectives(profile, prompts):
+    """Phase 8: every Phase 7 letter needed review for adjectives the
+    profile doesn't support ("proven", "strong foundations", ...)."""
+    letter = _all(profile, prompts)["cover_letter"]
+    for word in ('"proven"', '"track record"', '"strong foundation(s)"', '"extensive"',
+                 '"expert" / "expertise"', '"passionate about"'):
+        assert word in letter, word
+    assert "never claim mastery" in letter
+    assert "one concrete thing from the evidence" in letter
+    assert "what they would bring to the role" not in letter

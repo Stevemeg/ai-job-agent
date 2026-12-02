@@ -79,7 +79,9 @@ def draft_cover_letter(profile, job, jd_requirements, model):
     """Ask the model for 3 short body paragraphs grounded in the real
     profile: its education and experience are stated, never inferred, and
     availability, unlisted performance figures, unlisted tools and other
-    degree names are forbidden (Phase 7)."""
+    degree names are forbidden (Phase 7), and so are adjectives and
+    superlatives the evidence doesn't state ("proven", "extensive",
+    "expert", ...: Phase 8, after every Phase 7 letter used some)."""
     projects_text = "\n".join(
         f"- {p['title']}: {p['description'][:400]}"
         for p in profile.get("projects", []))
@@ -109,6 +111,12 @@ STRICT RULES -- violations make the letter fraudulent:
    user figure unless it is written in the evidence below.
 6. Keep it specific and concrete: name the actual projects and real metrics.
 7. No cliches like "I am writing to express my interest" -- open with substance.
+8. No adjectives or superlatives about the candidate that the evidence does not
+   state: never "proven", "track record", "strong foundation(s)", "extensive",
+   "expert" / "expertise", "deep experience", "passionate about", "rigorous",
+   "highly skilled", and never claim mastery, leadership or seniority. State
+   what the candidate did instead: the project, the tools, the result, as the
+   evidence states it.
 
 Target role: {job_title(job)} at {company_name(job)}
 Role summary: {role_summary}
@@ -127,9 +135,10 @@ Candidate projects (the ONLY permitted evidence):
 
 Write 3 short paragraphs (2-3 sentences each):
 - paragraph 1: who the candidate is (their degree as given) + the single strongest
-  reason they fit THIS role
+  reason they fit THIS role, as a fact from the evidence
 - paragraph 2: 1-2 specific projects with real metrics that prove the fit
-- paragraph 3: brief close -- what they would bring to the role, and thanks
+- paragraph 3: brief close -- one concrete thing from the evidence they would apply
+  in this role (a project, tool or result, stated plainly), and thanks
 
 Return this exact JSON structure:
 {{
