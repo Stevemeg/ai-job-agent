@@ -155,6 +155,29 @@ function buildProjects(projects) {
   return paras;
 }
 
+// Experience (Phase 8): the profile's jobs and internships, verbatim. No
+// entries, no section -- a resume without experience is unchanged.
+function buildExperience(experience) {
+  if (!experience.length) return [];
+  const paras = [sectionHeading("Experience")];
+  experience.forEach(job => {
+    const meta = [job.company, job.dates, job.location].filter(x => x && x.trim());
+    paras.push(new Paragraph({
+      children: [
+        new TextRun({ text: job.title || job.company || "", bold: true, size: 22, font: "Arial", color: DARK }),
+        new TextRun({ text: (job.title ? meta : meta.slice(1)).map(m => `  |  ${m}`).join(""),
+                      size: 20, font: "Arial", color: GRAY }),
+      ],
+      spacing: { before: 120, after: 50 },
+    }));
+    (job.bullets || []).forEach(b => {
+      if (b && b.trim()) paras.push(bulletPara(b.trim().replace(/^[•\-]\s*/, "")));
+    });
+  });
+  paras.push(spacer(60));
+  return paras;
+}
+
 // ---- document assembly -----------------------------------------------------
 
 function buildDocument(content) {
@@ -165,6 +188,7 @@ function buildDocument(content) {
     spacer(60),
     ...buildSkills(content.skills || []),
     spacer(60),
+    ...buildExperience(content.experience || []),
     ...buildProjects(content.projects || []),
   ];
 

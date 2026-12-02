@@ -75,7 +75,7 @@ def _join(*parts) -> str:
 def evidence_block(profile: dict) -> str:
     """Everything the candidate can truthfully claim, as the text the model
     quotes from and the guard checks quotes against."""
-    from .profile_facts import experience_entries, strings as _strings
+    from .profile_facts import experience_entries, experience_line
     lines = ["Education:"]
     for e in profile.get("education") or []:
         lines.append("- " + _join(e.get("degree"), e.get("college"), e.get("years"),
@@ -85,7 +85,7 @@ def evidence_block(profile: dict) -> str:
     lines.append("Experience (jobs and internships):")
     experience = experience_entries(profile)
     for e in experience:
-        lines.append("- " + " | ".join(s for s in _strings(e) if s.strip()))
+        lines.append("- " + experience_line(e))
     if not experience:
         lines.append("- (none listed)")
     lines.append("Skills: " + ", ".join(s["skill"] for s in profile.get("skills") or []))

@@ -36,7 +36,8 @@ from pathlib import Path
 from ..config import DATA_DIR, PROFILE_FILE, RANKED_FILE
 from ..llm import generate as llm_generate, LLMUnavailableError
 from .validate_tailored import validate_project, print_report
-from .profile_facts import education_text, experience_text
+from .profile_facts import (education_text, experience_entries, experience_fields,
+                            experience_text)
 from .truthtext import normalize_list
 
 # None = "the provider's default": Ollama serves mistral locally; Groq
@@ -319,8 +320,11 @@ def validate_tailored_project(project, bullets, skill_names, *, verbose=True):
 
 
 def assemble_resume_content(profile, job, jd_requirements, projects, ordered_skills):
-    """The content dict generate_resume_docx.js renders."""
-    return {
+    """The content dict generate_resume_docx.js renders. Experience entries
+    (Phase 8) are the profile's own, verbatim -- never tailored -- and the
+    key is there only when the profile has some, so a resume without
+    experience renders exactly as before."""
+    content = {
         "candidate": {
             "name": profile.get("name", ""),
             "email": profile.get("email", ""),
@@ -336,6 +340,11 @@ def assemble_resume_content(profile, job, jd_requirements, projects, ordered_ski
                                        or "").split()),
         "jd_summary": jd_requirements.get("role_summary", "") if jd_requirements else "",
     }
+    experience = [experience_fields(e) for e in experience_entries(profile)]
+    experience = [e for e in experience if e["title"] or e["company"] or e["bullets"]]
+    if experience:
+        content["experience"] = experience
+    return content
 
 
 def build_tailored_resume(profile, job, jd_requirements, model, tailored=None,
