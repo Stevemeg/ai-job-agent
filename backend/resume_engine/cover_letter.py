@@ -36,12 +36,34 @@ from .resume_tailor import (call_ollama, extract_jd_requirements,
                             DEFAULT_MODEL, OllamaUnavailableError,
                             DocxRenderError, _run_node)
 from .letter_validator import validate_letter_paragraph
+from .truthtext import normalize_text
 
 DOCX_SCRIPT = Path(__file__).resolve().parent / "generate_cover_letter_docx.js"
 
 
+def experience_entries(profile):
+    """The profile's work experience (internships included), as a list of
+    dicts. The resume parser doesn't extract experience yet, so this is
+    usually empty; an entry may use any of title/role/position,
+    company/organization/employer, duration/dates/years, location and
+    description/bullets (a string or a list)."""
+    entries = profile.get("experience") or []
+    return [e for e in entries if isinstance(e, dict)] if isinstance(entries, list) else []
+
+
+def _strings(value):
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, (list, tuple)):
+        return [s for v in value for s in _strings(v)]
+    if isinstance(value, dict):
+        return [s for v in value.values() for s in _strings(v)]
+    return []
+
+
 def _profile_evidence_text(profile):
-    """Everything the candidate can truthfully claim, as one search string."""
+    """Everything the candidate can truthfully claim, as one search string:
+    name, skills, education, projects and (Phase 7) experience entries."""
     parts = [profile.get("name", "")]
     parts += [s["skill"] for s in profile.get("skills", [])]
     for e in profile.get("education", []):
@@ -49,7 +71,9 @@ def _profile_evidence_text(profile):
                   e.get("cgpa", "")]
     for p in profile.get("projects", []):
         parts += [p.get("title", ""), p.get("description", "")]
-    return " ".join(parts)
+    for e in experience_entries(profile):
+        parts += _strings(e)
+    return " ".join(str(p) for p in parts if p)
 
 
 def draft_cover_letter(profile, job, jd_requirements, model):
@@ -92,7 +116,9 @@ Return this exact JSON structure:
 }}"""
     result = call_ollama(prompt, model)
     if result and isinstance(result.get("paragraphs"), list):
-        return [p for p in result["paragraphs"] if isinstance(p, str) and p.strip()]
+        # Normalized as stored and validated (truthtext: dashes, spaces).
+        return [normalize_text(p) for p in result["paragraphs"]
+                if isinstance(p, str) and p.strip()]
     return None
 
 

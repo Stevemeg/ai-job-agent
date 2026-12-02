@@ -36,6 +36,7 @@ from pathlib import Path
 from ..config import DATA_DIR, PROFILE_FILE, RANKED_FILE
 from ..llm import generate as llm_generate, LLMUnavailableError
 from .validate_tailored import validate_project, print_report
+from .truthtext import normalize_list
 
 # None = "the provider's default": Ollama serves mistral locally; Groq
 # serves openai/gpt-oss-120b in deployment (see backend/llm/).
@@ -129,7 +130,7 @@ Return this exact JSON structure:
 }}"""
     result = call_ollama(prompt, model)
     if result and "tailored_bullets" in result:
-        return result["tailored_bullets"]
+        return normalize_list(result["tailored_bullets"])
     # Fallback: return original bullets split by •
     return [b.strip() for b in re.split(r'[•\u2022]', project["description"]) if b.strip()]
 
@@ -262,7 +263,7 @@ and ALL skills (just reordered):
         entry = _answer_for(answered, [p["title"] for p in projects], i)
         tailored = entry.get("tailored_bullets") if entry else None
         if isinstance(tailored, list) and all(isinstance(b, str) for b in tailored):
-            tailored = [b.strip() for b in tailored if b.strip()]
+            tailored = normalize_list([b.strip() for b in tailored if b.strip()])
         bullets.append(tailored if isinstance(tailored, list) and tailored
                        else original)
     ordered = result.get("ordered_skills") if isinstance(result, dict) else None

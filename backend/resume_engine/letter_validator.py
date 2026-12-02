@@ -51,6 +51,17 @@ prose, not tools.)
    and the profile doesn't mention it. A name in none of the three lists
    that starts a sentence is still not flagged; mid-sentence, any
    capitalized name is. tests/fixtures/letter_validator/ records both.
+
+Phase 7 (truthtext.py, shared with the bullet validator): the paragraph
+and the evidence are normalized first (every dash variant to "-",
+non-breaking spaces to " ", NFKC); numbers compare by value ("166K+" =
+"166,000"; "four" in the evidence = 4); known tool and company names are
+claims in any case ("langchain", "hugging face"), except everyday English
+words ("spark", "react"); and the evidence lookup is the bullet
+validator's (validate_tailored.Evidence), which matches a hyphenated term
+to its spaced or joined form and reads "X-based" as a claim of X. The
+target company may be given as several names (its display name and its
+slug).
 """
 from __future__ import annotations
 
@@ -58,8 +69,10 @@ import re
 import threading
 import time
 
-from .validate_tailored import (SKILL_ALIASES, _COMMON_WORDS, _TERM_RE, _alias_forms,
-                                _extract_numbers, _norm, _stem)
+from .truthtext import (KNOWN_COMPANIES, KNOWN_TOOLS, caseless_keys, entity_key,
+                        normalize_text, unverified_numbers)
+from .validate_tailored import (SKILL_ALIASES, _COMMON_WORDS, _TERM_RE, Evidence,
+                                caseless_names, _norm)
 
 # A period after one of these doesn't end a sentence ("e.g. Kubernetes").
 # Not "etc." or "Inc.": they end sentences about as often as not, and the
@@ -71,32 +84,14 @@ _TAXONOMY = frozenset(SKILL_ALIASES) | frozenset(a for forms in SKILL_ALIASES.va
                                                 for a in forms)
 _LAST_WORD = re.compile(r"([A-Za-z][A-Za-z.]*)\.$")
 
-# Rule 3's curated lists (rule 3 also uses the corpus and the taxonomy).
-KNOWN_COMPANIES = (
-    "Google", "Alphabet", "DeepMind", "Microsoft", "Apple", "Amazon", "AWS", "Meta",
-    "Facebook", "Instagram", "WhatsApp", "Netflix", "NVIDIA", "Intel", "AMD", "IBM",
-    "Oracle", "Salesforce", "Adobe", "Uber", "Tesla", "Twitter", "LinkedIn", "Samsung",
-    "Qualcomm", "Cisco", "SAP", "VMware", "OpenAI", "Anthropic", "Hugging Face",
-    "Mistral AI", "Cohere", "Infosys", "TCS", "Tata Consultancy Services", "Wipro",
-    "HCL", "Accenture", "Deloitte", "Capgemini", "Cognizant", "Flipkart", "Paytm",
-    "Swiggy", "Zomato", "Razorpay", "PhonePe")
-KNOWN_TOOLS = (
-    "Kubernetes", "Docker", "Kafka", "Spark", "Hadoop", "Airflow", "Snowflake", "Tableau",
-    "Terraform", "Jenkins", "TensorFlow", "PyTorch", "Keras", "LangChain", "LlamaIndex",
-    "MongoDB", "PostgreSQL", "MySQL", "Redis", "Elasticsearch", "Azure", "GCP",
-    "BigQuery", "Databricks", "Pinecone", "Weaviate", "Kotlin", "Golang", "Django",
-    "FastAPI", "React", "Angular")
+# Rule 3's curated lists (KNOWN_COMPANIES, KNOWN_TOOLS: truthtext.py since
+# Phase 7, shared with the bullet validator); rule 3 also uses the corpus
+# and the taxonomy.
 CORPUS_CACHE_S = 600.0
 _MAX_NAME_WORDS = 3
 
 __all__ = ["validate_letter_paragraph", "known_entities", "corpus_companies",
            "entity_key", "KNOWN_COMPANIES", "KNOWN_TOOLS"]
-
-
-def entity_key(name) -> str:
-    """A name on its letters and digits, case-folded: "Hugging Face",
-    "hugging-face" and "huggingface" are one key."""
-    return re.sub(r"[^0-9a-z]", "", str(name or "").casefold())
 
 
 _STATIC_KEYS = frozenset(k for k in map(entity_key, (*KNOWN_COMPANIES, *KNOWN_TOOLS,
@@ -178,31 +173,22 @@ def _tech_like(part: str, at_start: bool) -> bool:
     return False
 
 
-class _Evidence:
-    def __init__(self, source_text: str, allowed_skills):
-        self.source_lower = _norm(source_text)
-        self.allowed_lower = {_norm(s) for s in allowed_skills}
-        self.stems = {_stem(w) for w in re.findall(r"[a-z0-9+#.-]+", self.source_lower)}
-
-    def verifies(self, term: str) -> bool:
-        """validate_bullet's lookup, unchanged: evidence text, skills or a
-        taxonomy alias of either, or a light inflection of one word."""
-        term_l = _norm(term)
-        forms = _alias_forms(term_l)
-        return (any(f in self.source_lower for f in forms)
-                or any(f in self.allowed_lower for f in forms)
-                or (" " not in term_l and _stem(term_l) in self.stems))
+def _caseless(word: str) -> bool:
+    """A known tool or company written in lower case ("langchain")."""
+    return word[:1].islower() and entity_key(word) in caseless_keys()
 
 
-def _unverified(token: str, at_start: bool, evidence: _Evidence) -> bool:
+def _unverified(token: str, at_start: bool, evidence: Evidence) -> bool:
     if "-" not in token:
-        return _tech_like(token, at_start) and not evidence.verifies(token)
+        return ((_tech_like(token, at_start) or _caseless(token))
+                and not evidence.verifies(token))
     if evidence.verifies(token):
         return False                             # found whole: "Groq-hosted"
     for i, part in enumerate(p for p in token.split("-") if p):
-        if part.isalpha() and part.islower():
+        if part.isalpha() and part.islower() and not _caseless(part):
             continue                             # "edge", "based", "making"
-        if _tech_like(part, at_start and i == 0) and not evidence.verifies(part):
+        if ((_tech_like(part, at_start and i == 0) or _caseless(part))
+                and not evidence.verifies(part)):
             return True
     return False
 
@@ -231,14 +217,25 @@ def validate_letter_paragraph(paragraph: str, source_text: str, allowed_skills=(
                               target_company=None, entities=None) -> dict:
     """Check one cover-letter paragraph against everything the candidate
     can claim (cover_letter._profile_evidence_text). The target company
-    is never a rule-3 flag (a letter names it); `entities` defaults to
-    known_entities(). Returns {"ok": bool, "flagged_terms": [...],
+    -- one name, or several (its display name and its slug) -- is never a
+    rule-3 flag (a letter names it); `entities` defaults to
+    known_entities(). Both texts are normalized first
+    (truthtext.normalize_text). Returns {"ok": bool, "flagged_terms": [...],
     "flagged_numbers": [...]}, like validate_bullet."""
-    evidence = _Evidence(source_text, allowed_skills)
+    paragraph = normalize_text(paragraph or "")
+    source_text = normalize_text(source_text or "")
+    evidence = Evidence(source_text, allowed_skills)
     entities = known_entities() if entities is None else entities
-    target = entity_key(target_company)
+    if isinstance(target_company, (list, tuple, set, frozenset)):
+        targets = {entity_key(t) for t in target_company if t}
+    else:
+        targets = {entity_key(target_company)} if target_company else set()
     tokens = list(_TERM_RE.finditer(paragraph))
     flagged_terms = set()
+    # Known names written in lower case, over several words ("hugging face").
+    for name in caseless_names(paragraph):
+        if " " in name and entity_key(name) not in targets and not evidence.verifies(name):
+            flagged_terms.add(name)
     i = 0
     while i < len(tokens):
         token = tokens[i].group(0)
@@ -251,23 +248,17 @@ def validate_letter_paragraph(paragraph: str, source_text: str, allowed_skills=(
             name, last = found
             hyphenated = " " not in name and "-" in name
             head = name.split("-", 1)[0] if hyphenated else name
-            if (entity_key(head) != target and not evidence.verifies(head)) or (
+            if (entity_key(head) not in targets and not evidence.verifies(head)) or (
                     hyphenated and _unverified(name, at_start, evidence)):
                 flagged_terms.add(name)          # (a hyphenated one: every part checked)
             i = last + 1
             continue
-        if _unverified(token, at_start, evidence):
+        if entity_key(token) not in targets and _unverified(token, at_start, evidence):
             flagged_terms.add(token)
         i += 1
 
-    # Numbers: exactly validate_bullet's check.
-    source_numeric = {re.sub(r"[^\d.]", "", n) for n in _extract_numbers(source_text)}
-    flagged_numbers = set()
-    for num in _extract_numbers(paragraph):
-        numeric = re.sub(r"[^\d.]", "", num)
-        if numeric and numeric not in source_numeric:
-            flagged_numbers.add(num)
-
+    # Numbers: exactly validate_bullet's check (by value).
+    flagged_numbers = set(unverified_numbers(paragraph, source_text))
     return {"ok": not flagged_terms and not flagged_numbers,
             "flagged_terms": sorted(flagged_terms),
             "flagged_numbers": sorted(flagged_numbers)}
