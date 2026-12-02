@@ -307,6 +307,21 @@ CREATE TABLE IF NOT EXISTS agent_memories (
 CREATE UNIQUE INDEX IF NOT EXISTS uq_agent_memories_user_kind_value
     ON agent_memories (user_id, kind, lower(value));
 
+-- v2 LLM rate limits (Phase 7): one token bucket per (provider, model),
+-- shared by every worker, API and UI process through this row
+-- (backend/llm/limiter.py; SELECT ... FOR UPDATE). The bucket refills at
+-- capacity/60 tokens per second, as Groq's tokens-per-minute limit does.
+-- A call reserves its estimate first and settles to the response's actual
+-- usage after. Existing databases get this table from db.py:init_db()
+-- (create_all).
+CREATE TABLE IF NOT EXISTS llm_rate_limits (
+    bucket          TEXT PRIMARY KEY,                  -- e.g. "groq:openai/gpt-oss-120b"
+    capacity        INTEGER NOT NULL,                  -- tokens per minute (GROQ_TPM)
+    level           DOUBLE PRECISION NOT NULL,         -- tokens available at updated_at (may be < 0)
+    est_completion  DOUBLE PRECISION NOT NULL,         -- moving average of completion tokens
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 -- Not in this file: APScheduler's job store table (apscheduler_jobs), which
 -- the scheduler (python -m backend.scheduler) creates and owns, and
 -- LangGraph's checkpoint tables (checkpoints, checkpoint_blobs,

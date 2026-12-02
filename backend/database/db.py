@@ -1,7 +1,7 @@
 """
 db.py — Postgres connection layer + ORM models for users, canonical_jobs,
 events, tasks, job_scores, applications, application_artifacts, approvals,
-application_actions and agent_memories.
+application_actions, agent_memories and llm_rate_limits.
 
 Connection string is read from environment variables (see .env.example).
 Never hardcode credentials here -- this file is committed to your repo.
@@ -234,6 +234,21 @@ class Task(Base):
                         server_default=func.now())
     updated_at = Column(TIMESTAMP(timezone=True), nullable=False,
                         server_default=func.now(), onupdate=func.now())
+
+
+class LLMRateLimit(Base):
+    """One shared token bucket per (provider, model): backend/llm/limiter.py.
+    level is the tokens available at updated_at; it refills at
+    capacity/60 per second and may go negative when a call used more
+    than it reserved."""
+    __tablename__ = "llm_rate_limits"
+
+    bucket = Column(Text, primary_key=True)
+    capacity = Column(Integer, nullable=False)
+    level = Column(Float, nullable=False)
+    est_completion = Column(Float, nullable=False)
+    updated_at = Column(TIMESTAMP(timezone=True), nullable=False,
+                        server_default=func.now())
 
 
 JOB_SCORES_LOOKUP_INDEX = "idx_job_scores_profile_formula"
@@ -606,7 +621,8 @@ def _run_migrations(conn=None):
 
 
 def _migrate_phase7(conn):
-    """Phase 7 on a Phase 6 database (each step checks first)."""
+    """Phase 7 on a Phase 6 database (each step checks first).
+    llm_rate_limits is a new table: create_all() made it."""
     # Rate-limit deferrals: retries that consumed no attempt, and their wait.
     conn.execute(text(
         "ALTER TABLE tasks ADD COLUMN IF NOT EXISTS deferrals INT NOT NULL DEFAULT 0"))

@@ -180,7 +180,7 @@ def test_schema_sql_and_orm_models_stay_in_sync(pg, monkeypatch):
 
     with pg.begin() as conn:
         conn.execute(text(
-            "DROP TABLE agent_memories, application_actions, approvals, "
+            "DROP TABLE llm_rate_limits, agent_memories, application_actions, approvals, "
             "application_artifacts, applications, job_scores, events, canonical_jobs, "
             "users, tasks"))
     monkeypatch.setattr(db, "_initialized", False)
