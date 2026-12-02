@@ -286,6 +286,7 @@ CLAIM_ARTIFACTS = {
 
 
 def test_the_inbox_shows_unsupported_claims_as_flags():
+    pytest.importorskip("streamlit")
     from backend.ui.views import inbox
     assert inbox.flag_lines(CLAIM_ARTIFACTS, None) == [
         'Resume, project 1, bullet 2: unsupported claim "production-grade deployment" '
@@ -296,6 +297,7 @@ def test_the_inbox_shows_unsupported_claims_as_flags():
 
 
 def test_the_inbox_lists_every_claim_with_its_evidence():
+    pytest.importorskip("streamlit")
     from backend.ui.views import inbox
     assert inbox.claim_lines(CLAIM_ARTIFACTS) == [
         "UNSUPPORTED · Resume, project 1, bullet 2: production-grade deployment -- "

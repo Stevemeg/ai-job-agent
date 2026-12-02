@@ -106,6 +106,7 @@ def test_packets_and_follow_ups_use_the_display_name():
 
 
 def test_the_inbox_shows_the_display_name():
+    pytest.importorskip("streamlit")      # the Inbox is a Streamlit view
     from backend.ui.views import inbox
     line = inbox.follow_up_line({"title": "Backend Engineer", "company": "gitlab",
                                  "company_display": "GitLab", "location": "Remote, India"})
