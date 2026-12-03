@@ -41,6 +41,11 @@ UNSUPPORTED, with the reason recorded. Each claim is kept:
 Unsupported claims are review flags: they set needs_review and are shown
 in the Inbox. Nothing is rewritten or dropped.
 
+Statements of intent or motivation ("I will apply...", "I am eager to...",
+"I look forward to...") are not claims (Phase 8 D0: they were the largest
+group of false review flags in the Phase 8 measurement), but a fact inside
+one is, and availability or a start date always is.
+
 Item ids: a letter's paragraphs are p1, p2, ...; a resume's bullets are
 r<project>.<bullet> (both 1-based), for the projects whose tailored
 bullets the resume uses (a project that fell back to its original bullets
@@ -199,6 +204,13 @@ Instructions:
    any other fact about what the candidate did, built, achieved or has.
    Split a sentence into separate claims when it makes several.
    Do NOT list statements about the employer or the job ("the team needs Go").
+   Do NOT list statements of intent, motivation or interest -- what the
+   candidate will, would, hopes to or wants to do, is eager or excited to do,
+   or looks forward to ("I will apply...", "I am eager to...", "I look forward
+   to...", "I would bring..."): they are not facts. But DO list any fact such a
+   sentence states about the candidate ("I am eager to apply the RAG pipeline I
+   built" claims the candidate built a RAG pipeline), and availability or a
+   start date is always a claim ("I can start immediately").
 2. Label each claim:
    - "SUPPORTED": the EVIDENCE states it, in the same words or a plain
      rephrasing of them ("real-time AI-assisted medical queries" is supported by

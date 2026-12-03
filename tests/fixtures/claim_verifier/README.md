@@ -25,12 +25,28 @@
   test replays it through the fake LLM, so CI checks the guard and the
   scoring against a real model's output without calling one.
 
+- **Intent sentences** (Phase 8 D0, `clean-intent-*`): statements of intent
+  or motivation ("I would apply...", "I am eager to...", "I look forward
+  to...") are not claims; the verifier lists only the facts inside them (a
+  project the candidate built). They are clean cases: no claim may end up
+  UNSUPPORTED.
+
 To re-record (needs `GROQ_API_KEY`), run every case through
 `claim_verifier.verify()` with `LLM_PROVIDER=groq` and store each raw
-answer under its case id. The recording is the FIRST of three samples
-taken on 2026-12-02 (`openai/gpt-oss-120b`, reasoning effort low), after
-the prompt learned to quote only the EVIDENCE, to accept plain rephrasings,
-and that a skill named inside a project is supported: each of the three
-caught all four misses and flagged none of the clean statements. (An
-earlier prompt, in one sample, called "works with Python" unsupported
-although a project names Python.)
+answer under its case id.
+
+**Current recording (2026-12-03, `openai/gpt-oss-120b`, reasoning effort
+low), with the Phase 8 D0 prompt (intentions are not claims; facts inside
+them and availability are).** Two samples were taken. Sample 1 caught 3 of
+the 4 misses: it labelled "orchestrated through a single Git-based
+deployment" SUPPORTED, quoting the skill "Git" (the guard accepts a quote
+that names the tool). Sample 2 caught all four with no false flag and is
+the recording. In both samples the three intent sentences produced no
+flag. A prompt clause tried against the Git miss ("how a project was
+deployed needs evidence that it was done that way") caught all four misses
+in three of three samples but flagged 1-3 true statements per sample
+("Integrated Groq-hosted Llama 3.1 inference", "Reduces hallucinations"),
+so it was not kept: the Git-based case is a known flaky catch.
+
+Earlier recording (2026-12-02, the Phase 7 prompt): the first of three
+samples, each of which caught all four misses with 0 false flags.

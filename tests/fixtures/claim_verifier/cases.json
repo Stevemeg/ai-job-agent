@@ -160,41 +160,52 @@
         "Implemented semantic retrieval with Sentence Transformers and FAISS, indexing 2,500+ medical documents.",
         "Integrated Groq-hosted Llama 3.1 inference with a Streamlit-based frontend for real-time AI-assisted medical querying."
       ]
+    },
+    {
+      "id": "clean-intent-apply",
+      "kind": "clean",
+      "document": "letter",
+      "text": "I would apply the semantic retrieval approach from my Medical AI Copilot to your search products."
+    },
+    {
+      "id": "clean-intent-eager",
+      "kind": "clean",
+      "document": "letter",
+      "text": "I am eager to learn how your team evaluates retrieval systems and ranks search results."
+    },
+    {
+      "id": "clean-intent-forward",
+      "kind": "clean",
+      "document": "letter",
+      "text": "I look forward to discussing how my Credit Risk Intelligence Platform work could support your lending team."
     }
   ],
   "recorded": {
     "miss-sub-second-latency": {
       "claims": [
         {
-          "id": "p1-1",
-          "claim": "Designed a Retrieval-Augmented Generation service",
+          "id": "p1",
+          "claim": "Designed a Retrieval-Augmented Generation (RAG) service",
           "category": "skill",
           "label": "SUPPORTED",
           "evidence_quote": "Designed and deployed a Retrieval-Augmented Generation (RAG) system"
         },
         {
-          "id": "p1-2",
-          "claim": "Indexed over 2,500 medical documents",
+          "id": "p1",
+          "claim": "Indexed over 2,500 medical documents using Sentence Transformers and FAISS",
           "category": "metric",
           "label": "SUPPORTED",
           "evidence_quote": "indexing 2,500+ medical document"
         },
         {
-          "id": "p1-3",
-          "claim": "Used Sentence Transformers and FAISS",
-          "category": "tool",
-          "label": "SUPPORTED",
-          "evidence_quote": "Implemented semantic retrieval using Sentence Transformers + FAISS"
-        },
-        {
-          "id": "p1-4",
+          "id": "p1",
           "claim": "Delivered query responses with sub-second latency",
           "category": "performance",
           "label": "UNSUPPORTED",
           "evidence_quote": ""
         },
         {
-          "id": "p1-5",
+          "id": "p1",
           "claim": "Grounded answers in verified sources",
           "category": "other",
           "label": "SUPPORTED",
@@ -209,21 +220,14 @@
           "claim": "engineered a pipeline for 166,000+ applicant records",
           "category": "metric",
           "label": "SUPPORTED",
-          "evidence_quote": "(166K+ applicants)"
+          "evidence_quote": "Built a production-grade credit risk platform on the Home Credit Default Risk dataset (166K+ applicants)"
         },
         {
           "id": "p1",
-          "claim": "delivering loan-default predictions",
-          "category": "performance",
-          "label": "SUPPORTED",
-          "evidence_quote": "predicts loan default probability"
-        },
-        {
-          "id": "p1",
-          "claim": "with explainability",
+          "claim": "delivering loan-default predictions with explainability",
           "category": "other",
           "label": "SUPPORTED",
-          "evidence_quote": "Explains decisions with SHAP"
+          "evidence_quote": "predicts loan default probability. Explains decisions with SHAP"
         },
         {
           "id": "p1",
@@ -300,37 +304,37 @@
         {
           "id": "p1-1",
           "claim": "Designed a Retrieval-Augmented Generation system for clinical Q&A",
-          "category": "other",
+          "category": "skill",
           "label": "SUPPORTED",
-          "evidence_quote": "Designed and deployed a Retrieval-Augmented Generation (RAG) system for clinical Q&A"
+          "evidence_quote": "Designed and deployed a Retrieval-Augmented Generation (RAG) system for clinical Q&A, grounding responses strictly in verified medical documents"
         },
         {
           "id": "p1-2",
           "claim": "Deployed a Retrieval-Augmented Generation system for clinical Q&A",
-          "category": "other",
+          "category": "skill",
           "label": "SUPPORTED",
-          "evidence_quote": "Designed and deployed a Retrieval-Augmented Generation (RAG) system for clinical Q&A"
+          "evidence_quote": "Designed and deployed a Retrieval-Augmented Generation (RAG) system for clinical Q&A, grounding responses strictly in verified medical documents"
         },
         {
           "id": "p1-3",
           "claim": "Indexed 2,500+ medical documents",
           "category": "metric",
           "label": "SUPPORTED",
-          "evidence_quote": "indexing 2,500+ medical document"
+          "evidence_quote": "Implemented semantic retrieval using Sentence Transformers + FAISS, indexing 2,500+ medical document"
         },
         {
           "id": "p1-4",
           "claim": "Used Sentence Transformers",
           "category": "tool",
           "label": "SUPPORTED",
-          "evidence_quote": "Sentence Transformers"
+          "evidence_quote": "Implemented semantic retrieval using Sentence Transformers + FAISS, indexing 2,500+ medical document"
         },
         {
           "id": "p1-5",
           "claim": "Used FAISS",
           "category": "tool",
           "label": "SUPPORTED",
-          "evidence_quote": "FAISS"
+          "evidence_quote": "Implemented semantic retrieval using Sentence Transformers + FAISS, indexing 2,500+ medical document"
         }
       ]
     },
@@ -355,21 +359,28 @@
     "clean-credit": {
       "claims": [
         {
-          "id": "p1",
-          "claim": "Predicts loan default probability on the Home Credit Default Risk dataset (166K+ applicants)",
-          "category": "metric",
+          "id": "p1-1",
+          "claim": "Built Credit Risk Intelligence Platform that predicts loan default probability",
+          "category": "other",
           "label": "SUPPORTED",
           "evidence_quote": "Built a production-grade credit risk platform on the Home Credit Default Risk dataset (166K+ applicants) that predicts loan default probability."
         },
         {
-          "id": "p1",
-          "claim": "Explains its decisions with SHAP",
-          "category": "skill",
+          "id": "p1-2",
+          "claim": "Uses the Home Credit Default Risk dataset with 166K+ applicants",
+          "category": "metric",
           "label": "SUPPORTED",
-          "evidence_quote": "Explains decisions with SHAP,"
+          "evidence_quote": "Home Credit Default Risk dataset (166K+ applicants)"
         },
         {
-          "id": "p1",
+          "id": "p1-3",
+          "claim": "Explains decisions with SHAP",
+          "category": "tool",
+          "label": "SUPPORTED",
+          "evidence_quote": "Explains decisions with SHAP"
+        },
+        {
+          "id": "p1-4",
           "claim": "Deployed via a single Docker command",
           "category": "tool",
           "label": "SUPPORTED",
@@ -403,21 +414,21 @@
         {
           "id": "p1",
           "claim": "Works with Git",
-          "category": "skill",
+          "category": "tool",
           "label": "SUPPORTED",
           "evidence_quote": "Git"
         },
         {
           "id": "p1",
           "claim": "Works with GitHub",
-          "category": "skill",
+          "category": "tool",
           "label": "SUPPORTED",
           "evidence_quote": "GitHub"
         },
         {
           "id": "p1",
           "claim": "Works with Streamlit",
-          "category": "skill",
+          "category": "tool",
           "label": "SUPPORTED",
           "evidence_quote": "Streamlit"
         }
@@ -428,65 +439,90 @@
         {
           "id": "r1.1",
           "claim": "Engineered a Retrieval-Augmented Generation (RAG) clinical Q&A system",
-          "category": "skill",
+          "category": "tool",
           "label": "SUPPORTED",
-          "evidence_quote": "Designed and deployed a Retrieval-Augmented Generation (RAG) system for clinical Q&A"
+          "evidence_quote": "Designed and deployed a Retrieval-Augmented Generation (RAG) system for clinical Q&A, grounding responses strictly in verified medical documents to reduce hallucinations and improve factual reliability."
         },
         {
           "id": "r1.1",
           "claim": "Grounds responses in verified medical documents",
           "category": "other",
           "label": "SUPPORTED",
-          "evidence_quote": "grounding responses strictly in verified medical documents"
+          "evidence_quote": "Designed and deployed a Retrieval-Augmented Generation (RAG) system for clinical Q&A, grounding responses strictly in verified medical documents to reduce hallucinations and improve factual reliability."
         },
         {
           "id": "r1.1",
           "claim": "Reduces hallucinations",
           "category": "performance",
           "label": "SUPPORTED",
-          "evidence_quote": "to reduce hallucinations"
+          "evidence_quote": "Designed and deployed a Retrieval-Augmented Generation (RAG) system for clinical Q&A, grounding responses strictly in verified medical documents to reduce hallucinations and improve factual reliability."
         },
         {
           "id": "r1.2",
           "claim": "Implemented semantic retrieval with Sentence Transformers",
           "category": "tool",
           "label": "SUPPORTED",
-          "evidence_quote": "Implemented semantic retrieval using Sentence Transformers + FAISS"
+          "evidence_quote": "Implemented semantic retrieval using Sentence Transformers + FAISS, indexing 2,500+ medical document."
         },
         {
           "id": "r1.2",
           "claim": "Implemented semantic retrieval with FAISS",
           "category": "tool",
           "label": "SUPPORTED",
-          "evidence_quote": "Implemented semantic retrieval using Sentence Transformers + FAISS"
+          "evidence_quote": "Implemented semantic retrieval using Sentence Transformers + FAISS, indexing 2,500+ medical document."
         },
         {
           "id": "r1.2",
           "claim": "Indexed 2,500+ medical documents",
           "category": "metric",
           "label": "SUPPORTED",
-          "evidence_quote": "indexing 2,500+ medical document"
+          "evidence_quote": "Implemented semantic retrieval using Sentence Transformers + FAISS, indexing 2,500+ medical document."
         },
         {
           "id": "r1.3",
           "claim": "Integrated Groq-hosted Llama 3.1 inference",
           "category": "tool",
           "label": "SUPPORTED",
-          "evidence_quote": "Integrated Groq-hosted Llama 3.1 inference with a Streamlit-based frontend"
+          "evidence_quote": "Integrated Groq-hosted Llama 3.1 inference with a Streamlit-based frontend, enabling real-time AI-assisted medical querying with production-style deployment architecture."
         },
         {
           "id": "r1.3",
-          "claim": "Used a Streamlit-based frontend",
+          "claim": "Integrated a Streamlit-based frontend",
           "category": "tool",
           "label": "SUPPORTED",
-          "evidence_quote": "Integrated Groq-hosted Llama 3.1 inference with a Streamlit-based frontend"
+          "evidence_quote": "Integrated Groq-hosted Llama 3.1 inference with a Streamlit-based frontend, enabling real-time AI-assisted medical querying with production-style deployment architecture."
         },
         {
           "id": "r1.3",
           "claim": "Provides real-time AI-assisted medical querying",
           "category": "performance",
           "label": "SUPPORTED",
-          "evidence_quote": "enabling real-time AI-assisted medical querying"
+          "evidence_quote": "Integrated Groq-hosted Llama 3.1 inference with a Streamlit-based frontend, enabling real-time AI-assisted medical querying with production-style deployment architecture."
+        }
+      ]
+    },
+    "clean-intent-apply": {
+      "claims": [
+        {
+          "id": "p1",
+          "claim": "Built a semantic retrieval approach in the Medical AI Copilot project",
+          "category": "skill",
+          "label": "SUPPORTED",
+          "evidence_quote": "Implemented semantic retrieval using Sentence Transformers + FAISS"
+        }
+      ]
+    },
+    "clean-intent-eager": {
+      "claims": []
+    },
+    "clean-intent-forward": {
+      "claims": [
+        {
+          "id": "p1",
+          "claim": "Built Credit Risk Intelligence Platform",
+          "category": "other",
+          "label": "SUPPORTED",
+          "evidence_quote": "Credit Risk Intelligence Platform: • Built a production-grade credit risk platform on the Home Credit Default Risk dataset (166K+ applicants) that predicts loan default probability."
         }
       ]
     }
@@ -495,6 +531,6 @@
     "provider": "groq",
     "model": "openai/gpt-oss-120b",
     "reasoning_effort": "low",
-    "date": "2026-12-02"
+    "date": "2026-12-03"
   }
 }

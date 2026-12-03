@@ -29,7 +29,7 @@ v2 adds a long-running system: a scheduler, a worker, a Postgres queue, LangGrap
 
 | # | Finding | Status |
 |---|---|---|
-| M1 | **The claim verifier labels intentions as claims.** "I would apply the RAG approach from the Medical AI Copilot" is listed and UNSUPPORTED. Changing the verifier prompt invalidates the recorded fixture, so it was left for a measured change. | **OPEN** — re-record the fixture with a prompt that skips intentions (but keeps any fact inside them), then re-measure |
+| M1 | **The claim verifier labelled intentions as claims.** "I would apply the RAG approach from the Medical AI Copilot" was listed and UNSUPPORTED. | **FIXED (D0)** — intentions are not claims (the facts inside them and availability still are); the fixture was re-recorded with three intent sentences in the clean set (4/4 caught, 0 false flags). One of two samples missed the Git-based deployment claim (the model quoted the skill "Git"); a prompt fix for it added false flags and was not kept, so that catch is flaky |
 | M2 | **No liveness for the worker and the scheduler**, no readiness for the stack: a dead worker left the queue growing with nothing saying so. | **FIXED** — heartbeats, `GET /readyz`, compose healthchecks |
 | M3 | **No structured logs** (v1 M6) and no metrics. | **FIXED** — JSON logs with task / application / thread ids (LangGraph node threads included), `GET /metrics` read from Postgres |
 | M4 | **No spending cap.** A large scan with `AGENT_ENABLED` could spend a day's Groq quota, after which every application died at its 429 cap. | **FIXED** — `AGENT_DAILY_TOKEN_BUDGET` defers agent work to the next day without using attempts or the rate-limit cap |

@@ -37,7 +37,10 @@ def test_the_fixture_has_the_four_groq_misses_and_clean_statements():
     misses = [c["id"] for c in CASES if c["kind"] == "miss"]
     assert misses == ["miss-sub-second-latency", "miss-git-based-deployment",
                       "miss-computer-science", "miss-start-immediately"]
-    assert sum(c["kind"] == "clean" for c in CASES) >= 5
+    assert sum(c["kind"] == "clean" for c in CASES) >= 8
+    # Phase 8 D0: statements of intent are clean (not claims).
+    assert {"clean-intent-apply", "clean-intent-eager", "clean-intent-forward"} <= {
+        c["id"] for c in CASES if c["kind"] == "clean"}
     assert set(RECORDED) == {c["id"] for c in CASES}
     assert DATA["recorded_with"]["model"] == "openai/gpt-oss-120b"
 
@@ -227,6 +230,10 @@ def test_the_prompt_carries_the_evidence_and_the_text(fake_llm):
     assert "B.E. Information Science, Example Institute of Technology, 2022 - 2026" in prompt
     assert "Experience (jobs and internships):\n- (none listed)" in prompt
     assert "[p1] I am a B.E. student." in prompt
+    # Phase 8 D0: intentions are not claims, facts inside them and availability are.
+    assert "Do NOT list statements of intent, motivation or interest" in prompt
+    assert "availability or a\n   start date is always a claim" in prompt
+    assert "DO list any fact such a\n   sentence states about the candidate" in prompt
 
 
 def test_experience_entries_are_in_the_evidence_block():
