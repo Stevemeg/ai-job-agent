@@ -450,3 +450,60 @@ The verifier's own mistakes are bounded by its guard in one direction
 only: it can wrongly flag (a false positive the reviewer dismisses), and a
 wrong SUPPORTED needs a verbatim profile quote to survive.
 
+
+## Addendum (Phase 8): running unattended
+
+- **Date:** 2026-12-03
+- **Status:** Accepted (Phase 8)
+
+**Operations live in Postgres too.** §2 put the queue in Postgres to avoid a
+broker; Phase 8 keeps that rule for everything an always-on system needs to
+be operated. Each worker and scheduler process upserts a row in
+`process_heartbeats`; `GET /readyz` reads them (a worker seen in the last 2
+minutes, a scheduler holding the leader lock), the queue's lag and the
+database, and the compose healthchecks read this container's row. Every LLM
+call's tokens go to `llm_usage`, which feeds both the daily budget and
+`GET /metrics`. `/metrics` is computed from the tables at scrape time, so it
+covers every process without a metrics server, a push gateway or tracing;
+its counters are sums over the rows retention keeps.
+
+**Logs carry the work's identity.** The worker sets `task_id`, `kind`,
+`application_id` and `thread_id` in a context variable for the task it
+runs; every record logged meanwhile carries them, LangGraph's node threads
+included (tested), so a thread name from §1 finds its log lines and its
+task. Both log formats mask secrets, and so do stored task errors: a
+service that echoes a token back cannot put it in a log or in the API.
+
+**A budget is a deferral, not a failure.** The Phase 7 rule — a wait the
+task didn't cause gives the attempt back — extends to money:
+`AGENT_DAILY_TOKEN_BUDGET` is checked before every LLM call made inside a
+worker task, and over budget the task is deferred to the next local
+midnight (`tasks.budget_deferrals`), outside the rate-limit cap. The
+checkpoint means the next day resumes at the node that was refused.
+
+**Retention keeps what can still be resumed.** A daily `maintenance` task
+(scheduler-enqueued, one per slot, like scans) deletes old succeeded and
+dead tasks, old usage and heartbeats, job scores of stale cache keys and
+profile hashes (never a row an application points at), and the
+checkpoints of finished threads through `PostgresSaver.prune(...,
+strategy="keep_latest")`: each thread keeps exactly what `get_tuple` loads,
+so it can still be read, audited and resumed.
+
+**A decision that died after it was applied is re-driven, not re-decided.**
+The Phase 5 consequence is closed: `retry_decision()` queues one more
+`application_decision` task for the same approval
+(`decision:<approval_id>:retry:<n>`). The queue/checkpoint split does the
+rest — the task resumes the thread where it stopped, and the packet upsert
+and the Gmail Message-ID keep it exactly-once (kill-tested). A decision
+that died *before* it was applied is still removed so the person decides
+again.
+
+**No exposure by accident.** The API refuses to listen beyond localhost
+without `API_TOKEN` (the launcher exits; a direct `uvicorn --host` run fails
+at startup), and compose publishes every port on 127.0.0.1 only, because
+the UI has no login and can approve decisions.
+
+Consequences: two more tables to operate (`process_heartbeats`,
+`llm_usage`) and one more scheduled job. Retention frees idempotency keys
+older than its windows; no enqueue path reuses one that old. The UI's
+missing login is the open item that gates any shared deployment.
