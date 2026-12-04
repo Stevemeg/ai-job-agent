@@ -231,24 +231,44 @@ Real outputs on the developer's profile and corpus. See [docs/RESULTS.md](docs/R
 
 | Metric | Value |
 |---|---|
-| Job corpus (legal ATS boards, deduplicated, after the Phase 6 India boards) | **8,432** jobs |
-| Location-eligible / eligible and gate-passing jobs (real profile) | 438 / 163 |
-| Groq tokens per drafted application (5 LLM calls, reasoning effort low) | 7.2K–10K |
-| Claim verifier on the labelled fixture (4 real fabrications + 6 clean statements) | 4/4 caught, 0 false flags |
+| Job corpus (legal ATS boards, deduplicated) | **9,007** jobs after the Part D scan (8,432 after the Phase 6 India boards) |
+| Location-eligible / eligible and gate-passing jobs (real profile, Phase 6) | 438 / 163 |
+| Claim verifier on the labelled fixture (4 real fabrications + 9 clean statements, 3 of them intentions) | 4/4 caught, 0 false flags |
 | Cover-letter validator on its labelled fixture | precision 1.000, recall 1.000 |
-| Unsupported letter claims, same 5 jobs, before / after the Phase 8 prompt | 32 → 19 (adjective claims 15 → 0) |
+| Unsupported letter claims, same 5 jobs, before / after the Phase 8 adjective rule | 32 → 19 (adjective claims 15 → 0) |
 | Kill tests (real SIGKILL / TerminateProcess) | worker mid-rank, mid-graph, after Gmail create, mid-retry: each finishes exactly once |
 | Test suite | 642 tests without a database + 245 with Postgres, green in CI |
 
+**End-to-end run (Phase 8 Part D, 2026-12-03/04, real Groq, real profile).** The stack ran as plain processes, not Docker (see the limitations):
+
+| Step | Result |
+|---|---|
+| Scheduler | Fired the scan at its `SCAN_CRON` slot |
+| Scan | 706.9 s: 32 boards, 0 failures, 575 new jobs, all 9,007 jobs re-scored for the edited profile |
+| Agent run | 5.2 s: triage left out 1,919 jobs on location and 50 on seniority words, and dispatched 5 applications (scores 34.65–36.29) |
+| Drafting | 41.5–95.2 s per application (attempt time, with the shared limiter's 9–15 s waits); 5 Groq calls each |
+| Tokens per application | 10.1K–12.6K (58,243 for five; the claim verifier's two calls are 55% of it) |
+| Rate limits | 1 deferral (attempt given back), 0 failures |
+| Crash recovery | The stack was killed mid-draft; the restarted worker reclaimed the task as attempt 2 and resumed at `extract_requirements`, repeating no finished step |
+| needs_review | **5/5**: 1 unsupported claim across the 5 letters; the rest are resume flags (see the limitations) |
+| Decisions | Approve → packet (`ready_to_apply`); decline with a reason; `applied` → a follow-up task due 7 days later. Nothing sent or submitted |
+
 ##  Honest Limitations
 
-- **Every real draft so far needed review.** In the Phase 7 run all 5 applications were `needs_review`. The Phase 8 prompt removed the adjective claims, but the verifier still flags forward-looking sentences ("I will apply…") and terms like "LLM" or "GPU" that the profile doesn't list. Review is the point of the Inbox, but expect to edit.
+- **Every real draft so far needed review: 5/5 in the Part D run.** The letters are now nearly clean (one unsupported claim across five; intentions and adjectives no longer flag). The resumes are not, and most of their flags are false:
+  - a PDF line-break in the profile's own text ("evaluating gen- erated images") makes the verifier reject a true claim's quote in four of five resumes; fix such words in Review & Edit;
+  - an em dash the model uses as punctuation ("KPIs—including") becomes a hyphen and glues two words into one unverified term;
+  - "Attained" is missing from the bullet validator's common verbs.
+
+  The real catches were inflation ("enterprise-grade", "production-ready"); those projects use your original bullets.
+- **One known flaky catch:** in the claim verifier's re-recording, one of two samples labelled "orchestrated through a single Git-based deployment" SUPPORTED by quoting the skill "Git" (the profile says a single Docker command). A prompt clause that fixed it flagged true statements too, so it was not kept.
+- **The end-to-end run used plain processes, not Docker.** Docker is installed in WSL on the development machine, but its daemon socket isn't open to the default user. CI builds the image and renders both documents inside it; the compose stack, healthchecks included, has still not run end to end.
+- **A full re-score needs more memory than the development machine had free.** Editing the profile changes its hash, so the next scan re-scores every job (9,007, same scores) with the embedding model loaded; on the developer's machine the memory guard killed the stack during that run. It finished on a slimmer stack (no scheduler, a worker without rank and scan), and the interrupted draft resumed from its checkpoint.
 - **One user, one profile.** No accounts, no multi-tenancy. The **UI has no login** and can approve decisions; the API's reads (including your documents) need no token. Keep both on localhost or behind your own auth.
-- **Gmail has only been exercised against a fake HTTP layer** in tests (including kill tests), not against a live mailbox.
-- **The free Groq tier is slow for this:** 8,000 tokens per minute means about one application per minute, and a day's free quota caps the volume. Use `AGENT_DAILY_TOKEN_BUDGET` to stay inside it.
-- **The resume parser is heuristic.** Experience extraction handles the common layouts in its fixtures; check Review & Edit after every upload. Editing the profile changes its hash, so the next rank re-scores every job once (same scores, more compute).
-- **Scores are hand-tuned and low** (the real corpus tops out near 30/100); learning-to-rank is export-only until 50 labelled outcomes exist.
-- The Docker stack is built and its documents rendered in CI, but the full compose stack (healthchecks included) has not yet been run end to end on a developer machine.
+- **Gmail has only been exercised against a fake HTTP layer** in tests (including kill tests), not against a live mailbox; in Part D the approved job named no contact address.
+- **The free Groq tier is slow for this:** 8,000 tokens per minute and 10–13K tokens per application means about one application a minute, and a day's free quota caps the volume. Use `AGENT_DAILY_TOKEN_BUDGET` to stay inside it.
+- **The resume parser is heuristic.** Experience extraction handles the common layouts in its fixtures; check Review & Edit after every upload.
+- **Scores are hand-tuned and low** (the real corpus tops out in the mid-30s out of 100); learning-to-rank is export-only until 50 labelled outcomes exist.
 
 ##  Project Structure
 
