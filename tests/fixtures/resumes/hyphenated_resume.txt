@@ -1,0 +1,28 @@
+TEST CANDIDATE
+test.candidate@example.com | +91 90000 00000
+EDUCATION
+B.E. Artificial Intelligence and Machine Learning | Example Institute of Technology
+2022 - 2026 | CGPA 7.9
+PROJECTS
+Synthetic Data Generation for Medical Imaging
+Mar 2025 – Aug 2025
+• Engineered GAN-based pipelines generating 10,000+ synthetic medical images.
+• Improved GAN training stability through dropout, label smoothing, and weight-initialization
+refinements, evaluating gen-
+erated images against real samples using SSIM to verify each change actually helped.
+Medical AI Copilot (RAG-based Clinical Assistant)
+Jan 2025 – Mar 2025
+• Integrated Groq-hosted Llama 3.1 inference with a Streamlit frontend, grounding responses in
+verified documents to mini-
+mize hallucinations and ensure factual reliability.
+• Designed a RAG-
+based retrieval pipeline with a Streamlit-
+based frontend and a data-
+driven evaluation suite.
+Visual Question Answering
+Nov 2025 – Jan 2026
+• Fine-tuned a model with PyTorch and HuggingFace Trans-
+formers on the VQA v2 subset, from COVID-19-
+related scans to everyday images.
+SKILLS
+Python, PyTorch, Streamlit, RAG, SSIM
