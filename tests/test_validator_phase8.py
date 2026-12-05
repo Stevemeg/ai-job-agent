@@ -28,6 +28,33 @@ def test_audited_action_verbs_pass_at_the_start_of_a_bullet(verb):
     assert validate_bullet(f"{verb} the data pipeline.", "Built a pipeline.")["ok"]
 
 
+# Pre-merge audit (2026-12-05): applications 13 and 15 of Part D.
+VQA_ORIGINAL = ("• Achieved 33% Top-1 and 65% Top-5 accuracy on the VQA v2 subset; conducted "
+                "structured evaluation across answer types (yes/no, number, open-ended) and "
+                "documented failure analysis to guide model improvements.")
+
+
+def test_attained_is_no_longer_a_flag():
+    r = validate_bullet("Attained 33% Top-1 and 65% Top-5 accuracy on a VQA v2 subset, "
+                        "conducting structured evaluation across answer types and documenting "
+                        "failure analysis to guide model improvements.", VQA_ORIGINAL)
+    assert r == {"ok": True, "flagged_terms": [], "flagged_numbers": []}
+
+
+@pytest.mark.parametrize("verb", ["Attained", "Accomplished", "Exceeded", "Outperformed",
+                                  "Halved", "Stabilised", "Mitigated", "Optimised", "Utilised",
+                                  "Standardised"])
+def test_premerge_audited_verbs_pass_at_the_start_of_a_bullet(verb):
+    assert validate_bullet(f"{verb} the data pipeline.", "Built a pipeline.")["ok"]
+
+
+@pytest.mark.parametrize("verb", ["Awarded", "Won", "Certified", "Earned", "Founded",
+                                  "Promoted"])
+def test_credential_honor_and_position_verbs_are_still_flags(verb):
+    r = validate_bullet(f"{verb} for the data pipeline.", "Built a pipeline.")
+    assert r["flagged_terms"] == [verb]
+
+
 def test_no_action_verb_is_a_tool_company_or_taxonomy_name():
     names = {entity_key(n) for n in (*KNOWN_TOOLS, *KNOWN_COMPANIES)}
     names |= {entity_key(n) for n in SKILL_ALIASES}

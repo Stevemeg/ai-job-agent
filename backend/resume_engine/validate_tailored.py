@@ -115,6 +115,18 @@ _ACTION_VERBS = {
     "normalized", "ported", "quantized", "retrained", "sampled", "scored", "shortened",
     "split", "stored", "streamed", "surfaced", "tracked", "unified", "vectorized",
     "chunked", "cached", "lets", "enables",
+    # Pre-merge audit (2026-12-05): "Attained" flagged the VQA bullet in two
+    # Part D drafts ("Attained 33% Top-1 ..." for the original's "Achieved").
+    # Added with it: outcome verbs of its kind, and the British spellings of
+    # verbs listed above. Same audit (flagged at a bullet's start, no name);
+    # verbs that claim a credential, honor or position ("Awarded", "Won",
+    # "Certified", "Earned", "Founded", "Promoted") stay flags.
+    "attained", "accomplished", "obtained", "reached", "exceeded", "surpassed",
+    "outperformed", "gained", "doubled", "tripled", "halved", "saved", "completed",
+    "finished", "realized", "realised", "strengthened", "stabilized", "stabilised",
+    "refined", "decreased", "eliminated", "prevented", "avoided", "mitigated",
+    "customised", "generalised", "maximised", "minimised", "normalised", "optimised",
+    "quantised", "standardised", "summarised", "utilised", "vectorised",
 }
 _COMMON_WORDS |= _ACTION_VERBS
 
