@@ -237,7 +237,7 @@ Real outputs on the developer's profile and corpus. See [docs/RESULTS.md](docs/R
 | Cover-letter validator on its labelled fixture | precision 1.000, recall 1.000 |
 | Unsupported letter claims, same 5 jobs, before / after the Phase 8 adjective rule | 32 → 19 (adjective claims 15 → 0) |
 | Kill tests (real SIGKILL / TerminateProcess) | worker mid-rank, mid-graph, after Gmail create, mid-retry: each finishes exactly once |
-| Test suite | 642 tests without a database + 245 with Postgres, green in CI |
+| Test suite | 688 tests without a database + 245 with Postgres, green in CI |
 
 **End-to-end run (Phase 8 Part D, 2026-12-03/04, real Groq, real profile).** The stack ran as plain processes, not Docker (see the limitations):
 
@@ -250,17 +250,24 @@ Real outputs on the developer's profile and corpus. See [docs/RESULTS.md](docs/R
 | Tokens per application | 10.1K–12.6K (58,243 for five; the claim verifier's two calls are 55% of it) |
 | Rate limits | 1 deferral (attempt given back), 0 failures |
 | Crash recovery | The stack was killed mid-draft; the restarted worker reclaimed the task as attempt 2 and resumed at `extract_requirements`, repeating no finished step |
-| needs_review | **5/5**: 1 unsupported claim across the 5 letters; the rest are resume flags (see the limitations) |
+| needs_review | **5/5**: 21 flags, 12 of them false (see the re-check below); the 5 letters carry 3 of them |
 | Decisions | Approve → packet (`ready_to_apply`); decline with a reason; `applied` → a follow-up task due 7 days later. Nothing sent or submitted |
+
+**Re-check after the pre-merge fixes (2026-12-05, deterministic only).** The three causes of the false flags are fixed (an en or em dash between words is punctuation; "Attained" and similar verbs are common words; the parser re-joins a word split at a line break). The five stored drafts were re-checked: the deterministic validators and the claim verifier's guard re-ran over the verifier answers recorded in Part D. No LLM was called.
+
+| Re-checked | Flags (21 in Part D) | needs_review |
+|---|---|---|
+| The drafts as stored | **19**: only "Attained" (2) clears. The drafts' text was normalized before storage, so their em dashes can't be read back, and the profile was parsed before the parser fix | 5/5 |
+| With those two inputs reconstructed (the profile's split words re-joined by the fixed parser; the 4 glued dashes written back as em dashes) | **10**: all 12 false flags clear. Left: 7 real catches, 2 names from the job in letters, and 1 artifact of reusing an answer (a recorded quote copied the profile's "mini- mize", which the repaired profile no longer contains) | 5/5 |
+
+Projects that now pass the validator use their tailored bullets, which the verifier never saw in Part D (6 bullets as stored, 12 reconstructed): a live run would verify them, so their outcome isn't measured here.
 
 ##  Honest Limitations
 
-- **Every real draft so far needed review: 5/5 in the Part D run.** The letters are now nearly clean (one unsupported claim across five; intentions and adjectives no longer flag). The resumes are not, and most of their flags are false:
-  - a PDF line-break in the profile's own text ("evaluating gen- erated images") makes the verifier reject a true claim's quote in four of five resumes; fix such words in Review & Edit;
-  - an em dash the model uses as punctuation ("KPIs—including") becomes a hyphen and glues two words into one unverified term;
-  - "Attained" is missing from the bullet validator's common verbs.
-
-  The real catches were inflation ("enterprise-grade", "production-ready"); those projects use your original bullets.
+- **Every real draft so far needed review: 5/5 in the Part D run, and still 5/5 when re-checked after the pre-merge fixes.** 12 of Part D's 21 flags were false, from three causes now fixed: a PDF line-break hyphen in the profile ("evaluating gen- erated images" made the verifier reject a true claim's quote in all five resumes), em dashes glued into one term ("KPIs-including"), and "Attained" missing from the common verbs. What still holds every draft is not a bug: inflation in three resumes ("enterprise-grade", "production-ready"; those projects use your original bullets), one unsupported letter claim, and in two letters a name from the job ("AWS-OpenAI", "People-system"), which the letter validator can't tell from a claim about you.
+  - A profile parsed before the fix keeps its split words ("gen- erated"): upload the resume again, or fix them in Review & Edit.
+  - The dash fix applies to new drafts only: stored drafts were normalized ("KPIs-including") before they were saved.
+  - An inflated compound written with an en or em dash ("production–grade") now reads as two words to the deterministic validators. Groq's gpt-oss writes compounds with a non-breaking hyphen, which still joins them; the claim verifier still judges the claim.
 - **One known flaky catch:** in the claim verifier's re-recording, one of two samples labelled "orchestrated through a single Git-based deployment" SUPPORTED by quoting the skill "Git" (the profile says a single Docker command). A prompt clause that fixed it flagged true statements too, so it was not kept.
 - **The end-to-end run used plain processes, not Docker.** Docker is installed in WSL on the development machine, but its daemon socket isn't open to the default user. CI builds the image and renders both documents inside it; the compose stack, healthchecks included, has still not run end to end.
 - **A full re-score needs more memory than the development machine had free.** Editing the profile changes its hash, so the next scan re-scores every job (9,007, same scores) with the embedding model loaded; on the developer's machine the memory guard killed the stack during that run. It finished on a slimmer stack (no scheduler, a worker without rank and scan), and the interrupted draft resumed from its checkpoint.
