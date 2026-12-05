@@ -18,10 +18,11 @@ resume_tailor.py falls back to the original bullets for any project that
 fails validation.
 
 Phase 7 (truthtext.py, shared with the letter validator):
-  - Both texts are normalized first (NFKC, every dash variant to "-",
-    non-breaking spaces to " "): "production\u2011grade" is
-    "production-grade", and is flagged when the original says
-    "production-style".
+  - Both texts are normalized first (NFKC, every hyphen variant to "-",
+    an en or em dash between words to " - ", non-breaking spaces to
+    " "): "production\u2011grade" is "production-grade", and is flagged
+    when the original says "production-style"; "KPIs\u2014including" is
+    two words.
   - Numbers compare by value: "166K+", "166k", "166,000" and "166000" are
     one number; number words one..twenty in the original count as digits
     ("four-level" matches "4-level").

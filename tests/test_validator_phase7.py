@@ -39,10 +39,63 @@ def letter(text, **kw):
 
 
 # ---- 1. normalization ---------------------------------------------------------------
-@pytest.mark.parametrize("dash", ["‐", "‑", "‒", "–", "—",
-                                  "―", "−", "­"])
-def test_every_dash_variant_becomes_a_hyphen(dash):
-    assert normalize_text(f"production{dash}grade") == "production-grade"
+@pytest.mark.parametrize("hyphen", ["\u2010", "\u2011", "\u2012", "\u2212", "\u00ad"])
+def test_every_hyphen_variant_inside_a_word_becomes_a_hyphen(hyphen):
+    assert normalize_text(f"AI{hyphen}powered") == "AI-powered"
+    assert normalize_text(f"production{hyphen}grade") == "production-grade"
+
+
+# Pre-merge patch (2026-12-05): an en or em dash is punctuation. In the
+# Part D drafts gpt-oss wrote "KPIs\u2014including", which became the one
+# unverified term "KPIs-including".
+@pytest.mark.parametrize("dash", ["\u2013", "\u2014", "\u2015"])
+@pytest.mark.parametrize("written", ["KPIs{d}including", "KPIs {d} including",
+                                     "KPIs\u00a0{d}\u00a0including", "KPIs{d}{d}including"])
+def test_an_en_or_em_dash_between_words_is_a_spaced_separator(dash, written):
+    assert normalize_text(written.format(d=dash)) == "KPIs - including"
+
+
+@pytest.mark.parametrize("dash", ["\u2013", "\u2014"])
+def test_a_dash_between_digits_stays_a_hyphen(dash):
+    assert normalize_text(f"2022{dash}2026") == "2022-2026"
+    assert normalize_text(f"85{dash}90% accuracy") == "85-90% accuracy"
+    assert normalize_text(f"2022 {dash} 2026") == "2022 - 2026"      # spaces as written
+
+
+def test_a_dash_next_to_one_digit_is_a_separator():
+    assert normalize_text("2022\u2013present") == "2022 - present"
+    assert normalize_text("Jan 2022 \u2013 Mar 2023") == "Jan 2022 - Mar 2023"
+
+
+def test_dash_normalization_keeps_line_breaks_and_is_idempotent():
+    text = "eight KPIs\u2014\nincluding latency\u2014and 2022\u20132026, AI\u2011powered\u2014"
+    once = normalize_text(text)
+    assert once == "eight KPIs -\nincluding latency - and 2022-2026, AI-powered -"
+    assert normalize_text(once) == once
+
+
+SENTINEL = (" \u2022 Built an evaluation harness measuring eight KPIs: precision, recall, "
+            "hallucination rate, tool success rate and latency percentiles. \u2022 Designed a "
+            "RAG pipeline with context-aware answer synthesis.")
+
+
+@pytest.mark.parametrize("dash", ["\u2013", "\u2014"])
+def test_the_part_d_dash_glue_is_two_words_for_both_validators(dash):
+    """Applications 12, 14 and 15 of Part D: 'KPIs-including',
+    'percentiles-and' and 'synthesis-that' flagged true bullets."""
+    written = (f"Designed an evaluation harness that measures eight KPIs{dash}including "
+               f"precision, recall, hallucination rate, tool success rate and latency "
+               f"percentiles{dash}and answer synthesis{dash}that mirrors the RAG pipeline.")
+    assert bullet(written, SENTINEL) == {"ok": True, "flagged_terms": [],
+                                         "flagged_numbers": []}
+    assert validate_letter_paragraph(written, SENTINEL, ["RAG"])["flagged_terms"] == []
+
+
+def test_a_hyphenated_compound_is_still_one_term():
+    """The real Part D catch (application 14) stays caught when written
+    with gpt-oss's non-breaking hyphen."""
+    assert bullet("Built a production\u2011ready evaluation harness for KPIs.",
+                  SENTINEL)["flagged_terms"] == ["production-ready"]
 
 
 def test_non_breaking_spaces_and_nfkc():

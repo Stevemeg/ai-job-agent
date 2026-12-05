@@ -3,12 +3,16 @@ truthtext.py -- what the truthfulness validators (validate_tailored for
 resume bullets, letter_validator for cover letters) share since Phase 7:
 text normalization, number reading, and the curated known names.
 
-1. normalize_text(): NFKC, every hyphen/dash variant (U+2010-U+2015, the
-   minus sign U+2212, the soft hyphen U+00AD) to "-", and non-breaking
-   spaces to " ". Applied to the text being validated, to the evidence,
-   and to the model's output before it is stored, so a model that writes
+1. normalize_text(): NFKC, every hyphen variant (U+2010-U+2012, the minus
+   sign U+2212, the soft hyphen U+00AD) to "-", and non-breaking spaces
+   to " ". Applied to the text being validated, to the evidence, and to
+   the model's output before it is stored, so a model that writes
    "production‑grade" (Groq's gpt-oss does) is judged exactly like
    "production-grade". (U+2011 used to split the compound in two and pass.)
+   An en or em dash (U+2013-U+2015) is punctuation, not a hyphen: between
+   words it becomes " - " ("KPIs—including" is two words, not the
+   unverified term "KPIs-including" it was in the Part D drafts); between
+   digits it stays a range, "-" ("2022–2026").
 2. Numbers: "166K+", "166k", "166,000" and "166000" are one value;
    K/M/B suffixes scale. Number words one..twenty in the EVIDENCE count as
    their digits ("four-level" == "4-level"); in the checked text they are
@@ -24,17 +28,41 @@ import re
 import unicodedata
 
 # ---- 1. normalization -----------------------------------------------------------
-DASH_CHARS = "‐‑‒–—―−­"
-SPACE_CHARS = "   "
-_TRANSLATE = {**{ord(c): "-" for c in DASH_CHARS}, **{ord(c): " " for c in SPACE_CHARS}}
+# Hyphens: hyphen, non-breaking hyphen (gpt-oss writes "AI\u2011powered"),
+# figure dash, minus sign, soft hyphen. Always "-".
+HYPHEN_CHARS = "\u2010\u2011\u2012\u2212\u00ad"
+# Dashes used as punctuation: en dash, em dash, horizontal bar.
+PUNCTUATION_DASHES = "\u2013\u2014\u2015"
+DASH_CHARS = HYPHEN_CHARS + PUNCTUATION_DASHES
+SPACE_CHARS = "\u00a0\u202f\u2007"
+_TRANSLATE = {**{ord(c): "-" for c in HYPHEN_CHARS}, **{ord(c): " " for c in SPACE_CHARS}}
+# A run of punctuation dashes with the spaces (not line breaks) around it.
+_DASH_RUN = re.compile(rf"[^\S\r\n]*[{PUNCTUATION_DASHES}]+[^\S\r\n]*")
+
+
+def _punctuation_dash(m) -> str:
+    """Between digits a range: "-", spaces kept as written ("2022\u20132026"
+    -> "2022-2026"). Anywhere else a separator: " - ", with one space on
+    each side that has text on the same line ("KPIs\u2014including" ->
+    "KPIs - including", where it used to be the one term "KPIs-including")."""
+    text = m.string
+    before = text[m.start() - 1] if m.start() else ""
+    after = text[m.end()] if m.end() < len(text) else ""
+    if before.isdigit() and after.isdigit():
+        return re.sub(f"[{PUNCTUATION_DASHES}]+", "-", m.group(0))
+    left = " " if before and before not in "\r\n" else ""
+    right = " " if after and after not in "\r\n" else ""
+    return f"{left}-{right}"
 
 
 def normalize_text(text):
-    """NFKC, dashes to "-", non-breaking spaces to " ". Non-strings pass
-    through unchanged."""
+    """NFKC; an en or em dash between words to " - " and between digits to
+    "-"; every hyphen variant to "-"; non-breaking spaces to " ".
+    Idempotent. Non-strings pass through unchanged."""
     if not isinstance(text, str):
         return text
-    return unicodedata.normalize("NFKC", text).translate(_TRANSLATE)
+    text = unicodedata.normalize("NFKC", text)
+    return _DASH_RUN.sub(_punctuation_dash, text).translate(_TRANSLATE)
 
 
 def normalize_list(items):
