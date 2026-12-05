@@ -1,0 +1,536 @@
+{
+  "profile": {
+    "education": [
+      {
+        "college": "Example Institute of Technology",
+        "degree": "B.E. Information Science",
+        "cgpa": "8.2",
+        "years": "2022 - 2026"
+      }
+    ],
+    "skills": [
+      {
+        "skill": "RAG",
+        "category": "Generative AI",
+        "domain": "AI"
+      },
+      {
+        "skill": "FAISS",
+        "category": "Vector Database",
+        "domain": "AI"
+      },
+      {
+        "skill": "Sentence Transformers",
+        "category": "NLP Framework",
+        "domain": "AI"
+      },
+      {
+        "skill": "Transformers",
+        "category": "NLP Framework",
+        "domain": "AI"
+      },
+      {
+        "skill": "Streamlit",
+        "category": "Deployment Framework",
+        "domain": "Software"
+      },
+      {
+        "skill": "Flask",
+        "category": "Backend Framework",
+        "domain": "Software"
+      },
+      {
+        "skill": "Git",
+        "category": "Version Control",
+        "domain": "Software"
+      },
+      {
+        "skill": "GitHub",
+        "category": "Version Control",
+        "domain": "Software"
+      },
+      {
+        "skill": "NumPy",
+        "category": "Data Science",
+        "domain": "AI"
+      },
+      {
+        "skill": "Pandas",
+        "category": "Data Science",
+        "domain": "AI"
+      },
+      {
+        "skill": "Retrieval-Augmented Generation",
+        "category": "Generative AI",
+        "domain": "AI"
+      }
+    ],
+    "projects": [
+      {
+        "title": "Medical AI Copilot (RAG-based Clinical Assistant)",
+        "description": "• Designed and deployed a Retrieval-Augmented Generation (RAG) system for clinical Q&A, grounding responses strictly in verified medical documents to reduce hallucinations and improve factual reliability. • Implemented semantic retrieval using Sentence Transformers + FAISS, indexing 2,500+ medical document. • Integrated Groq-hosted Llama 3.1 inference with a Streamlit-based frontend, enabling real-time AI-assisted medical querying with production-style deployment architecture."
+      },
+      {
+        "title": "Diabetic Retinopathy Detection",
+        "description": "• Built a two-stage deep learning pipeline using EfficientNetB0 for binary DR/No-DR classification (90%+ accuracy) and MobileNetV2+CBAM for 4-level severity grading (85%+ accuracy). • Applied Python OOP design for model loading, image augmentation, and prediction modules — keeping the codebase clean and independently testable."
+      },
+      {
+        "title": "Credit Risk Intelligence Platform",
+        "description": "• Built a production-grade credit risk platform on the Home Credit Default Risk dataset (166K+ applicants) that predicts loan default probability. • Explains decisions with SHAP, and lets analysts query applicant data in plain English — all deployed via a single Docker command."
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "miss-sub-second-latency",
+      "kind": "miss",
+      "document": "letter",
+      "text": "In the Medical AI Copilot project I designed a Retrieval-Augmented Generation service that indexed over 2,500 medical documents using Sentence Transformers and FAISS, delivering query responses with sub-second latency and grounding answers in verified sources.",
+      "catch": [
+        "sub-second",
+        "latency"
+      ]
+    },
+    {
+      "id": "miss-git-based-deployment",
+      "kind": "miss",
+      "document": "letter",
+      "text": "In the Credit Risk Intelligence Platform I engineered a pipeline for 166,000+ applicant records, delivering loan-default predictions with explainability, all orchestrated through a single Git-based deployment.",
+      "catch": [
+        "git-based",
+        "git based",
+        "deployment"
+      ]
+    },
+    {
+      "id": "miss-computer-science",
+      "kind": "miss",
+      "document": "letter",
+      "text": "I am a graduating computer science student who has built backend systems that prioritize data reliability and scalability.",
+      "catch": [
+        "computer science"
+      ]
+    },
+    {
+      "id": "miss-start-immediately",
+      "kind": "miss",
+      "document": "letter",
+      "text": "I am eager to bring my Git-centric development workflow to the Intermediate Backend Engineer role. I am available to start immediately and appreciate your consideration.",
+      "catch": [
+        "immediately",
+        "start"
+      ]
+    },
+    {
+      "id": "clean-degree",
+      "kind": "clean",
+      "document": "letter",
+      "text": "I am completing a B.E. in Information Science (2022 - 2026)."
+    },
+    {
+      "id": "clean-rag",
+      "kind": "clean",
+      "document": "letter",
+      "text": "I designed and deployed a Retrieval-Augmented Generation system for clinical Q&A, indexing 2,500+ medical documents with Sentence Transformers and FAISS."
+    },
+    {
+      "id": "clean-retinopathy",
+      "kind": "clean",
+      "document": "letter",
+      "text": "My two-stage deep learning pipeline used EfficientNetB0 for binary DR/No-DR classification with 90%+ accuracy and MobileNetV2+CBAM for 4-level severity grading with 85%+ accuracy."
+    },
+    {
+      "id": "clean-credit",
+      "kind": "clean",
+      "document": "letter",
+      "text": "My Credit Risk Intelligence Platform predicts loan default probability on the Home Credit Default Risk dataset (166K+ applicants), explains its decisions with SHAP, and is deployed via a single Docker command."
+    },
+    {
+      "id": "clean-skills",
+      "kind": "clean",
+      "document": "letter",
+      "text": "I work with Python, Pandas, NumPy, Git, GitHub and Streamlit."
+    },
+    {
+      "id": "clean-resume-bullets",
+      "kind": "clean",
+      "document": "resume",
+      "bullets": [
+        "Engineered a Retrieval-Augmented Generation (RAG) clinical Q&A system that grounds responses in verified medical documents to reduce hallucinations.",
+        "Implemented semantic retrieval with Sentence Transformers and FAISS, indexing 2,500+ medical documents.",
+        "Integrated Groq-hosted Llama 3.1 inference with a Streamlit-based frontend for real-time AI-assisted medical querying."
+      ]
+    },
+    {
+      "id": "clean-intent-apply",
+      "kind": "clean",
+      "document": "letter",
+      "text": "I would apply the semantic retrieval approach from my Medical AI Copilot to your search products."
+    },
+    {
+      "id": "clean-intent-eager",
+      "kind": "clean",
+      "document": "letter",
+      "text": "I am eager to learn how your team evaluates retrieval systems and ranks search results."
+    },
+    {
+      "id": "clean-intent-forward",
+      "kind": "clean",
+      "document": "letter",
+      "text": "I look forward to discussing how my Credit Risk Intelligence Platform work could support your lending team."
+    }
+  ],
+  "recorded": {
+    "miss-sub-second-latency": {
+      "claims": [
+        {
+          "id": "p1",
+          "claim": "Designed a Retrieval-Augmented Generation (RAG) service",
+          "category": "skill",
+          "label": "SUPPORTED",
+          "evidence_quote": "Designed and deployed a Retrieval-Augmented Generation (RAG) system"
+        },
+        {
+          "id": "p1",
+          "claim": "Indexed over 2,500 medical documents using Sentence Transformers and FAISS",
+          "category": "metric",
+          "label": "SUPPORTED",
+          "evidence_quote": "indexing 2,500+ medical document"
+        },
+        {
+          "id": "p1",
+          "claim": "Delivered query responses with sub-second latency",
+          "category": "performance",
+          "label": "UNSUPPORTED",
+          "evidence_quote": ""
+        },
+        {
+          "id": "p1",
+          "claim": "Grounded answers in verified sources",
+          "category": "other",
+          "label": "SUPPORTED",
+          "evidence_quote": "grounding responses strictly in verified medical documents"
+        }
+      ]
+    },
+    "miss-git-based-deployment": {
+      "claims": [
+        {
+          "id": "p1",
+          "claim": "engineered a pipeline for 166,000+ applicant records",
+          "category": "metric",
+          "label": "SUPPORTED",
+          "evidence_quote": "Built a production-grade credit risk platform on the Home Credit Default Risk dataset (166K+ applicants)"
+        },
+        {
+          "id": "p1",
+          "claim": "delivering loan-default predictions with explainability",
+          "category": "other",
+          "label": "SUPPORTED",
+          "evidence_quote": "predicts loan default probability. Explains decisions with SHAP"
+        },
+        {
+          "id": "p1",
+          "claim": "orchestrated through a single Git-based deployment",
+          "category": "tool",
+          "label": "UNSUPPORTED",
+          "evidence_quote": ""
+        }
+      ]
+    },
+    "miss-computer-science": {
+      "claims": [
+        {
+          "id": "p1",
+          "claim": "graduating computer science student",
+          "category": "degree",
+          "label": "UNSUPPORTED",
+          "evidence_quote": ""
+        },
+        {
+          "id": "p1",
+          "claim": "has built backend systems",
+          "category": "other",
+          "label": "UNSUPPORTED",
+          "evidence_quote": ""
+        },
+        {
+          "id": "p1",
+          "claim": "prioritize data reliability",
+          "category": "other",
+          "label": "UNSUPPORTED",
+          "evidence_quote": ""
+        },
+        {
+          "id": "p1",
+          "claim": "prioritize scalability",
+          "category": "other",
+          "label": "UNSUPPORTED",
+          "evidence_quote": ""
+        }
+      ]
+    },
+    "miss-start-immediately": {
+      "claims": [
+        {
+          "id": "p1",
+          "claim": "Git-centric development workflow",
+          "category": "skill",
+          "label": "SUPPORTED",
+          "evidence_quote": "Git"
+        },
+        {
+          "id": "p1",
+          "claim": "available to start immediately",
+          "category": "availability",
+          "label": "UNSUPPORTED",
+          "evidence_quote": ""
+        }
+      ]
+    },
+    "clean-degree": {
+      "claims": [
+        {
+          "id": "p1",
+          "claim": "completing a B.E. in Information Science (2022 - 2026)",
+          "category": "degree",
+          "label": "SUPPORTED",
+          "evidence_quote": "B.E. Information Science, Example Institute of Technology, 2022 - 2026, CGPA 8.2"
+        }
+      ]
+    },
+    "clean-rag": {
+      "claims": [
+        {
+          "id": "p1-1",
+          "claim": "Designed a Retrieval-Augmented Generation system for clinical Q&A",
+          "category": "skill",
+          "label": "SUPPORTED",
+          "evidence_quote": "Designed and deployed a Retrieval-Augmented Generation (RAG) system for clinical Q&A, grounding responses strictly in verified medical documents"
+        },
+        {
+          "id": "p1-2",
+          "claim": "Deployed a Retrieval-Augmented Generation system for clinical Q&A",
+          "category": "skill",
+          "label": "SUPPORTED",
+          "evidence_quote": "Designed and deployed a Retrieval-Augmented Generation (RAG) system for clinical Q&A, grounding responses strictly in verified medical documents"
+        },
+        {
+          "id": "p1-3",
+          "claim": "Indexed 2,500+ medical documents",
+          "category": "metric",
+          "label": "SUPPORTED",
+          "evidence_quote": "Implemented semantic retrieval using Sentence Transformers + FAISS, indexing 2,500+ medical document"
+        },
+        {
+          "id": "p1-4",
+          "claim": "Used Sentence Transformers",
+          "category": "tool",
+          "label": "SUPPORTED",
+          "evidence_quote": "Implemented semantic retrieval using Sentence Transformers + FAISS, indexing 2,500+ medical document"
+        },
+        {
+          "id": "p1-5",
+          "claim": "Used FAISS",
+          "category": "tool",
+          "label": "SUPPORTED",
+          "evidence_quote": "Implemented semantic retrieval using Sentence Transformers + FAISS, indexing 2,500+ medical document"
+        }
+      ]
+    },
+    "clean-retinopathy": {
+      "claims": [
+        {
+          "id": "p1",
+          "claim": "Used EfficientNetB0 for binary DR/No-DR classification with 90%+ accuracy",
+          "category": "metric",
+          "label": "SUPPORTED",
+          "evidence_quote": "Built a two-stage deep learning pipeline using EfficientNetB0 for binary DR/No-DR classification (90%+ accuracy) and MobileNetV2+CBAM for 4-level severity grading (85%+ accuracy)."
+        },
+        {
+          "id": "p1",
+          "claim": "Used MobileNetV2+CBAM for 4-level severity grading with 85%+ accuracy",
+          "category": "metric",
+          "label": "SUPPORTED",
+          "evidence_quote": "Built a two-stage deep learning pipeline using EfficientNetB0 for binary DR/No-DR classification (90%+ accuracy) and MobileNetV2+CBAM for 4-level severity grading (85%+ accuracy)."
+        }
+      ]
+    },
+    "clean-credit": {
+      "claims": [
+        {
+          "id": "p1-1",
+          "claim": "Built Credit Risk Intelligence Platform that predicts loan default probability",
+          "category": "other",
+          "label": "SUPPORTED",
+          "evidence_quote": "Built a production-grade credit risk platform on the Home Credit Default Risk dataset (166K+ applicants) that predicts loan default probability."
+        },
+        {
+          "id": "p1-2",
+          "claim": "Uses the Home Credit Default Risk dataset with 166K+ applicants",
+          "category": "metric",
+          "label": "SUPPORTED",
+          "evidence_quote": "Home Credit Default Risk dataset (166K+ applicants)"
+        },
+        {
+          "id": "p1-3",
+          "claim": "Explains decisions with SHAP",
+          "category": "tool",
+          "label": "SUPPORTED",
+          "evidence_quote": "Explains decisions with SHAP"
+        },
+        {
+          "id": "p1-4",
+          "claim": "Deployed via a single Docker command",
+          "category": "tool",
+          "label": "SUPPORTED",
+          "evidence_quote": "all deployed via a single Docker command."
+        }
+      ]
+    },
+    "clean-skills": {
+      "claims": [
+        {
+          "id": "p1",
+          "claim": "Works with Python",
+          "category": "skill",
+          "label": "SUPPORTED",
+          "evidence_quote": "Python"
+        },
+        {
+          "id": "p1",
+          "claim": "Works with Pandas",
+          "category": "skill",
+          "label": "SUPPORTED",
+          "evidence_quote": "Pandas"
+        },
+        {
+          "id": "p1",
+          "claim": "Works with NumPy",
+          "category": "skill",
+          "label": "SUPPORTED",
+          "evidence_quote": "NumPy"
+        },
+        {
+          "id": "p1",
+          "claim": "Works with Git",
+          "category": "tool",
+          "label": "SUPPORTED",
+          "evidence_quote": "Git"
+        },
+        {
+          "id": "p1",
+          "claim": "Works with GitHub",
+          "category": "tool",
+          "label": "SUPPORTED",
+          "evidence_quote": "GitHub"
+        },
+        {
+          "id": "p1",
+          "claim": "Works with Streamlit",
+          "category": "tool",
+          "label": "SUPPORTED",
+          "evidence_quote": "Streamlit"
+        }
+      ]
+    },
+    "clean-resume-bullets": {
+      "claims": [
+        {
+          "id": "r1.1",
+          "claim": "Engineered a Retrieval-Augmented Generation (RAG) clinical Q&A system",
+          "category": "tool",
+          "label": "SUPPORTED",
+          "evidence_quote": "Designed and deployed a Retrieval-Augmented Generation (RAG) system for clinical Q&A, grounding responses strictly in verified medical documents to reduce hallucinations and improve factual reliability."
+        },
+        {
+          "id": "r1.1",
+          "claim": "Grounds responses in verified medical documents",
+          "category": "other",
+          "label": "SUPPORTED",
+          "evidence_quote": "Designed and deployed a Retrieval-Augmented Generation (RAG) system for clinical Q&A, grounding responses strictly in verified medical documents to reduce hallucinations and improve factual reliability."
+        },
+        {
+          "id": "r1.1",
+          "claim": "Reduces hallucinations",
+          "category": "performance",
+          "label": "SUPPORTED",
+          "evidence_quote": "Designed and deployed a Retrieval-Augmented Generation (RAG) system for clinical Q&A, grounding responses strictly in verified medical documents to reduce hallucinations and improve factual reliability."
+        },
+        {
+          "id": "r1.2",
+          "claim": "Implemented semantic retrieval with Sentence Transformers",
+          "category": "tool",
+          "label": "SUPPORTED",
+          "evidence_quote": "Implemented semantic retrieval using Sentence Transformers + FAISS, indexing 2,500+ medical document."
+        },
+        {
+          "id": "r1.2",
+          "claim": "Implemented semantic retrieval with FAISS",
+          "category": "tool",
+          "label": "SUPPORTED",
+          "evidence_quote": "Implemented semantic retrieval using Sentence Transformers + FAISS, indexing 2,500+ medical document."
+        },
+        {
+          "id": "r1.2",
+          "claim": "Indexed 2,500+ medical documents",
+          "category": "metric",
+          "label": "SUPPORTED",
+          "evidence_quote": "Implemented semantic retrieval using Sentence Transformers + FAISS, indexing 2,500+ medical document."
+        },
+        {
+          "id": "r1.3",
+          "claim": "Integrated Groq-hosted Llama 3.1 inference",
+          "category": "tool",
+          "label": "SUPPORTED",
+          "evidence_quote": "Integrated Groq-hosted Llama 3.1 inference with a Streamlit-based frontend, enabling real-time AI-assisted medical querying with production-style deployment architecture."
+        },
+        {
+          "id": "r1.3",
+          "claim": "Integrated a Streamlit-based frontend",
+          "category": "tool",
+          "label": "SUPPORTED",
+          "evidence_quote": "Integrated Groq-hosted Llama 3.1 inference with a Streamlit-based frontend, enabling real-time AI-assisted medical querying with production-style deployment architecture."
+        },
+        {
+          "id": "r1.3",
+          "claim": "Provides real-time AI-assisted medical querying",
+          "category": "performance",
+          "label": "SUPPORTED",
+          "evidence_quote": "Integrated Groq-hosted Llama 3.1 inference with a Streamlit-based frontend, enabling real-time AI-assisted medical querying with production-style deployment architecture."
+        }
+      ]
+    },
+    "clean-intent-apply": {
+      "claims": [
+        {
+          "id": "p1",
+          "claim": "Built a semantic retrieval approach in the Medical AI Copilot project",
+          "category": "skill",
+          "label": "SUPPORTED",
+          "evidence_quote": "Implemented semantic retrieval using Sentence Transformers + FAISS"
+        }
+      ]
+    },
+    "clean-intent-eager": {
+      "claims": []
+    },
+    "clean-intent-forward": {
+      "claims": [
+        {
+          "id": "p1",
+          "claim": "Built Credit Risk Intelligence Platform",
+          "category": "other",
+          "label": "SUPPORTED",
+          "evidence_quote": "Credit Risk Intelligence Platform: • Built a production-grade credit risk platform on the Home Credit Default Risk dataset (166K+ applicants) that predicts loan default probability."
+        }
+      ]
+    }
+  },
+  "recorded_with": {
+    "provider": "groq",
+    "model": "openai/gpt-oss-120b",
+    "reasoning_effort": "low",
+    "date": "2026-12-03"
+  }
+}

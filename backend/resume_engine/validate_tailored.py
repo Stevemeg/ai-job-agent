@@ -17,6 +17,21 @@ Anything else is flagged. The caller decides what to do with flags --
 resume_tailor.py falls back to the original bullets for any project that
 fails validation.
 
+Phase 7 (truthtext.py, shared with the letter validator):
+  - Both texts are normalized first (NFKC, every hyphen variant to "-",
+    an en or em dash between words to " - ", non-breaking spaces to
+    " "): "production\u2011grade" is "production-grade", and is flagged
+    when the original says "production-style"; "KPIs\u2014including" is
+    two words.
+  - Numbers compare by value: "166K+", "166k", "166,000" and "166000" are
+    one number; number words one..twenty in the original count as digits
+    ("four-level" matches "4-level").
+  - Known tool and company names are claims in any case ("langchain"),
+    except names that are everyday English words ("spark", "react").
+  - A hyphenated term also matches its spaced or joined form
+    ("deep-learning" = "deep learning", "EfficientNet-B0" =
+    "EfficientNetB0"), and "X-based" / "X-powered" / ... claims only X.
+
 This is intentionally conservative-ish rather than perfect: generic English
 words are whitelisted so ordinary rephrasing doesn't false-positive, and
 flagged terms are reported (not silently dropped) so a human reviews them.
@@ -27,8 +42,12 @@ import sys
 
 try:
     from ..matching_engine.skill_taxonomy import SKILL_ALIASES
+    from .truthtext import (FILLER_SUFFIXES, caseless_keys, entity_key, extract_numbers,
+                            normalize_text, numberize, unverified_numbers)
 except ImportError:          # allow standalone use without package context
     SKILL_ALIASES = {}
+    from truthtext import (FILLER_SUFFIXES, caseless_keys, entity_key,  # type: ignore
+                           extract_numbers, normalize_text, numberize, unverified_numbers)
 
 # Ordinary English words that legitimately appear capitalized (sentence
 # starts, action verbs, common resume vocabulary). Lowercase for comparison.
@@ -60,11 +79,62 @@ _COMMON_WORDS = {
     "ensuring", "dependencies",
 }
 
+# Phase 8: ordinary resume action verbs. A tailored bullet starts with one,
+# capitalized, and a verb missing from _COMMON_WORDS was flagged as a
+# possible tool whenever the original lacked its stem ("Provided" in three
+# of the five Phase 7 Groq drafts). Audited against the validator: every
+# verb below was flagged that way, and none is a tool, company or taxonomy
+# name. (Verbs are not what this validator checks; the claim verifier
+# judges what a bullet says the candidate did.)
+_ACTION_VERBS = {
+    "provided", "provides", "supported", "supports", "managed", "maintained",
+    "collaborated", "conducted", "analyzed", "analysed", "researched", "documented",
+    "monitored", "configured", "migrated", "refactored", "debugged", "prototyped",
+    "scaled", "modeled", "modelled", "visualized", "visualised", "cleaned",
+    "preprocessed", "processed", "extracted", "explained", "explains", "predicted",
+    "predicts", "forecasted", "estimated", "computed", "calculated", "simulated",
+    "measured", "profiled", "boosted", "cut", "lowered", "raised", "grew", "expanded",
+    "minimized", "maximized", "wrote", "worked", "contributed", "coordinated",
+    "presented", "published", "mentored", "organized", "organised", "owned", "drove",
+    "launched", "shipped", "released", "identified", "investigated", "resolved", "fixed",
+    "reviewed", "wrapped", "packaged", "containerized", "containerised", "orchestrated",
+    "served", "serves", "exposed", "benchmarked", "tuned", "fine-tuned", "finetuned",
+    "labeled", "labelled", "annotated", "curated", "collected", "scraped", "parsed",
+    "indexed", "encoded", "embedded", "ranked", "classified", "segmented", "detected",
+    "handled", "added", "made", "used", "uses", "set", "ran", "runs", "adapted",
+    "assembled", "authored", "compiled", "converted", "defined", "demonstrated",
+    "derived", "devised", "directed", "executed", "facilitated", "formulated",
+    "gathered", "guided", "hosted", "incorporated", "initiated", "installed",
+    "introduced", "learned", "modified", "operated", "performed", "planned",
+    "programmed", "proposed", "queried", "rebuilt", "redesigned", "reworked",
+    "restructured", "revamped", "rewrote", "scheduled", "secured", "simplified",
+    "solved", "standardized", "studied", "summarized", "supervised", "taught",
+    "transformed", "translated", "updated", "upgraded", "wired", "combined", "compared",
+    "connected", "consolidated", "customized", "drafted", "enforced", "fetched",
+    "filtered", "generalized", "grounded", "instrumented", "mapped", "merged",
+    "normalized", "ported", "quantized", "retrained", "sampled", "scored", "shortened",
+    "split", "stored", "streamed", "surfaced", "tracked", "unified", "vectorized",
+    "chunked", "cached", "lets", "enables",
+    # Pre-merge audit (2026-12-05): "Attained" flagged the VQA bullet in two
+    # Part D drafts ("Attained 33% Top-1 ..." for the original's "Achieved").
+    # Added with it: outcome verbs of its kind, and the British spellings of
+    # verbs listed above. Same audit (flagged at a bullet's start, no name);
+    # verbs that claim a credential, honor or position ("Awarded", "Won",
+    # "Certified", "Earned", "Founded", "Promoted") stay flags.
+    "attained", "accomplished", "obtained", "reached", "exceeded", "surpassed",
+    "outperformed", "gained", "doubled", "tripled", "halved", "saved", "completed",
+    "finished", "realized", "realised", "strengthened", "stabilized", "stabilised",
+    "refined", "decreased", "eliminated", "prevented", "avoided", "mitigated",
+    "customised", "generalised", "maximised", "minimised", "normalised", "optimised",
+    "quantised", "standardised", "summarised", "utilised", "vectorised",
+}
+_COMMON_WORDS |= _ACTION_VERBS
+
 # Term looks "tech-like" if: ALL-CAPS acronym (2+ chars), internal capitals
 # (CamelCase / mixed), digit+letter mix (e.g. "GPT-4"), or dotted/hyphenated
 # tech tokens (e.g. "scikit-learn", "node.js").
 _TERM_RE = re.compile(r"[A-Za-z][A-Za-z0-9+.#/-]*[A-Za-z0-9+#]|[A-Za-z]")
-_NUMBER_RE = re.compile(r"\d[\d,]*(?:\.\d+)?\s*[%x×+]?")
+_MAX_NAME_WORDS = 3
 
 
 def _norm(s):
@@ -113,38 +183,81 @@ def _extract_tech_terms(text):
 
 
 def _extract_numbers(text):
-    return {n.replace(",", "").replace(" ", "") for n in _NUMBER_RE.findall(text)}
+    return extract_numbers(text)
+
+
+def caseless_names(text):
+    """Known names written in lower case (truthtext.caseless_keys): a
+    single token ("langchain") or up to three words ("hugging face").
+    Capitalized names are left to the tech-like rule."""
+    tokens = list(_TERM_RE.finditer(text))
+    keys = caseless_keys()
+    found, i = [], 0
+    while i < len(tokens):
+        best = None
+        for j in range(i, min(i + _MAX_NAME_WORDS, len(tokens))):
+            if j > i and text[tokens[j - 1].end():tokens[j].start()] != " ":
+                break
+            words = [t.group(0) for t in tokens[i:j + 1]]
+            if all(w[:1].isupper() for w in words):
+                continue
+            if entity_key(" ".join(words)) in keys:
+                best = j
+        if best is None:
+            i += 1
+            continue
+        found.append(text[tokens[i].start():tokens[best].end()])
+        i = best + 1
+    return found
+
+
+class Evidence:
+    """What a claim is checked against: the evidence text (normalized and
+    lower-cased, also with number words as digits), the candidate's skills,
+    and the taxonomy aliases of either."""
+
+    def __init__(self, source_text, allowed_skills=()):
+        self.source_lower = _norm(normalize_text(source_text or ""))
+        self.source_numbered = numberize(self.source_lower)
+        self.allowed_lower = {_norm(normalize_text(s)) for s in allowed_skills}
+        self.stems = {_stem(w) for w in re.findall(r"[a-z0-9+#.-]+", self.source_lower)}
+
+    def _has(self, form):
+        return (form in self.source_lower or form in self.source_numbered
+                or form in self.allowed_lower)
+
+    def verifies(self, term):
+        """The term (or an alias, its number-word form, or for a hyphenated
+        term its spaced or joined form) is in the evidence or the skills; a
+        light inflection of a single word is too ('Indexed' vs 'indexing');
+        "X-based" and the other FILLER_SUFFIXES need only X."""
+        term_l = _norm(normalize_text(term))
+        candidates = {term_l, numberize(term_l)}
+        if "-" in term_l:
+            candidates |= ({c.replace("-", " ") for c in candidates}
+                           | {c.replace("-", "") for c in candidates})
+        if any(self._has(f) for c in candidates for f in _alias_forms(c)):
+            return True
+        if " " not in term_l and _stem(term_l) in self.stems:
+            return True
+        head, _, tail = term_l.rpartition("-")
+        return bool(head) and tail in FILLER_SUFFIXES and self.verifies(head)
 
 
 def validate_bullet(bullet, source_text, allowed_skills=()):
-    """Check one tailored bullet against the original source text.
+    """Check one tailored bullet against the original source text (both
+    normalized first: truthtext.normalize_text).
 
     Returns dict: {"ok": bool, "flagged_terms": [...], "flagged_numbers": [...]}
     """
-    source_lower = _norm(source_text)
-    allowed_lower = {_norm(s) for s in allowed_skills}
-    source_stems = {_stem(w) for w in re.findall(r"[a-z0-9+#.-]+", source_lower)}
-
-    flagged_terms = []
-    for term in _extract_tech_terms(bullet):
-        term_l = _norm(term)
-        forms = _alias_forms(term_l)
-        in_source = any(f in source_lower for f in forms)
-        in_skills = any(f in allowed_lower for f in forms)
-        # Inflection tolerance for single words: 'Indexed' vs 'indexing'
-        in_stems = " " not in term_l and _stem(term_l) in source_stems
-        if not in_source and not in_skills and not in_stems:
-            flagged_terms.append(term)
-
-    source_numbers = _extract_numbers(source_text)
-    # compare on the numeric part only ("33%" matches "~33 %")
-    source_numeric = {re.sub(r"[^\d.]", "", n) for n in source_numbers}
-    flagged_numbers = []
-    for num in _extract_numbers(bullet):
-        numeric = re.sub(r"[^\d.]", "", num)
-        if numeric and numeric not in source_numeric:
-            flagged_numbers.append(num)
-
+    bullet = normalize_text(bullet or "")
+    source_text = normalize_text(source_text or "")
+    evidence = Evidence(source_text, allowed_skills)
+    terms = _extract_tech_terms(bullet) | set(caseless_names(bullet))
+    flagged_terms = [t for t in terms if not evidence.verifies(t)]
+    # Numbers compare by value ("166K+" = "166,000"); number words in the
+    # original count ("four" = 4).
+    flagged_numbers = unverified_numbers(bullet, source_text)
     return {
         "ok": not flagged_terms and not flagged_numbers,
         "flagged_terms": sorted(set(flagged_terms)),

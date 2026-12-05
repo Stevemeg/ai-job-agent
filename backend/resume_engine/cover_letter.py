@@ -7,6 +7,21 @@ the candidate's real profile. Every paragraph passes through the same
 hallucination validator used for tailored resumes -- flagged paragraphs are
 reported so you can review before sending.
 
+Steps, callable one at a time (the agent graph runs each as its own node):
+
+  draft_cover_letter(profile, job, jd_requirements, model)   1 LLM call
+  validate_letter(paragraphs, profile) / letter_review(...)  no LLM
+  render_cover_letter(paragraphs, output_path, profile, job) .txt or .docx
+
+generate_for_job() chains them (plus extract_jd_requirements) for the UI.
+
+The truthfulness check is the cover-letter validator
+(letter_validator.py) for every letter -- the UI, this CLI and the agent's
+drafts, edits and follow-ups: sentence-starting words and lower-case
+hyphenated words aren't flagged on their capital or hyphen alone, known
+names that start a sentence are. Resume bullets keep the bullet validator
+(validate_tailored.validate_bullet).
+
 Run from project root:
     python -m backend.resume_engine.cover_letter --rank 1
     python -m backend.resume_engine.cover_letter --rank 3 --txt-only
@@ -14,21 +29,40 @@ Run from project root:
 import argparse
 import json
 import re
-import subprocess
 import sys
-import tempfile
-import os
 from pathlib import Path
 from ..config import DATA_DIR, PROFILE_FILE, RANKED_FILE
 from .resume_tailor import (call_ollama, extract_jd_requirements,
-                            DEFAULT_MODEL, OllamaUnavailableError)
-from .validate_tailored import validate_bullet
+                            DEFAULT_MODEL, OllamaUnavailableError,
+                            DocxRenderError, _run_node)
+from .letter_validator import validate_letter_paragraph
+from .profile_facts import (degree_names, education_text, experience_entries,
+                            experience_text, strings as _strings)
+from .truthtext import normalize_text
 
 DOCX_SCRIPT = Path(__file__).resolve().parent / "generate_cover_letter_docx.js"
 
 
+def company_name(job):
+    """The company as a letter names it: its display name (Phase 7), else
+    the stored company (the board slug, or whatever a caller passed)."""
+    return " ".join(str(job.get("company_display") or job.get("company") or "").split())
+
+
+def company_names(job):
+    """Every name the target company goes by (display name and slug): a
+    letter may use either."""
+    names = [company_name(job), str(job.get("company") or "").strip()]
+    return [n for i, n in enumerate(names) if n and n not in names[:i]]
+
+
+def job_title(job):
+    return " ".join(str(job.get("title") or "").split())
+
+
 def _profile_evidence_text(profile):
-    """Everything the candidate can truthfully claim, as one search string."""
+    """Everything the candidate can truthfully claim, as one search string:
+    name, skills, education, projects and (Phase 7) experience entries."""
     parts = [profile.get("name", "")]
     parts += [s["skill"] for s in profile.get("skills", [])]
     for e in profile.get("education", []):
@@ -36,32 +70,63 @@ def _profile_evidence_text(profile):
                   e.get("cgpa", "")]
     for p in profile.get("projects", []):
         parts += [p.get("title", ""), p.get("description", "")]
-    return " ".join(parts)
+    for e in experience_entries(profile):
+        parts += _strings(e)
+    return " ".join(str(p) for p in parts if p)
 
 
 def draft_cover_letter(profile, job, jd_requirements, model):
-    """Ask Mistral for 3 short body paragraphs grounded in the real profile."""
+    """Ask the model for 3 short body paragraphs grounded in the real
+    profile: its education and experience are stated, never inferred, and
+    availability, unlisted performance figures, unlisted tools and other
+    degree names are forbidden (Phase 7), and so are adjectives and
+    superlatives the evidence doesn't state ("proven", "extensive",
+    "expert", ...: Phase 8, after every Phase 7 letter used some)."""
     projects_text = "\n".join(
         f"- {p['title']}: {p['description'][:400]}"
         for p in profile.get("projects", []))
     skills_text = ", ".join(s["skill"] for s in profile.get("skills", []))
     role_summary = (jd_requirements or {}).get("role_summary", "")
     must_have = (jd_requirements or {}).get("must_have_skills", [])
+    degrees = " / ".join(degree_names(profile)) or "none listed"
+    experience_rule = ("Do NOT claim any work experience, internship or employer beyond "
+                       "the experience listed below."
+                       if experience_entries(profile) else
+                       "Do NOT claim professional work experience, an internship or an "
+                       "employer -- none is listed; the candidate's evidence is projects.")
 
     prompt = f"""You are an expert career coach writing a cover letter body for a new
 graduate applying to a specific role. Return ONLY valid JSON.
 
 STRICT RULES -- violations make the letter fraudulent:
-1. Use ONLY skills, projects, metrics, and facts listed below. Do NOT add any
-   tool, platform, company, or achievement that is not listed.
-2. Do NOT claim professional work experience -- the candidate is a graduating
-   student; their evidence is projects.
-3. Keep it specific and concrete: name the actual projects and real metrics.
-4. No cliches like "I am writing to express my interest" -- open with substance.
+1. Use ONLY the skills, projects, metrics, education and experience listed below.
+   Do NOT add any tool, platform, framework, language or company that is not
+   listed.
+2. {experience_rule}
+3. Education: name the degree exactly as given ({degrees}). Never name another
+   degree or field of study, and never infer one (no "computer science" unless
+   that is the degree given).
+4. Do NOT mention availability, a start date, a notice period or relocation.
+5. Do NOT claim any performance, latency, speed, scale, throughput, uptime or
+   user figure unless it is written in the evidence below.
+6. Keep it specific and concrete: name the actual projects and real metrics.
+7. No cliches like "I am writing to express my interest" -- open with substance.
+8. No adjectives or superlatives about the candidate that the evidence does not
+   state: never "proven", "track record", "strong foundation(s)", "extensive",
+   "expert" / "expertise", "deep experience", "passionate about", "rigorous",
+   "highly skilled", and never claim mastery, leadership or seniority. State
+   what the candidate did instead: the project, the tools, the result, as the
+   evidence states it.
 
-Target role: {job.get('title', '')} at {job.get('company', '')}
+Target role: {job_title(job)} at {company_name(job)}
 Role summary: {role_summary}
 Role must-have skills: {json.dumps(must_have)}
+
+Candidate education (state it exactly as written):
+{education_text(profile)}
+
+Candidate experience (jobs and internships):
+{experience_text(profile)}
 
 Candidate skills: {skills_text}
 
@@ -69,9 +134,11 @@ Candidate projects (the ONLY permitted evidence):
 {projects_text}
 
 Write 3 short paragraphs (2-3 sentences each):
-- paragraph 1: who the candidate is + the single strongest reason they fit THIS role
+- paragraph 1: who the candidate is (their degree as given) + the single strongest
+  reason they fit THIS role, as a fact from the evidence
 - paragraph 2: 1-2 specific projects with real metrics that prove the fit
-- paragraph 3: brief close -- what they'd bring, availability, thanks
+- paragraph 3: brief close -- one concrete thing from the evidence they would apply
+  in this role (a project, tool or result, stated plainly), and thanks
 
 Return this exact JSON structure:
 {{
@@ -79,28 +146,121 @@ Return this exact JSON structure:
 }}"""
     result = call_ollama(prompt, model)
     if result and isinstance(result.get("paragraphs"), list):
-        return [p for p in result["paragraphs"] if isinstance(p, str) and p.strip()]
+        # Normalized as stored and validated (truthtext: dashes, spaces).
+        return [normalize_text(p) for p in result["paragraphs"]
+                if isinstance(p, str) and p.strip()]
     return None
 
 
-def validate_letter(paragraphs, profile):
-    """Run each paragraph through the hallucination validator.
-
-    Company/role names are allowed (the letter must mention them), so they're
-    added to the allowed list by the caller. Returns list of per-paragraph
-    results.
+def validate_letter(paragraphs, profile, job=None):
+    """Run each paragraph through the cover-letter validator
+    (letter_validator.py). `job` gives it the target company, which a
+    letter may name. Role words are filtered by the caller (letter_review,
+    the CLI). Returns list of per-paragraph results.
     """
     evidence = _profile_evidence_text(profile)
     skills = [s["skill"] for s in profile.get("skills", [])]
-    return [validate_bullet(p, evidence, skills) for p in paragraphs]
+    targets = company_names(job or {})
+    return [validate_letter_paragraph(p, evidence, skills, target_company=targets)
+            for p in paragraphs]
+
+
+def letter_review(paragraphs, profile, job, jd_text=None):
+    """The truthfulness review a reader acts on: [{"paragraph": n,
+    "flags": [...]}] for each paragraph with unverified claims. Company and
+    role words are not flags (a letter must name them).
+
+    Phase 8: when the job description is known (`jd_text`, else the job's
+    clean_description), each entry also has "categories": {flag:
+    "jd_term" | "unverified" | "number"}. A jd_term is a flagged term the
+    JOB DESCRIPTION names (the employer's product, a tool it asks for): it
+    is still a flag -- the letter may be claiming the candidate used it --
+    but the Inbox lists it apart from terms that come from nowhere. The
+    DB-less UI passes no JD text, so its review is unchanged."""
+    from .validate_tailored import Evidence
+    expected = {*(n.lower() for n in company_names(job)), *(
+        w.lower() for w in re.findall(r"[A-Za-z]+", job.get("title") or ""))}
+    jd = jd_text if jd_text is not None else (job or {}).get("clean_description")
+    jd_evidence = Evidence(normalize_text(jd)) if isinstance(jd, str) and jd.strip() else None
+    review = []
+    for i, r in enumerate(validate_letter(paragraphs, profile, job), 1):
+        terms = [t for t in r["flagged_terms"] if t.lower() not in expected]
+        flags = terms + r["flagged_numbers"]
+        if not flags:
+            continue
+        entry = {"paragraph": i, "flags": flags}
+        if jd_evidence is not None:
+            entry["categories"] = {
+                **{t: "jd_term" if jd_evidence.verifies(t) else "unverified" for t in terms},
+                **{n: "number" for n in r["flagged_numbers"]}}
+        review.append(entry)
+    return review
+
+
+def jd_terms(review) -> list[str]:
+    """The flags of a letter_review that are jd_term."""
+    return [f for r in review or [] for f, c in (r.get("categories") or {}).items()
+            if c == "jd_term"]
+
+
+def cover_letter_text(paragraphs, profile, job):
+    """The plain-text letter: contact lines, subject, body, sign-off."""
+    letter_lines = [profile.get("name", ""), profile.get("email", ""),
+                    profile.get("phone", ""), "",
+                    f"Re: {job_title(job)} -- {company_name(job)}",
+                    "", "Dear Hiring Team,", ""]
+    for p in paragraphs:
+        letter_lines += [p, ""]
+    letter_lines += ["Sincerely,", profile.get("name", "")]
+    return "\n".join(letter_lines)
+
+
+def _docx_payload(paragraphs, profile, job):
+    return {
+        "candidate": {"name": profile.get("name", ""),
+                      "email": profile.get("email", ""),
+                      "phone": profile.get("phone", ""),
+                      "linkedin": profile.get("linkedin", "")},
+        "target_role": job_title(job),
+        "target_company": company_name(job),
+        "paragraphs": paragraphs,
+    }
+
+
+def render_cover_letter(paragraphs, output_path, profile, job):
+    """Write the letter to output_path and return the path: a .docx via
+    the Node generator, anything else as plain text. For a .docx, raises
+    FileNotFoundError if node is not on PATH and DocxRenderError (a
+    RuntimeError, with the generator's .stderr) if the generator fails."""
+    output_path = Path(output_path)
+    if output_path.suffix.lower() == ".docx":
+        result = _run_node(DOCX_SCRIPT, _docx_payload(paragraphs, profile, job),
+                           output_path)
+        if result.returncode != 0:
+            raise DocxRenderError(
+                f"docx generation failed: {result.stderr[:400]}", result.stderr)
+    else:
+        with open(output_path, "w", encoding="utf-8") as f:
+            f.write(cover_letter_text(paragraphs, profile, job))
+    return output_path
+
+
+def default_letter_path(job, suffix, output_dir=None):
+    """<output_dir, default DATA_DIR>/cover_letter_<company>_<title><suffix>."""
+    safe_company = re.sub(r'[^\w]', '_', (job.get('company') or 'company').lower())
+    safe_title = re.sub(r'[^\w]', '_', (job.get('title') or 'role').lower())[:30]
+    return (Path(output_dir) if output_dir else DATA_DIR) / \
+        f"cover_letter_{safe_company}_{safe_title}{suffix}"
 
 
 def generate_for_job(profile, job, jd_text, model=DEFAULT_MODEL,
-                     make_docx=True):
+                     make_docx=True, output_dir=None):
     """Full cover-letter pipeline for one job -- entry point for the UI and
     future API. Returns (docx_or_txt_path, paragraphs, review) where review
     is a list of {"paragraph": n, "flags": [...]} for unverified claims
-    (company/role mentions excluded -- a letter must name them).
+    (company/role mentions excluded -- a letter must name them). Files go
+    to output_dir (default DATA_DIR); the .txt is always written, and is
+    what is returned if the .docx can't be made.
 
     Raises OllamaUnavailableError or RuntimeError."""
     jd_requirements = extract_jd_requirements(jd_text or "", model)
@@ -108,57 +268,16 @@ def generate_for_job(profile, job, jd_text, model=DEFAULT_MODEL,
     if not paragraphs:
         raise RuntimeError("The model did not return usable paragraphs -- "
                            "try again (LLM output is non-deterministic).")
-
-    expected = {(job.get("company") or "").lower(), *(
-        w.lower() for w in re.findall(r"[A-Za-z]+", job.get("title") or ""))}
-    review = []
-    for i, r in enumerate(validate_letter(paragraphs, profile), 1):
-        flags = ([t for t in r["flagged_terms"] if t.lower() not in expected]
-                 + r["flagged_numbers"])
-        if flags:
-            review.append({"paragraph": i, "flags": flags})
-
-    safe_company = re.sub(r'[^\w]', '_', (job.get('company') or 'company').lower())
-    safe_title = re.sub(r'[^\w]', '_', (job.get('title') or 'role').lower())[:30]
-
-    letter_lines = [profile.get("name", ""), profile.get("email", ""),
-                    profile.get("phone", ""), "",
-                    f"Re: {job.get('title', '')} -- {job.get('company', '')}",
-                    "", "Dear Hiring Team,", ""]
-    for p in paragraphs:
-        letter_lines += [p, ""]
-    letter_lines += ["Sincerely,", profile.get("name", "")]
-    txt_path = DATA_DIR / f"cover_letter_{safe_company}_{safe_title}.txt"
-    with open(txt_path, "w", encoding="utf-8") as f:
-        f.write("\n".join(letter_lines))
-
+    review = letter_review(paragraphs, profile, job)
+    txt_path = render_cover_letter(
+        paragraphs, default_letter_path(job, ".txt", output_dir), profile, job)
     if not make_docx:
         return txt_path, paragraphs, review
-
-    payload = {
-        "candidate": {"name": profile.get("name", ""),
-                      "email": profile.get("email", ""),
-                      "phone": profile.get("phone", ""),
-                      "linkedin": profile.get("linkedin", "")},
-        "target_role": job.get("title", ""),
-        "target_company": job.get("company", ""),
-        "paragraphs": paragraphs,
-    }
-    with tempfile.NamedTemporaryFile(mode='w', suffix='.json',
-                                     delete=False, encoding='utf-8') as tmp:
-        json.dump(payload, tmp, ensure_ascii=False, indent=2)
-        tmp_path = tmp.name
-    docx_path = DATA_DIR / f"cover_letter_{safe_company}_{safe_title}.docx"
     try:
-        result = subprocess.run(
-            ["node", str(DOCX_SCRIPT), tmp_path, str(docx_path)],
-            capture_output=True, text=True)
-    except FileNotFoundError:
+        docx_path = render_cover_letter(
+            paragraphs, default_letter_path(job, ".docx", output_dir), profile, job)
+    except (FileNotFoundError, DocxRenderError):
         return txt_path, paragraphs, review        # no node -> .txt still valid
-    finally:
-        os.unlink(tmp_path)
-    if result.returncode != 0:
-        return txt_path, paragraphs, review
     return docx_path, paragraphs, review
 
 
@@ -219,7 +338,7 @@ def main():
     expected = {job.get("company", "").lower(), *(
         w.lower() for w in re.findall(r"[A-Za-z]+", job.get("title", "")))}
     any_real_flag = False
-    for i, r in enumerate(validate_letter(paragraphs, profile), 1):
+    for i, r in enumerate(validate_letter(paragraphs, profile, job), 1):
         real_flags = [t for t in r["flagged_terms"] if t.lower() not in expected]
         if real_flags or r["flagged_numbers"]:
             any_real_flag = True
@@ -230,53 +349,19 @@ def main():
     if any_real_flag:
         print("  -> Edit the flagged claims before sending.")
 
-    # Assemble full letter text
-    letter_lines = [
-        profile.get("name", ""),
-        profile.get("email", ""),
-        profile.get("phone", ""),
-        "",
-        f"Re: {job.get('title', '')} -- {job.get('company', '')}",
-        "",
-        "Dear Hiring Team,",
-        "",
-    ]
-    for p in paragraphs:
-        letter_lines += [p, ""]
-    letter_lines += ["Sincerely,", profile.get("name", "")]
-    letter_text = "\n".join(letter_lines)
-
     safe_company = re.sub(r'[^\w]', '_', job.get('company', 'company').lower())
     safe_title = re.sub(r'[^\w]', '_', job.get('title', 'role').lower())[:30]
 
     txt_path = DATA_DIR / f"cover_letter_{safe_company}_{safe_title}.txt"
-    with open(txt_path, "w", encoding="utf-8") as f:
-        f.write(letter_text)
+    render_cover_letter(paragraphs, txt_path, profile, job)
     print(f"\nStep 3/3: Saved {txt_path}")
 
     if not args.txt_only:
-        payload = {
-            "candidate": {
-                "name": profile.get("name", ""),
-                "email": profile.get("email", ""),
-                "phone": profile.get("phone", ""),
-                "linkedin": profile.get("linkedin", ""),
-            },
-            "target_role": job.get("title", ""),
-            "target_company": job.get("company", ""),
-            "paragraphs": paragraphs,
-        }
-        with tempfile.NamedTemporaryFile(mode='w', suffix='.json',
-                                         delete=False, encoding='utf-8') as tmp:
-            json.dump(payload, tmp, ensure_ascii=False, indent=2)
-            tmp_path = tmp.name
         docx_path = DATA_DIR / f"cover_letter_{safe_company}_{safe_title}.docx"
-        result = subprocess.run(
-            ["node", str(DOCX_SCRIPT), tmp_path, str(docx_path)],
-            capture_output=True, text=True)
-        os.unlink(tmp_path)
-        if result.returncode != 0:
-            print(f"WARNING: docx generation failed: {result.stderr}")
+        try:
+            render_cover_letter(paragraphs, docx_path, profile, job)
+        except DocxRenderError as exc:
+            print(f"WARNING: docx generation failed: {exc.stderr}")
             print("(.txt version was still saved above)")
         else:
             print(f"Saved {docx_path}")
