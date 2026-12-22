@@ -3,6 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-22
 - **Scope:** v2.1 (branch `v2.1-web`), phases U0–U6 in [V2_1_PLAN.md](../V2_1_PLAN.md)
+- **Release:** v3.0.0. Authenticated reads and the new error format break the API, and the changelog follows SemVer. "v2.1" remains the name of the branch and the plan.
 - **Builds on:** [ADR-001](ADR-001-v2-always-on-architecture.md). Its guardrails still apply: the web app can approve, edit and decline, and nothing in it can send an email or submit an application.
 
 ## Context
@@ -91,6 +92,10 @@ flowchart LR
   cookie for the domain.
 - **Reads need a login too.** Every operation except `/healthz` takes a session
   or the bearer token. This closes the open reads in the table above.
+- **Auth fails closed.** In v2.0 an unset `API_TOKEN` means the API is open.
+  That ends: with neither a password nor a token configured, every protected
+  route returns 401, on localhost too. Only `DEMO_MODE` may serve reads without
+  a login.
 - **Login attempts are rate limited**, with the counters in Postgres so they
   survive a restart. The limit slows attempts down rather than locking the
   account, because a lockout would let a stranger lock out the only user.
@@ -106,7 +111,8 @@ flowchart LR
 `API_TOKEN` keeps working for the CLI and scripts. A request with an
 `Authorization` header is judged by that header alone: it needs no CSRF token,
 since browsers never attach the header by themselves, and a wrong token is a
-401 even if a valid cookie came with it.
+401 even if a valid cookie came with it. With `API_TOKEN` unset, no bearer token
+is valid.
 
 ### 6. Live updates over SSE, from `LISTEN`/`NOTIFY`
 
@@ -127,9 +133,12 @@ since browsers never attach the header by themselves, and a wrong token is a
 
 Every error uses the RFC 7807 shape (`type`, `title`, `status`, `detail`), which
 [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) has since replaced without
-changing the media type. `detail` is always a string. Structured data moves to
-its own members: `errors` for validation errors and `flags` for an edit the
-truthfulness validator refused.
+changing the media type.
+
+- `detail` is always a string.
+- Structured data moves to top-level members: `flags` on the 422 for an edit the
+  truthfulness validator refused, and `errors` on the 422 for a request that
+  fails validation.
 
 ### 8. Two demos, each with one job
 
@@ -139,10 +148,18 @@ truthfulness validator refused.
 - **`DEMO_MODE`** runs the real stack as a public, read-only demo: a synthetic
   profile, the fake LLM, and every mutation refused by the server.
 
-`DEMO_MODE` removes the login from reads, so turning it on over a real database
-would publish the owner's resume. It must therefore refuse to start unless the
-database was created by the demo seeder, and refuse if a Groq key or Gmail
-credentials are configured.
+`DEMO_MODE` removes the login from reads, so turning it on over real data would
+publish the owner's resume. It therefore starts only if **both** hold:
+
+1. the database carries a marker row written by the demo seed command, and
+2. none of `GROQ_API_KEY`, `GMAIL_*` and `API_TOKEN` is set (an empty value, as
+   Compose passes for a missing one, counts as not set).
+
+The marker vouches for the database only. The profile, the ranked jobs and the
+generated documents are files under `data/`, so a seeded database next to a real
+`data/` directory would pass both checks and still serve the real resume. U6 has
+to close that, for example by having the seed command write those files too and
+the start-up check compare them with the marker.
 
 ## Alternatives considered
 
@@ -168,12 +185,14 @@ What each measure is for, and what it doesn't cover:
 | Injected script (XSS) | React escapes by default, a strict `Content-Security-Policy`, no `dangerouslySetInnerHTML` | `HttpOnly` stops the session from being stolen, but a script on the page can still act as the user while it is open |
 | Hostile job postings | Descriptions come from third parties and are rendered as text. An apply link is only a link if it is `http(s)` | A posting can still link to a bad site |
 | Stolen session | Idle and absolute expiry, logout | Until then it can read the documents, decide, and make the agent write a Gmail **draft**. It can't send or submit: no such code exists (ADR-001) |
-| Misconfigured demo | The `DEMO_MODE` start-up checks above, and refusal in the server rather than hidden buttons | None known |
+| No credentials configured | Auth fails closed: protected routes return 401 | None known |
+| Misconfigured demo | The `DEMO_MODE` start-up checks above, and refusal in the server rather than hidden buttons | Real files under `data/`, until U6 checks them too |
 
 Three rules carry over from v2.0: the API still refuses to listen beyond
-localhost without credentials (`api/bind.py`), secrets stay masked in logs (the
-session id and the CSRF token join that list), and Compose still publishes on
-`127.0.0.1`. Making the app reachable from other devices is a deliberate step
+localhost without credentials (`api/bind.py`; a demo that passed its start-up
+checks is the one exception, since it must run without them), secrets stay
+masked in logs (the session id and the CSRF token join that list), and Compose
+still publishes on `127.0.0.1`. Making the app reachable from other devices is a deliberate step
 that needs a real hostname and certificate.
 
 ## Consequences
@@ -192,8 +211,11 @@ that needs a real hostname and certificate.
   that so far used Node only to write `.docx` files. The SPA gets its own build
   stage instead of the runtime image's Debian Node.
 - **Breaking changes for scripts.** Reads need the bearer token, and an error's
-  `detail` is no longer an object or a list. Both go in the changelog, and
-  `/v1` stays as the prefix.
+  `detail` is no longer an object or a list. That makes the release v3.0.0. The
+  path prefix stays `/v1`.
+- **No more running without credentials.** Failing closed means that local
+  development and the existing API tests, which rely on an open API, need a
+  password or a token too.
 - **`Secure` cookies on plain `http://localhost`.** Chrome and Firefox accept
   them there; Safari has not. Caddy can serve HTTPS locally with its own
   certificate authority, which the browser must be told to trust. U2 tests this.
@@ -205,8 +227,9 @@ that needs a real hostname and certificate.
   run on Windows' default event loop, and development happens on Windows, so the
   listener should be a thread with an ordinary connection.
 - **The spec depends on library versions.** FastAPI is pinned, but Pydantic,
-  which writes the schemas, is not. It has to be pinned before CI can compare
-  specs.
+  which writes the schemas, is not. U1 pins `pydantic` and `pydantic-core`
+  exactly, in both requirements files and in CI, so that the committed spec
+  can't change by itself.
 - **The fake LLM makes a dull demo.** It repeats the original bullets and its
   claim verifier reports nothing, so no flag would ever appear. The demo data
   needs hand-written documents that show the validators working.
