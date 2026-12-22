@@ -21,7 +21,7 @@ phases and acceptance criteria: [V2_PLAN.md](docs/V2_PLAN.md); self-audit:
 - **Hardening (Phase 8):**
   - The claim guard also checks the claim's own names (a real quote no longer saves "sub-second latency with Kafka"), and an elided quote must come from one evidence item.
   - The letter prompt forbids unsupported adjectives and superlatives (on the same five jobs: unsupported letter claims 32 → 19, adjective claims 15 → 0).
-  - Ordinary action verbs ("Provided" and 178 others: 179 audited verbs) are no longer flagged as tools; letter flags the job description names are categorized `jd_term` and listed apart in the Inbox.
+  - Ordinary action verbs ("Provided", "Attained" and 213 others: 215 audited verbs) are no longer flagged as tools; letter flags the job description names are categorized `jd_term` and listed apart in the Inbox.
   - The resume parser extracts work experience and internships; the profile editor (Review & Edit, `PUT /v1/profile/education`, `PUT /v1/profile/experience`) adds or corrects education and experience; prompts, validators, the verifier and the rendered resume use them.
   - `GET /readyz` (database, a worker heartbeat, a scheduler leader, queue lag) next to the `GET /healthz` liveness probe; worker and scheduler heartbeats; compose healthchecks for every service.
   - JSON logs carrying `task_id` / `application_id` / `thread_id`; `GET /metrics` in Prometheus text (queue depth and lag, task durations, LLM tokens by step and provider, deferrals, the needs_review rate); every LLM call's tokens in `llm_usage`.
@@ -38,6 +38,10 @@ phases and acceptance criteria: [V2_PLAN.md](docs/V2_PLAN.md); self-audit:
 ### Fixed
 - An INTERNSHIPS / WORK EXPERIENCE section after PROJECTS was read as one more project.
 - Saving Review & Edit dropped every education entry but the first.
+- The claim verifier flagged statements of intent ("I will apply...", "I look forward to...") as unsupported claims. Its prompt now leaves them out; a fact, an availability or a start date inside one is still checked.
+- An en or em dash between words was read as a hyphen, so "KPIs—including" became one unverified term. It is punctuation now; "2022–2026" and hyphenated words are unchanged.
+- "Attained" and 35 similar verbs flagged true resume bullets. Verbs that claim a credential, an honor or a position ("Awarded", "Certified", "Founded") are still flagged.
+- The resume parser kept a line-break hyphen inside a word ("gen- erated"), so the verifier rejected true claims quoted from it. Such words are joined; hyphenated compounds keep their hyphen. A profile parsed before this fix keeps the broken words until you upload the resume again or correct them in Review & Edit.
 
 ### Security
 - The API refuses to listen beyond localhost without `API_TOKEN` (the launcher exits 2; a direct `uvicorn --host` run fails at startup).
