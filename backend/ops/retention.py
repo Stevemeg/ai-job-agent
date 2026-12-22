@@ -29,6 +29,8 @@ runs report only), and the worker runs run(). It removes:
                    "why it matched" and the events' score snapshots read them).
   llm_usage        rows older than RETENTION_LLM_USAGE_DAYS (90).
   heartbeats       processes not seen for RETENTION_HEARTBEAT_DAYS (7).
+  auth_sessions    login sessions past their idle or absolute expiry.
+  login_throttle   clients whose last login attempt is over a day old.
 
 The report counts the rows freed per table (a dry run: the rows that
 would be). Each section runs in its own transaction; a failing section is
@@ -220,13 +222,27 @@ def prune_usage(dry_run: bool, cfg: dict) -> dict:
     return {"llm_usage": usage, "process_heartbeats": beats}
 
 
+# ---- login sessions ---------------------------------------------------------------------
+def prune_auth(dry_run: bool) -> dict:
+    from ..auth import sessions, throttle
+    from ..database.db import get_engine
+    where, params = sessions.expired_where()
+    with get_engine().begin() as conn:
+        expired = _count_or_delete(conn, "auth_sessions", where, params, dry_run)
+        throttled = _count_or_delete(
+            conn, "login_throttle", "updated_at < now() - make_interval(days => :d)",
+            {"d": throttle.STALE_AFTER_DAYS}, dry_run)
+    return {"auth_sessions": expired, "login_throttle": throttled}
+
+
 # ---- the run --------------------------------------------------------------------------
 SECTIONS = (("tasks", lambda dry, cfg: prune_tasks(dry, cfg)),
             ("checkpoints", lambda dry, cfg: prune_checkpoints(dry)),
             ("job_scores", lambda dry, cfg: prune_job_scores(dry)),
-            ("usage", lambda dry, cfg: prune_usage(dry, cfg)))
+            ("usage", lambda dry, cfg: prune_usage(dry, cfg)),
+            ("auth", lambda dry, cfg: prune_auth(dry)))
 COUNTED = ("tasks_succeeded", "tasks_dead", *CHECKPOINT_TABLES, "job_scores", "llm_usage",
-           "process_heartbeats")
+           "process_heartbeats", "auth_sessions", "login_throttle")
 
 
 def run(dry_run: bool = False, ctx: Any = None) -> dict:

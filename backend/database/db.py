@@ -1,8 +1,9 @@
 """
 db.py — Postgres connection layer + ORM models for users, canonical_jobs,
 events, tasks, job_scores, applications, application_artifacts, approvals,
-application_actions, agent_memories, llm_rate_limits and (Phase 8)
-process_heartbeats and llm_usage.
+application_actions, agent_memories, llm_rate_limits, process_heartbeats,
+llm_usage and the login's auth_credentials, auth_sessions and
+login_throttle.
 
 Connection string is read from environment variables (see .env.example).
 Never hardcode credentials here -- this file is committed to your repo.
@@ -302,6 +303,37 @@ class LLMUsage(Base):
     total_tokens = Column(Integer, nullable=False, server_default=text("0"))
     task_id = Column(BigInteger)
     application_id = Column(Integer)
+
+
+class AuthCredential(Base):
+    """The one login password (backend/auth/passwords.py): a single row.
+    Unrelated to `users`, whose rows follow the profile's email."""
+    __tablename__ = "auth_credentials"
+    __table_args__ = (CheckConstraint("id = 1", name="auth_credentials_id_check"),)
+
+    id = Column(Integer, primary_key=True, autoincrement=False)
+    password_hash = Column(Text, nullable=False)          # argon2id
+    changed_at = Column(TIMESTAMP(timezone=True), nullable=False, server_default=func.now())
+
+
+class AuthSession(Base):
+    """A login session (backend/auth/sessions.py). Only the id's SHA-256 is
+    stored; expiry is computed from the two timestamps."""
+    __tablename__ = "auth_sessions"
+
+    id_hash = Column(Text, primary_key=True)
+    created_at = Column(TIMESTAMP(timezone=True), nullable=False, server_default=func.now())
+    last_seen_at = Column(TIMESTAMP(timezone=True), nullable=False, server_default=func.now())
+
+
+class LoginThrottle(Base):
+    """Login attempts per client and overall (backend/auth/throttle.py)."""
+    __tablename__ = "login_throttle"
+
+    key = Column(Text, primary_key=True)                  # client:<address> | overall
+    level = Column(Float, nullable=False, server_default=text("0"))
+    updated_at = Column(TIMESTAMP(timezone=True), nullable=False, server_default=func.now())
+    next_at = Column(TIMESTAMP(timezone=True))            # no attempt before this
 
 
 JOB_SCORES_LOOKUP_INDEX = "idx_job_scores_profile_formula"

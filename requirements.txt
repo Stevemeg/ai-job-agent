@@ -12,6 +12,9 @@ pydantic==2.13.4
 pydantic-core==2.46.4
 uvicorn[standard]>=0.29
 python-multipart>=0.0.9
+# Hashes the login password (argon2id).
+argon2-cffi==25.1.0
+argon2-cffi-bindings==26.2.0
 
 PyMuPDF>=1.24
 pdfplumber>=0.11

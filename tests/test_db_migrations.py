@@ -135,7 +135,8 @@ SELECT c.conrelid::regclass::text, c.conname, pg_get_constraintdef(c.oid)
 FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid
 WHERE t.relnamespace = current_schema()::regnamespace
   AND (t.relname IN ('tasks', 'job_scores', 'applications', 'application_artifacts',
-                     'approvals', 'application_actions', 'agent_memories')
+                     'approvals', 'application_actions', 'agent_memories',
+                     'auth_credentials', 'auth_sessions', 'login_throttle')
        OR c.conname = 'events_source_check')
 ORDER BY 1, 2
 """
@@ -180,7 +181,8 @@ def test_schema_sql_and_orm_models_stay_in_sync(pg, monkeypatch):
 
     with pg.begin() as conn:
         conn.execute(text(
-            "DROP TABLE llm_usage, process_heartbeats, llm_rate_limits, agent_memories, application_actions, approvals, "
+            "DROP TABLE auth_credentials, auth_sessions, login_throttle, "
+            "llm_usage, process_heartbeats, llm_rate_limits, agent_memories, application_actions, approvals, "
             "application_artifacts, applications, job_scores, events, canonical_jobs, "
             "users, tasks"))
     monkeypatch.setattr(db, "_initialized", False)

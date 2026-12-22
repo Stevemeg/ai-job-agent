@@ -42,7 +42,8 @@ def test_nothing_else_names_a_langgraph_package_outside_the_block():
 
 # ---- the API framework: FastAPI, Starlette and Pydantic pinned everywhere -------
 
-API_PINS = ("fastapi", "starlette", "pydantic", "pydantic-core")
+API_PINS = ("fastapi", "starlette", "pydantic", "pydantic-core", "argon2-cffi",
+            "argon2-cffi-bindings")
 
 
 def _pins(text):

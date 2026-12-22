@@ -358,6 +358,30 @@ CREATE TABLE IF NOT EXISTS llm_usage (
 
 CREATE INDEX IF NOT EXISTS idx_llm_usage_created_at ON llm_usage (created_at);
 
+-- The web app's login (ADR-002 section 4; backend/auth). Unrelated to
+-- `users`, whose rows follow the profile's email. Existing databases get
+-- these tables from db.py:init_db() (create_all).
+CREATE TABLE IF NOT EXISTS auth_credentials (
+    id              INTEGER PRIMARY KEY CONSTRAINT auth_credentials_id_check CHECK (id = 1),
+    password_hash   TEXT NOT NULL,                     -- argon2id
+    changed_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Only the session id's SHA-256 is stored. Idle and absolute expiry are
+-- computed from the two timestamps when a session is read.
+CREATE TABLE IF NOT EXISTS auth_sessions (
+    id_hash         TEXT PRIMARY KEY,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_seen_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS login_throttle (
+    key             TEXT PRIMARY KEY,                  -- client:<address> | overall
+    level           DOUBLE PRECISION NOT NULL DEFAULT 0, -- attempts counted; fades with time
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    next_at         TIMESTAMPTZ                        -- no attempt before this
+);
+
 -- Not in this file: APScheduler's job store table (apscheduler_jobs), which
 -- the scheduler (python -m backend.scheduler) creates and owns, and
 -- LangGraph's checkpoint tables (checkpoints, checkpoint_blobs,

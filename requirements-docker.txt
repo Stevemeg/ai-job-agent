@@ -18,6 +18,8 @@ pydantic==2.13.4                 # writes the schemas in docs/openapi.json
 pydantic-core==2.46.4
 uvicorn[standard]>=0.29
 python-multipart>=0.0.9          # file uploads
+argon2-cffi==25.1.0              # hashes the login password (argon2id)
+argon2-cffi-bindings==26.2.0
 
 # UI
 streamlit>=1.35
