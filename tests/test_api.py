@@ -309,6 +309,68 @@ def test_profile_editor_puts_need_the_token_and_a_profile(saving, monkeypatch, t
                  headers={"Authorization": "Bearer s3cret"}).status_code == 404
 
 
+# ---- resume upload ---------------------------------------------------------------------
+@pytest.fixture
+def parser(client, monkeypatch, profile):
+    """The upload with a stand-in parser (CI has no PyMuPDF)."""
+    from types import SimpleNamespace
+    from backend.resume_parser import api as parser_api
+    saved = []
+    monkeypatch.setattr(parser_api, "parse_resume_pdf", lambda path: dict(profile))
+    monkeypatch.setattr(parser_api, "save_profile", saved.append)
+    return SimpleNamespace(c=client[0], api=parser_api, saved=saved)
+
+
+def _upload(c, content, name="resume.pdf"):
+    return c.post("/v1/resumes", files={"file": (name, content, "application/pdf")})
+
+
+@pytest.mark.parametrize("content, ok", [
+    (b"%PDF-1.7\n...", True), (b"\xef\xbb\xbf\n%PDF-1.4\n...", True),       # a BOM before it
+    (b"PK\x03\x04 a Word file renamed to .pdf", False), (b"", False),
+    (b" " * 1024 + b"%PDF-1.7", False)])
+def test_an_upload_needs_a_pdf_signature(parser, content, ok):
+    r = _upload(parser.c, content)
+    assert r.status_code == (200 if ok else 422), r.text
+    assert len(parser.saved) == (1 if ok else 0)
+    if not ok:
+        assert "not a PDF" in r.json()["detail"]
+
+
+def test_an_upload_over_the_limit_is_a_413(parser):
+    r = _upload(parser.c, b"%PDF-" + b"x" * (10 * 1024 * 1024))
+    assert r.status_code == 413 and parser.saved == []
+
+
+def test_a_slow_parse_does_not_hold_up_other_requests(parser, monkeypatch, profile):
+    """The parse runs in a worker thread: the event loop keeps serving."""
+    import threading
+    started, release, peak = threading.Event(), threading.Event(), [0, 0]
+
+    def slow(path):
+        peak[0] += 1
+        peak[1] = max(peak)
+        started.set()
+        release.wait(20)
+        peak[0] -= 1
+        return dict(profile)
+    monkeypatch.setattr(parser.api, "parse_resume_pdf", slow)
+    with parser.c as c:                                    # one event loop for all requests
+        results = []
+        uploads = [threading.Thread(target=lambda: results.append(_upload(c, b"%PDF-1.7")))
+                   for _ in range(2)]
+        [t.start() for t in uploads]
+        assert started.wait(10)
+        try:
+            assert c.get("/healthz", timeout=5).status_code == 200
+            assert results == []                           # both still parsing or waiting
+        finally:
+            release.set()
+        [t.join(20) for t in uploads]
+    assert [r.status_code for r in results] == [200, 200]
+    assert peak[1] == 1                                    # PyMuPDF: one at a time
+
+
 # ---- apply links -------------------------------------------------------------------------
 @pytest.mark.parametrize("value, expected", [
     ("https://jobs.example.com/1?a=b#c", "https://jobs.example.com/1?a=b#c"),

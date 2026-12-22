@@ -2,11 +2,11 @@
 
 Phase 8: the profile carries `experience` (jobs and internships), and
 PUT /v1/profile/education and PUT /v1/profile/experience replace just that
-list -- the API side of the profile editor. Every PUT needs the API_TOKEN
-when one is set."""
+list -- the API side of the profile editor."""
 from __future__ import annotations
 
 import tempfile
+import threading
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, UploadFile
@@ -17,16 +17,32 @@ from ..schemas import Education, Experience, ParseResult, Profile
 
 router = APIRouter(tags=["profile"])
 
+MAX_RESUME_BYTES = 10 * 1024 * 1024
+# A PDF starts with this; readers accept some bytes before it, within the
+# first 1024.
+PDF_SIGNATURE = b"%PDF-"
+# PyMuPDF must not run in two threads at once, and neither must two saves.
+_parsing = threading.Lock()
+
 
 @router.post("/resumes", response_model=ParseResult, responses=problems(413))
-async def upload_resume(file: UploadFile):
+def upload_resume(file: UploadFile):
     """Parse a resume PDF. Saves the profile (backing up any existing one)
     and returns it with parse-confidence so clients can drive a review step."""
+    # Not async: this runs in a worker thread, so a slow parse holds up
+    # nobody else's request.
     if not (file.filename or "").lower().endswith(".pdf"):
         raise HTTPException(422, "Only PDF resumes are supported.")
-    contents = await file.read()
-    if len(contents) > 10 * 1024 * 1024:            # audit fix: size cap
+    contents = file.file.read(MAX_RESUME_BYTES + 1)
+    if len(contents) > MAX_RESUME_BYTES:
         raise HTTPException(413, "Resume PDF larger than 10 MB.")
+    if PDF_SIGNATURE not in contents[:1024]:
+        raise HTTPException(422, "This file is not a PDF, whatever its name says.")
+    with _parsing:
+        return _parse_and_save(contents)
+
+
+def _parse_and_save(contents: bytes) -> dict:
     # Heavy import (PyMuPDF/pandas) deferred so the API boots without them.
     from ...resume_parser.api import parse_resume_pdf, save_profile
     from ...analysis.parse_confidence import compute_parse_confidence
