@@ -9,9 +9,8 @@ from __future__ import annotations
 import tempfile
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile
+from fastapi import APIRouter, HTTPException, UploadFile
 
-from ..auth import require_token
 from ..deps import load_profile
 from ..problems import problems
 from ..schemas import Education, Experience, ParseResult, Profile
@@ -19,8 +18,7 @@ from ..schemas import Education, Experience, ParseResult, Profile
 router = APIRouter(tags=["profile"])
 
 
-@router.post("/resumes", response_model=ParseResult, responses=problems(413),
-             dependencies=[Depends(require_token)])
+@router.post("/resumes", response_model=ParseResult, responses=problems(413))
 async def upload_resume(file: UploadFile):
     """Parse a resume PDF. Saves the profile (backing up any existing one)
     and returns it with parse-confidence so clients can drive a review step."""
@@ -55,7 +53,7 @@ def get_profile():
     return load_profile()
 
 
-@router.put("/profile", response_model=Profile, dependencies=[Depends(require_token)])
+@router.put("/profile", response_model=Profile)
 def put_profile(profile: Profile):
     """Save a user-corrected profile (the API equivalent of Review & Edit)."""
     from ...resume_parser.api import save_profile
@@ -72,15 +70,13 @@ def _replace(key: str, items: list) -> dict:
     return profile
 
 
-@router.put("/profile/education", response_model=Profile, responses=problems(404),
-            dependencies=[Depends(require_token)])
+@router.put("/profile/education", response_model=Profile, responses=problems(404))
 def put_education(education: list[Education]):
     """Replace the profile's education entries (add one, correct one)."""
     return _replace("education", education)
 
 
-@router.put("/profile/experience", response_model=Profile, responses=problems(404),
-            dependencies=[Depends(require_token)])
+@router.put("/profile/experience", response_model=Profile, responses=problems(404))
 def put_experience(experience: list[Experience]):
     """Replace the profile's jobs and internships ({title, company, dates,
     location, bullets}). The drafting prompts, the validators and the claim

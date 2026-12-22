@@ -14,11 +14,10 @@ an in-process thread:
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query
 
 from ...config import RANKED_FILE
 from ...services import ranking
-from ..auth import require_token
 from ..deps import load_profile, load_ranked
 from ..problems import problems
 from ..schemas import RankedJob, RankingStatus
@@ -38,7 +37,7 @@ def _db_unavailable(exc: Exception) -> HTTPException:
 
 
 @router.post("", response_model=RankingStatus, status_code=202,
-             responses=problems(404, 409, 503), dependencies=[Depends(require_token)])
+             responses=problems(404, 409, 503))
 def start_ranking():
     if not ranking.queue_configured():
         raise HTTPException(503, NO_QUEUE_DETAIL)

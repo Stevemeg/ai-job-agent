@@ -149,10 +149,8 @@ def test_a_decision_that_died_before_it_was_applied_is_decided_again(agent_env, 
     assert store.get_application(app_id)["status"] == "declined"
 
 
-def test_the_retry_endpoint(agent_env, gmail, monkeypatch):
-    from fastapi.testclient import TestClient
-    from backend.api.app import app
-    c = TestClient(app)
+def test_the_retry_endpoint(agent_env, gmail, monkeypatch, api_client):
+    c = api_client()
     app_id, _ = _draft(agent_env, monkeypatch, jd=JD_WITH_EMAIL)
     assert c.post(f"/v1/applications/{app_id}/decision/retry").status_code == 409
     kill_the_decision(agent_env, app_id, monkeypatch)

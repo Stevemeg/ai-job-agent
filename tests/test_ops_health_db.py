@@ -100,10 +100,8 @@ def test_readiness_needs_a_worker_a_scheduler_leader_and_a_short_queue(pg, monke
     assert health.readiness()[0]
 
 
-def test_the_readyz_and_healthz_endpoints(pg):
-    from fastapi.testclient import TestClient
-    from backend.api.app import app
-    c = TestClient(app)
+def test_the_readyz_and_healthz_endpoints(pg, api_client):
+    c = api_client()
     r = c.get("/readyz")
     assert r.status_code == 503 and r.json()["checks"]["worker"]["ok"] is False
     heartbeat.beat("h:1:w", "worker", state="idle")
@@ -249,9 +247,7 @@ def _samples(body: str) -> dict:
     return out
 
 
-def test_metrics_cover_the_queue_durations_tokens_and_review_rate(pg):
-    from fastapi.testclient import TestClient
-    from backend.api.app import app
+def test_metrics_cover_the_queue_durations_tokens_and_review_rate(pg, api_client):
     db.init_db()
     with pg.begin() as conn:
         conn.execute(text("""
@@ -277,7 +273,7 @@ def test_metrics_cover_the_queue_durations_tokens_and_review_rate(pg):
                    (1, 2, 'p', 'k', 'ready_to_apply', 'application:2', false, 1),
                    (1, 3, 'p', 'k', 'drafting', 'application:3', false, 0)"""))
     heartbeat.beat("h:1:w", "worker", state="idle")
-    body = TestClient(app).get("/metrics").text
+    body = api_client().get("/metrics").text
     s = _samples(body)
     assert s["aja_up"] == 1
     assert s['aja_queue_tasks{kind="application",status="succeeded"}'] == 2

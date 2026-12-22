@@ -62,9 +62,16 @@ services:
       DB_USER: ${DB_USER:-ai_job_agent}
       DB_PASSWORD: ${DB_PASSWORD:-dev_password_change_me}
       DB_NAME: ${DB_NAME:-ai_job_agent}
-      # Bearer token for the mutating endpoints (decisions included); reads
-      # stay open. Required: the API won't listen on 0.0.0.0 without it.
+      # Bearer token for scripts (reads and writes). Required: at the first
+      # start no login password is set yet, and without either the API
+      # refuses to listen on 0.0.0.0. The web app logs in with the password:
+      #   docker compose exec api python -m backend.api.set_password
       API_TOKEN: ${API_TOKEN:?set API_TOKEN in .env -- the API refuses to listen beyond localhost without it}
+      # Login (CONFIGURATION.md). Empty: the defaults.
+      APP_ORIGINS: ${APP_ORIGINS:-}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      SESSION_IDLE_HOURS: ${SESSION_IDLE_HOURS:-12}
+      SESSION_MAX_DAYS: ${SESSION_MAX_DAYS:-7}
       # Logging 'applied' (POST /v1/tracker/events) schedules the follow-up.
       AGENT_FOLLOW_UP_DAYS: ${AGENT_FOLLOW_UP_DAYS:-7}
     ports:

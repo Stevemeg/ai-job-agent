@@ -76,12 +76,10 @@ def test_the_csv_always_has_the_header():
     assert MIN_LABELLED_OUTCOMES == 50
 
 
-def test_the_endpoint_needs_a_database():
+def test_the_endpoint_needs_a_database(request):
     import pytest
     pytest.importorskip("fastapi")
-    from fastapi.testclient import TestClient
-    from backend.api.app import app
-    r = TestClient(app).get("/v1/ltr/export")
+    r = request.getfixturevalue("api_client")().get("/v1/ltr/export")
     assert r.status_code == 503 and "DATABASE_URL" in r.json()["detail"]
 
 

@@ -63,10 +63,8 @@ def test_configure_rejects_unknown_formats(monkeypatch):
         logs.configure()
 
 
-def test_metrics_and_readiness_without_a_database():
-    from fastapi.testclient import TestClient
-    from backend.api.app import app
-    c = TestClient(app)
+def test_metrics_and_readiness_without_a_database(api_client):
+    c = api_client()
     r = c.get("/metrics")
     assert r.status_code == 200
     assert r.headers["content-type"].startswith("text/plain; version=0.0.4")

@@ -20,11 +20,20 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from ..auth.sessions import COOKIE, CSRF_HEADER
+from .auth import PUBLIC, SAFE_METHODS
+
 SPEC_FILE = Path(__file__).resolve().parents[2] / "docs" / "openapi.json"
 METHODS = ("get", "put", "post", "delete", "patch")
-MUTATING = ("put", "post", "delete", "patch")
 
 SECURITY_SCHEMES = {
+    "sessionCookie": {
+        "type": "apiKey", "in": "cookie", "name": COOKIE,
+        "description": "The web app's session, set by POST /v1/auth/login."},
+    "csrfToken": {
+        "type": "apiKey", "in": "header", "name": CSRF_HEADER,
+        "description": "The session's csrf_token. Requests that change something need it "
+                       "next to the session cookie."},
     "bearerToken": {
         "type": "http", "scheme": "bearer",
         "description": "API_TOKEN, for scripts and the command line."},
@@ -40,7 +49,11 @@ def operations(spec: dict):
 
 
 def _security(method: str, path: str) -> list[dict]:
-    return [{"bearerToken": []}] if method.lower() in MUTATING else []
+    if (method, path) in PUBLIC:
+        return []
+    session = {"sessionCookie": []} if method in SAFE_METHODS else {
+        "sessionCookie": [], "csrfToken": []}
+    return [session, {"bearerToken": []}]
 
 
 def build(app: Any) -> dict:
@@ -72,6 +85,10 @@ def build(app: Any) -> dict:
         responses = op["responses"]
         if "422" in responses:                       # FastAPI's own error shape
             responses["422"] = problem_doc(422)
+        if op["security"]:
+            responses["401"] = problem_doc(401)
+            if method not in SAFE_METHODS:
+                responses["403"] = problem_doc(403)
         responses["default"] = problem_doc("default")
     for name in ("HTTPValidationError", "ValidationError"):
         schemas.pop(name, None)

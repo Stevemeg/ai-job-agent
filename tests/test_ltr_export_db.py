@@ -10,11 +10,9 @@ import pytest
 pytest.importorskip("fastapi")
 pytest.importorskip("sqlalchemy")
 
-from fastapi.testclient import TestClient          # noqa: E402
 from sqlalchemy import text                        # noqa: E402
 
 from backend.agent import store                    # noqa: E402
-from backend.api.app import app                    # noqa: E402
 from backend.database import corpus                # noqa: E402
 from backend.ltr import export                     # noqa: E402
 
@@ -60,7 +58,7 @@ def _seed(pg):
 
 
 def test_the_cli_and_the_endpoint_export_the_labelled_rows(pg, tmp_path, capsys,
-                                                         monkeypatch):
+                                                         monkeypatch, api_client):
     user, ids, app_id = _seed(pg)
     out = tmp_path / "ltr" / "outcomes.csv"
     assert export.main(["--out", str(out)]) == 0
@@ -84,20 +82,18 @@ def test_the_cli_and_the_endpoint_export_the_labelled_rows(pg, tmp_path, capsys,
     assert by_title["Role 0"]["application_id"] == ""
     assert all(r["user_id"] == str(user) for r in rows)
 
-    monkeypatch.delenv("API_TOKEN", raising=False)
-    r = TestClient(app).get("/v1/ltr/export")
+    r = api_client().get("/v1/ltr/export")
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv")
     assert r.headers["x-labelled-outcomes"] == "5" and r.headers["x-training-minimum"] == "50"
     assert "outcomes.csv" in r.headers["content-disposition"]
     assert r.text == text_csv
 
 
-def test_an_empty_database_exports_the_header_only(pg, tmp_path, capsys, monkeypatch):
+def test_an_empty_database_exports_the_header_only(pg, tmp_path, capsys, monkeypatch, api_client):
     out = tmp_path / "outcomes.csv"
     assert export.main(["--out", str(out)]) == 0
     assert out.read_text(encoding="utf-8") == ",".join(export.COLUMNS) + "\n"
     assert "Wrote 0 labelled outcome(s)" in capsys.readouterr().out
-    monkeypatch.delenv("API_TOKEN", raising=False)
-    r = TestClient(app).get("/v1/ltr/export")
+    r = api_client().get("/v1/ltr/export")
     assert r.status_code == 200 and r.text == ",".join(export.COLUMNS) + "\n"
     assert r.headers["x-labelled-outcomes"] == "0"

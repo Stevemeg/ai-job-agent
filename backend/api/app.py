@@ -5,11 +5,12 @@ Run from project root:
     uvicorn backend.api.app:app --reload
 Interactive docs at http://localhost:8000/docs (auto-generated).
 
-Auth: with API_TOKEN set, every mutating endpoint needs "Authorization:
-Bearer <API_TOKEN>" (backend/api/auth.py). Without it the API is open, so
-it refuses to listen beyond localhost without API_TOKEN (Phase 8,
-backend/api/bind.py): `python -m backend.api --host 0.0.0.0` exits 2, and
-so does `uvicorn ... --host 0.0.0.0` at startup.
+Auth: every operation except GET /healthz and POST /v1/auth/login needs a
+login session or "Authorization: Bearer <API_TOKEN>" (backend/api/auth.py),
+on localhost too. The API refuses to listen beyond localhost when neither a
+password nor a token is configured (backend/api/bind.py): `python -m
+backend.api --host 0.0.0.0` exits 2, and `uvicorn ... --host 0.0.0.0` fails
+at startup.
 
 Versioning: everything under /v1 from day one. Score-formula changes bump
 `formula_version` here so clients can detect scoring regime changes -- the
@@ -21,24 +22,25 @@ import os
 import sys
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.responses import PlainTextResponse
 
 from ..version import __version__, FORMULA_VERSION
 from . import openapi, problems
+from .auth import check_settings, require_auth
 from .limits import BodyLimitMiddleware
 from .problems import ProblemError
-from .routers import agent, analysis, ltr, memories, profile, rankings, scans, tracker
+from .routers import agent, analysis, auth, ltr, memories, profile, rankings, scans, tracker
 from .schemas import Liveness, Readiness
 
 
 @asynccontextmanager
 async def _lifespan(_app):
-    """Refuse to serve a non-localhost --host without API_TOKEN (a direct
-    `uvicorn backend.api.app:app --host ...` run; `python -m backend.api`
-    checks before it starts uvicorn)."""
+    """Refuse bad settings, and a non-localhost --host without credentials
+    (a direct `uvicorn backend.api.app:app --host ...` run; `python -m
+    backend.api` checks both before it starts uvicorn)."""
     from .bind import host_from_argv, refusal
-    problem = refusal(host_from_argv(sys.argv, os.environ))
+    problem = check_settings() or refusal(host_from_argv(sys.argv, os.environ))
     if problem:
         raise RuntimeError(problem)
     yield
@@ -52,6 +54,8 @@ app = FastAPI(
         "Public HTTP interface over the job agent's engines. Routers hold no "
         "business logic -- every endpoint maps 1:1 to a tested function in "
         "backend.analysis / matching_engine / database."),
+    # Every operation, unless auth.PUBLIC names it.
+    dependencies=[Depends(require_auth)],
     # operationId = the endpoint function's name (a duplicate fails the build).
     generate_unique_id_function=lambda route: route.name,
 )
@@ -59,6 +63,7 @@ problems.install(app)
 app.add_middleware(BodyLimitMiddleware)
 app.openapi = lambda: openapi.build(app)
 
+app.include_router(auth.router, prefix="/v1")
 app.include_router(profile.router, prefix="/v1")
 app.include_router(analysis.router, prefix="/v1")
 app.include_router(rankings.router, prefix="/v1")

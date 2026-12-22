@@ -198,6 +198,54 @@ def rank_files(tmp_path, monkeypatch, profile):
     return profile_file, ranked_file
 
 
+# ---- the API -----------------------------------------------------------------
+
+TEST_API_TOKEN = "test-api-token"
+TEST_PASSWORD = "correct horse battery"
+
+
+@pytest.fixture
+def api_client(monkeypatch):
+    """Makes TestClients that send a valid bearer token, as a script would:
+    every operation but /healthz and login needs credentials. A header
+    passed with a request replaces the default one."""
+    from fastapi.testclient import TestClient
+    from backend.api.app import app
+    monkeypatch.setenv("API_TOKEN", TEST_API_TOKEN)
+
+    def make(**kwargs):
+        return TestClient(app, headers={"Authorization": f"Bearer {TEST_API_TOKEN}"},
+                          **kwargs)
+    return make
+
+
+@pytest.fixture
+def browser(pg, monkeypatch):
+    """Makes TestClients that act like the web app in a browser: over https
+    (the Secure cookie isn't sent otherwise), with the app's Origin and no
+    bearer token. The password is set; log in with log_in(client)."""
+    from fastapi.testclient import TestClient
+    from backend.api.app import app
+    from backend.auth import passwords
+    for var in ("API_TOKEN", "APP_ORIGINS", "TRUSTED_PROXIES", "SESSION_IDLE_HOURS",
+                "SESSION_MAX_DAYS"):
+        monkeypatch.delenv(var, raising=False)
+    passwords.set_password(TEST_PASSWORD)
+
+    def make(address="203.0.113.7", **kwargs):
+        return TestClient(app, base_url="https://localhost", client=(address, 50000),
+                          headers={"Origin": "https://localhost"}, **kwargs)
+    return make
+
+
+def log_in(client, password=TEST_PASSWORD):
+    """Log in and send the CSRF token from then on, as the web app does."""
+    r = client.post("/v1/auth/login", json={"password": password})
+    if r.status_code == 200:
+        client.headers["X-CSRF-Token"] = r.json()["csrf_token"]
+    return r
+
+
 # ---- LLM ---------------------------------------------------------------------
 
 @pytest.fixture

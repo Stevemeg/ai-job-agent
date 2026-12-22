@@ -8,11 +8,9 @@ pytest.importorskip("fastapi")
 pytest.importorskip("sqlalchemy")
 pytest.importorskip("langgraph.checkpoint.postgres")
 
-from fastapi.testclient import TestClient          # noqa: E402
 from sqlalchemy import text                        # noqa: E402
 
 from backend.agent import application_graph, decisions, run_graph, store  # noqa: E402
-from backend.api.app import app                    # noqa: E402
 from backend.database import corpus                # noqa: E402
 from backend.worker import Worker                  # noqa: E402
 
@@ -22,9 +20,8 @@ JD = "Build RAG pipelines with FAISS and LLMs. Pandas and Git required."
 
 
 @pytest.fixture
-def drafted(agent_env, monkeypatch):
+def drafted(agent_env, monkeypatch, api_client):
     """Two applications awaiting approval (different scores) and a client."""
-    monkeypatch.delenv("API_TOKEN", raising=False)
     corpus.upsert_jobs([{"title": title, "company": "TestCo", "location": "Pune",
                          "tags": [], "seniority": "Junior", "clean_description": desc,
                          "apply_link": f"https://x/{i}", "source": "ats"}
@@ -39,7 +36,7 @@ def drafted(agent_env, monkeypatch):
     apps = store.list_applications(status="awaiting_approval", sort="score")
     assert len(apps) == 2
     agent_env.llm.calls.clear()
-    return TestClient(app), apps
+    return api_client(), apps
 
 
 def _apply(n=1):
@@ -166,6 +163,9 @@ def test_the_decision_endpoint_requires_the_token(drafted, monkeypatch):
     assert c.post(url, json=body).status_code == 401
     assert c.post(url, json=body, headers={"Authorization": "Bearer nope"}).status_code == 401
     assert decisions.list_approvals(apps[0]["id"]) == []
-    r = c.post(url, json=body, headers={"Authorization": "Bearer t0ken"})
+    good = {"Authorization": "Bearer t0ken"}
+    r = c.post(url, json=body, headers=good)
     assert r.status_code == 202
-    assert c.get(f"/v1/applications/{apps[0]['id']}").status_code == 200   # reads stay open
+    detail = f"/v1/applications/{apps[0]['id']}"
+    assert c.get(detail).status_code == 401                     # reads need it too
+    assert c.get(detail, headers=good).status_code == 200

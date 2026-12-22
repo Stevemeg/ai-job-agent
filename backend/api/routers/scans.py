@@ -11,10 +11,9 @@ enqueues every SCAN_CRON.
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, HTTPException
 
 from ...services import ranking, scan
-from ..auth import require_token
 from ..problems import problems
 from ..schemas import ScanStatus
 
@@ -32,7 +31,7 @@ def _db_unavailable(exc: Exception) -> HTTPException:
 
 
 @router.post("", response_model=ScanStatus, status_code=202,
-             responses=problems(409), dependencies=[Depends(require_token)])
+             responses=problems(409))
 def start_scan():
     if not ranking.queue_configured():
         raise HTTPException(503, NO_DB_DETAIL)

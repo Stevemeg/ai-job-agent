@@ -6,10 +6,7 @@ import json
 import pytest
 
 pytest.importorskip("fastapi")
-from fastapi.testclient import TestClient          # noqa: E402
-
 from backend.api import limits, problems           # noqa: E402
-from backend.api.app import app                    # noqa: E402
 
 BASE = {"type", "title", "status", "detail"}
 
@@ -25,8 +22,8 @@ def assert_problem(r, status, *members):
 
 
 @pytest.fixture
-def c():
-    return TestClient(app, raise_server_exceptions=False)
+def c(api_client):
+    return api_client(raise_server_exceptions=False)
 
 
 def test_the_routers_own_404_and_405_are_problems(c):

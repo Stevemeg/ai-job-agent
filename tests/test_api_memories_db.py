@@ -8,27 +8,24 @@ import pytest
 pytest.importorskip("fastapi")
 pytest.importorskip("sqlalchemy")
 
-from fastapi.testclient import TestClient          # noqa: E402
 from sqlalchemy import text                        # noqa: E402
 
 from backend.agent import memory, store            # noqa: E402
 from backend.api import deps                       # noqa: E402
-from backend.api.app import app                    # noqa: E402
 from backend.database import corpus                # noqa: E402
 
 pytestmark = pytest.mark.db
 
 
 @pytest.fixture
-def c(pg, profile, tmp_path, monkeypatch):
+def c(pg, profile, tmp_path, monkeypatch, api_client):
     path = tmp_path / "candidate_profile.json"
     path.write_text(json.dumps(profile), encoding="utf-8")
     monkeypatch.setattr(deps, "PROFILE_FILE", path)
-    monkeypatch.delenv("API_TOKEN", raising=False)
     for var in ("AGENT_LEARN_COMPANY_DECLINES", "AGENT_LEARN_TITLE_DECLINES",
                 "AGENT_LEARN_PREFER_APPROVALS"):
         monkeypatch.delenv(var, raising=False)
-    return TestClient(app)
+    return api_client()
 
 
 def test_state_list_edit_deactivate_delete(c, profile):
@@ -99,7 +96,7 @@ def test_learned_memories_are_listed_with_their_evidence(c, pg, profile):
     assert c.get("/v1/memories?kind=company_avoid").json()[0]["weight"] == 1.0
 
 
-def test_the_mutating_memory_endpoints_require_the_token(c, monkeypatch):
+def test_the_memory_endpoints_require_the_token(c, monkeypatch):
     monkeypatch.setenv("API_TOKEN", "s3cret")
     body = {"kind": "company_avoid", "value": "Acme"}
     assert c.post("/v1/memories", json=body).status_code == 401
@@ -113,7 +110,8 @@ def test_the_mutating_memory_endpoints_require_the_token(c, monkeypatch):
         r = getattr(c, method)(f"/v1/memories/{mid}",
                                headers={"Authorization": "Bearer wrong"}, **kwargs)
         assert r.status_code == 401
-    assert c.get("/v1/memories").status_code == 200                # reads: no token
+    assert c.get("/v1/memories").status_code == 401                # reads need it too
+    assert c.get("/v1/memories", headers=good).status_code == 200
     assert c.patch(f"/v1/memories/{mid}", json={"active": False},
                    headers=good).status_code == 200
     assert c.delete(f"/v1/memories/{mid}", headers=good).status_code == 204

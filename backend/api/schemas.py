@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 
 # ---- meta --------------------------------------------------------------------
@@ -27,6 +27,20 @@ class HealthCheck(BaseModel):
 class Readiness(BaseModel):
     ready: bool
     checks: dict[str, HealthCheck]
+
+
+# ---- login -------------------------------------------------------------------
+
+class LoginRequest(BaseModel):
+    # SecretStr: its repr is masked wherever the model might get printed.
+    password: SecretStr = Field(min_length=1, max_length=1024)
+
+
+class SessionInfo(BaseModel):
+    csrf_token: str                # send it back as X-CSRF-Token
+    created_at: datetime
+    expires_at: datetime           # whatever happens
+    idle_expires_at: datetime      # unless another request comes first
 
 
 # ---- profile -----------------------------------------------------------------

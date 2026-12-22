@@ -14,16 +14,14 @@ into a score). See backend/agent/memory.py.
 - DELETE /v1/memories/{id}  remove it (204). A learned one can be learned
          again from the same decisions: deactivate it to stop that
 
-Mutating endpoints need "Authorization: Bearer <API_TOKEN>" when
-API_TOKEN is set. Every endpoint needs the database (503 without it).
+Every endpoint needs the database (503 without it).
 """
 from __future__ import annotations
 
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, HTTPException, Query, Response
 
-from ..auth import require_token
 from ..deps import load_profile
 from ..problems import problems
 from ..schemas import MemoryCreate, MemoryRecord, MemoryUpdate
@@ -61,7 +59,7 @@ def list_memories(kind: Optional[str] = Query(None),
 
 
 @router.post("", response_model=MemoryRecord, status_code=201,
-             responses=problems(409), dependencies=[Depends(require_token)])
+             responses=problems(409))
 def create_memory(body: MemoryCreate):
     from ...agent import memory
     user_id = _user_id()
@@ -73,7 +71,7 @@ def create_memory(body: MemoryCreate):
 
 
 @router.patch("/{memory_id}", response_model=MemoryRecord,
-              responses=problems(409), dependencies=[Depends(require_token)])
+              responses=problems(409))
 def update_memory(memory_id: int, body: MemoryUpdate):
     from ...agent import memory
     user_id = _user_id()
@@ -84,7 +82,7 @@ def update_memory(memory_id: int, body: MemoryUpdate):
         raise _fail(exc)
 
 
-@router.delete("/{memory_id}", status_code=204, dependencies=[Depends(require_token)])
+@router.delete("/{memory_id}", status_code=204)
 def delete_memory(memory_id: int):
     from ...agent import memory
     if not memory.delete(_user_id(), memory_id):

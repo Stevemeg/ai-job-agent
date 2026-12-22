@@ -14,7 +14,7 @@ from backend.api.routers import rankings as rankings_router  # noqa: E402
 
 
 @pytest.fixture
-def client(tmp_path, monkeypatch, profile):
+def client(tmp_path, monkeypatch, profile, api_client):
     """TestClient with all data paths redirected to tmp_path."""
     profile_file = tmp_path / "candidate_profile.json"
     jobs_file = tmp_path / "jobs.json"
@@ -31,7 +31,7 @@ def client(tmp_path, monkeypatch, profile):
     monkeypatch.setattr(deps, "RANKED_FILE", ranked_file)
     monkeypatch.setattr(rankings_router, "RANKED_FILE", ranked_file)
 
-    return TestClient(app), tmp_path
+    return api_client(), tmp_path
 
 
 def test_healthz_reports_formula_version(client):
@@ -184,35 +184,32 @@ def test_the_agent_endpoints_need_a_database(client):
 
 
 def test_the_decision_endpoint_needs_a_database(client, monkeypatch):
-    monkeypatch.delenv("API_TOKEN", raising=False)
     c, _ = client
     r = c.post("/v1/applications/1/decision", json={"action": "approve", "version": 1})
     assert r.status_code == 503 and "DATABASE_URL" in r.json()["detail"]
 
 
-# ---- API_TOKEN ------------------------------------------------------------------------
+# ---- API_TOKEN (sessions: test_auth_db.py) --------------------------------------------
 
-MUTATING = {"POST", "PUT", "PATCH", "DELETE"}
-
-
-def test_every_mutating_route_requires_the_token(client, monkeypatch):
-    """Black-box: with API_TOKEN set, every POST/PUT/PATCH/DELETE route
-    answers 401 without the token -- including routes added later."""
+def test_every_route_requires_the_token(client, monkeypatch):
+    """Black-box: every route answers 401 without the token, reads
+    included, and including routes added later."""
     # The public API as OpenAPI describes it: stable across FastAPI versions
     # (0.165 no longer flattens included routers into app.routes).
     monkeypatch.setenv("API_TOKEN", "s3cret")
-    c, _ = client
+    c = TestClient(app)
     routes = [(method.upper(), path) for path, ops in app.openapi()["paths"].items()
-              for method in sorted(ops) if method.upper() in MUTATING]
+              for method in sorted(ops)]
     assert {p for _, p in routes} >= {
         "/v1/resumes", "/v1/profile", "/v1/rankings", "/v1/scans", "/v1/tracker/events",
-        "/v1/agent/runs", "/v1/applications/{application_id}/decision"}
+        "/v1/agent/runs", "/v1/applications/{application_id}/decision",
+        "/healthz", "/readyz", "/metrics", "/v1/auth/login", "/v1/auth/session"}
     for method, path in routes:
+        if path in ("/healthz", "/v1/auth/login"):         # the only open ones
+            continue
         url = path.replace("{application_id}", "1")
         r = c.request(method, url, json={})
         assert r.status_code == 401, (method, path, r.status_code)
-    # Reads never ask for it.
-    assert c.get("/v1/profile").status_code == 200
     assert c.get("/healthz").status_code == 200
 
 
@@ -233,20 +230,23 @@ def test_with_api_token_set_a_missing_or_wrong_token_is_401(client, monkeypatch,
 
 def test_with_the_right_token_the_request_goes_through(client, monkeypatch):
     monkeypatch.setenv("API_TOKEN", "s3cret")
-    c, _ = client
+    c = TestClient(app)
+    good = {"Authorization": "Bearer s3cret"}
     r = c.post("/v1/applications/1/decision", json={"action": "approve", "version": 1},
-               headers={"Authorization": "Bearer s3cret"})
+               headers=good)
     assert r.status_code == 503                      # past auth; no database here
-    assert c.get("/healthz").status_code == 200      # reads need no token
-    assert c.get("/v1/profile").status_code == 200
+    assert c.get("/healthz").status_code == 200      # needs no token
+    assert c.get("/v1/profile", headers=good).status_code == 200
 
 
-def test_without_api_token_nothing_is_checked(client, monkeypatch):
+@pytest.mark.parametrize("headers", [{}, {"Authorization": "Bearer "},
+                                     {"Authorization": "Bearer x"}])
+def test_without_api_token_nothing_passes(client, monkeypatch, headers):
+    """Fail closed: no credentials configured means no access, not an open API."""
     monkeypatch.delenv("API_TOKEN", raising=False)
-    c, _ = client
-    r = c.post("/v1/applications/1/decision", json={"action": "approve", "version": 1})
-    assert r.status_code == 503
-
+    c = TestClient(app)
+    for method, path in (("post", "/v1/agent/runs"), ("get", "/v1/profile")):
+        assert getattr(c, method)(path, headers=headers).status_code == 401
 
 
 # ---- Phase 8: the profile editor's API ------------------------------------------------

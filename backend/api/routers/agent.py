@@ -25,9 +25,6 @@ for the person to apply with.
   latest decision when its task died after the decision was applied (the
   error is on the application); it resumes where it stopped, exactly once.
   409 when nothing failed or it is being applied right now.
-
-Mutating endpoints need "Authorization: Bearer <API_TOKEN>" when API_TOKEN
-is set (backend/api/auth.py).
 """
 from __future__ import annotations
 
@@ -35,11 +32,10 @@ import json
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import FileResponse
 
 from ...services import ranking
-from ..auth import require_token
 from ..problems import ProblemError, problems
 from ..schemas import (AgentRunStatus, ApplicationDetail, ApplicationSummary,
                        DecisionAccepted, DecisionRequest)
@@ -70,7 +66,7 @@ def _db_unavailable(exc: Exception) -> HTTPException:
 # ---- runs -------------------------------------------------------------------------
 
 @router.post("/agent/runs", response_model=AgentRunStatus, status_code=202,
-             responses=problems(409, 503), dependencies=[Depends(require_token)])
+             responses=problems(409, 503))
 def start_agent_run():
     _require_queue()
     if ranking.load_profile_if_present() is None:
@@ -228,8 +224,7 @@ def download_artifact(application_id: int, kind: str):
 
 
 @router.post("/applications/{application_id}/decision", response_model=DecisionAccepted,
-             status_code=202, responses=problems(404, 409, 422, 503),
-             dependencies=[Depends(require_token)])
+             status_code=202, responses=problems(404, 409, 422, 503))
 def decide_application(application_id: int, body: DecisionRequest):
     """Record a decision on the version you reviewed and queue the worker
     task that applies it (one transaction). Nothing is sent or submitted:
@@ -254,7 +249,7 @@ def decide_application(application_id: int, body: DecisionRequest):
 
 @router.post("/applications/{application_id}/decision/retry",
              response_model=DecisionAccepted, status_code=202,
-             responses=problems(404, 409, 503), dependencies=[Depends(require_token)])
+             responses=problems(404, 409, 503))
 def retry_decision(application_id: int):
     """Re-drive the latest decision of an application whose decision task
     died after the decision was applied (e.g. Gmail was down while the

@@ -10,9 +10,7 @@ pytest.importorskip("fastapi")
 pytest.importorskip("sqlalchemy")
 pytest.importorskip("langgraph.checkpoint.postgres")
 
-from fastapi.testclient import TestClient          # noqa: E402
 
-from backend.api.app import app                    # noqa: E402
 from backend.database import corpus                # noqa: E402
 from backend.worker import Worker                  # noqa: E402
 
@@ -20,13 +18,13 @@ pytestmark = pytest.mark.db
 
 
 @pytest.fixture
-def api(agent_env, monkeypatch):
+def api(agent_env, monkeypatch, api_client):
     corpus.upsert_jobs([{"title": "AI Engineer", "company": "TestCo",
                          "location": "Bengaluru, India", "tags": [], "seniority": "Junior",
                          "clean_description": "Build RAG pipelines with FAISS and LLMs.",
                          "apply_link": "https://x/1", "source": "ats"}])
     monkeypatch.setenv("AGENT_MIN_SCORE", "0")
-    return TestClient(app)
+    return api_client()
 
 
 def test_post_runs_and_the_application_endpoints(api, agent_env):

@@ -1,9 +1,8 @@
 """Application-tracker endpoints over the Postgres events layer."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, HTTPException
 
-from ..auth import require_token
 from ..deps import load_profile
 from ..problems import problems
 from ..schemas import EventCreate, EventCreated, TrackedJob
@@ -34,8 +33,7 @@ def list_tracked_jobs():
     return get_tracked_jobs(user_id)
 
 
-@router.post("/events", response_model=EventCreated, status_code=201,
-             dependencies=[Depends(require_token)])
+@router.post("/events", response_model=EventCreated, status_code=201)
 def create_event(event: EventCreate):
     user_id = _user_id()
     from ...database.events import log_outcome
