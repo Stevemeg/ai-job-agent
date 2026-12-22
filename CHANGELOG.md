@@ -2,7 +2,7 @@
 
 All notable changes to this project. Format follows [Keep a Changelog](https://keepachangelog.com/); versions follow [SemVer](https://semver.org/) once releases begin.
 
-## [2.0.0] — 2026-12-02 · Always-On Agent
+## [2.0.0] — 2026-12-22 · Always-On Agent
 
 v2 turns the request-driven v1 pipeline into a durable, scheduled agent that
 stops for your approval before anything leaves the system. It never submits
