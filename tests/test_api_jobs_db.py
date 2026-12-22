@@ -1,5 +1,5 @@
-"""GET /v1/jobs, GET /v1/jobs/{id}, POST /v1/jobs/{id}/application
-against a real Postgres."""
+"""GET /v1/jobs, GET /v1/jobs/{id}, POST /v1/jobs/{id}/application and
+GET /v1/overview against a real Postgres."""
 import json
 import threading
 from pathlib import Path
@@ -285,9 +285,72 @@ def test_a_job_without_a_current_score_cannot_be_started(c):
     assert c.post("/v1/jobs/999999/application").status_code == 404
 
 
+# ---- the overview ------------------------------------------------------------------------
+def test_the_overview(c, agent_env, monkeypatch):
+    from backend.ops import heartbeat
+    monkeypatch.setenv("AGENT_DAILY_TOKEN_BUDGET", "1000000")
+    body = c.get("/v1/overview").json()
+    assert set(body["applications"].values()) == {0} and body["awaiting_approval"] == 0
+    assert (body["last_scan"]["state"], body["last_agent_run"]["state"]) == ("idle", "idle")
+    assert (body["worker"]["ok"], body["scheduler"]["ok"]) == (False, False)
+    assert body["queue"] == {"ok": True, "error": None, "due": 0, "deferred": 0,
+                             "running": 0, "lag_s": 0.0, "max_lag_s": 900.0}
+    assert (body["token_budget"]["budget"], body["token_budget"]["used_today"]) == (1000000, 0)
+
+    corpus.upsert_jobs([_job("AI Engineer"), _job("ML Engineer")])
+    monkeypatch.setenv("AGENT_MIN_SCORE", "0")
+    c.post("/v1/agent/runs")
+    worker = Worker(lease_s=30)
+    while worker.run_once() is not None:
+        pass
+    heartbeat.beat("h:1:w", "worker", state="idle")
+    heartbeat.beat("h:2:s", "scheduler", state="leader", is_leader=True)
+    body = c.get("/v1/overview").json()
+    assert body["awaiting_approval"] == body["applications"]["awaiting_approval"] == 2
+    assert body["last_agent_run"]["state"] == "done"
+    assert body["worker"]["ok"] and body["scheduler"]["leader"] == "h:2:s"
+
+
 def test_the_status_types_of_the_spec_are_the_databases():
     from typing import get_args
     from backend.api.schemas import ApplicationState, ApplicationStatus
     from backend.database.db import APPLICATION_STATUSES
     assert get_args(ApplicationStatus) == APPLICATION_STATUSES
     assert get_args(ApplicationState) == ("none", "any", *APPLICATION_STATUSES)
+
+
+# ---- failed decisions and follow-ups -----------------------------------------------------
+def test_failed_decisions_are_listed_until_they_are_retried(c, agent_env, monkeypatch):
+    from backend.integrations import gmail_auth
+    from test_agent_approval_db import JD_WITH_EMAIL, _draft
+    from test_decision_retry_db import kill_the_decision
+    from _fake_gmail import FakeGmailSession
+    mailbox = FakeGmailSession(agent_env.apps.parent / "mailbox.json")
+    monkeypatch.setenv("GMAIL_CREDENTIALS_FILE", str(agent_env.apps.parent / "client.json"))
+    monkeypatch.setattr(gmail_auth, "authorized_session", lambda: mailbox)
+    assert c.get("/v1/decisions/failed").json() == []
+    app_id, _ = _draft(agent_env, monkeypatch, jd=JD_WITH_EMAIL)
+    made = kill_the_decision(agent_env, app_id, monkeypatch)
+    [failed] = c.get("/v1/decisions/failed").json()
+    assert (failed["application_id"], failed["decision"], failed["task_id"]) == (
+        app_id, "approve", made["task_id"])
+    assert failed["error"] and failed["title"] and failed["company"]
+    assert c.post(f"/v1/applications/{app_id}/decision/retry").status_code == 202
+    assert c.get("/v1/decisions/failed").json() == []
+
+
+def test_follow_ups_that_are_due_are_listed_with_their_draft(c, agent_env):
+    corpus.upsert_jobs([_job("AI Engineer"), _job("ML Engineer")])
+    _rank()
+    ids = [c.post(f"/v1/jobs/{j['id']}/application").json()["application_id"]
+           for j in c.get("/v1/jobs").json()["items"]]
+    assert c.get("/v1/follow-ups/due").json() == []
+    with agent_env.pg.begin() as conn:
+        conn.execute(text("UPDATE applications SET follow_up_due = true"))
+        conn.execute(text("INSERT INTO application_actions (application_id, action, status, "
+                          "external_id) VALUES (:i, 'gmail_follow_up', 'done', 'draft-1')"),
+                     {"i": ids[0]})
+    due = {a["id"]: a for a in c.get("/v1/follow-ups/due").json()}
+    assert set(due) == set(ids) and all(a["follow_up_due"] for a in due.values())
+    assert due[ids[0]]["follow_up_draft"]["external_id"] == "draft-1"
+    assert due[ids[1]]["follow_up_draft"] is None

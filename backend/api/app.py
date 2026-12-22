@@ -30,8 +30,8 @@ from . import openapi, problems
 from .auth import check_settings, require_auth
 from .limits import BodyLimitMiddleware
 from .problems import ProblemError
-from .routers import (agent, analysis, auth, jobs, ltr, memories, profile, rankings, scans,
-                      tracker)
+from .routers import (agent, analysis, auth, jobs, ltr, memories, overview, profile,
+                      rankings, scans, tracker)
 from .schemas import Liveness, Readiness
 
 
@@ -65,6 +65,7 @@ app.add_middleware(BodyLimitMiddleware)
 app.openapi = lambda: openapi.build(app)
 
 app.include_router(auth.router, prefix="/v1")
+app.include_router(overview.router, prefix="/v1")
 app.include_router(profile.router, prefix="/v1")
 app.include_router(analysis.router, prefix="/v1")
 app.include_router(rankings.router, prefix="/v1")

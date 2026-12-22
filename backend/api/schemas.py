@@ -416,6 +416,82 @@ class ApplicationRetried(BaseModel):
     retry: int                     # 1 for the first retry
 
 
+class FailedDecision(BaseModel):
+    """A decision whose task died after it was applied."""
+    application_id: int
+    title: str
+    company: str                   # the name to show
+    status: str
+    error: Optional[str] = None
+    version: int
+    approval_id: int
+    decision: str                  # approve | decline | edit | expire
+    application_version: int       # the version it was made on
+    task_id: int                   # the task that died
+
+
+class FollowUpDraft(BaseModel):
+    status: str                    # pending | done | failed
+    external_id: Optional[str] = None       # the Gmail draft id
+    message_id: Optional[str] = None
+
+
+class FollowUpDue(ApplicationSummary):
+    follow_up_draft: Optional[FollowUpDraft] = None
+
+
+# ---- overview -----------------------------------------------------------------
+
+class QueueHealth(BaseModel):
+    ok: bool                       # the lag is acceptable
+    error: Optional[str] = None
+    due: Optional[int] = None      # waiting and ready to run
+    deferred: Optional[int] = None  # waiting for their time
+    running: Optional[int] = None
+    lag_s: Optional[float] = None  # how long the oldest due task has waited
+    max_lag_s: Optional[float] = None
+
+
+class WorkerHealth(BaseModel):
+    ok: bool
+    error: Optional[str] = None
+    alive: Optional[int] = None
+    newest_age_s: Optional[float] = None    # since the latest heartbeat
+    max_age_s: Optional[float] = None
+
+
+class SchedulerHealth(BaseModel):
+    ok: bool                       # one of them is the leader
+    error: Optional[str] = None
+    alive: Optional[int] = None
+    leader: Optional[str] = None
+    age_s: Optional[float] = None
+    max_age_s: Optional[float] = None
+
+
+class TokenBudget(BaseModel):
+    ok: bool
+    error: Optional[str] = None
+    budget: Optional[int] = None   # None: no daily budget
+    used_today: Optional[int] = None
+    remaining: Optional[int] = None
+    exhausted: Optional[bool] = None
+    waiting_tasks: Optional[int] = None
+    day_start: Optional[datetime] = None
+    resets_at: Optional[datetime] = None
+
+
+class Overview(BaseModel):
+    applications: dict[ApplicationStatus, int]      # every status, zeros included
+    awaiting_approval: int
+    last_scan: ScanStatus
+    last_agent_run: AgentRunStatus
+    queue: QueueHealth
+    worker: WorkerHealth
+    scheduler: SchedulerHealth
+    token_budget: TokenBudget
+
+
 # ---- agent memory (Phase 6) ---------------------------------------------------
 
 MemoryKind = Literal["company_avoid", "title_avoid", "company_prefer", "title_prefer",

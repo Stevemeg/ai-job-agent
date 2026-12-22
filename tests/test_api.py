@@ -384,3 +384,13 @@ def test_only_http_links_leave_the_api(value, expected):
     assert http_link(value) == expected
     assert with_safe_links({"job": [{"apply_link": value, "title": "x"}]}) == {
         "job": [{"apply_link": expected, "title": "x"}]}
+
+
+def test_the_new_reads_need_a_database(client):
+    c, _ = client
+    for method, path in (("get", "/v1/jobs"), ("get", "/v1/jobs/1"),
+                         ("post", "/v1/jobs/1/application"), ("get", "/v1/overview"),
+                         ("post", "/v1/applications/1/retry"), ("get", "/v1/decisions/failed"),
+                         ("get", "/v1/follow-ups/due")):
+        r = getattr(c, method)(path)
+        assert r.status_code == 503 and "DATABASE_URL" in r.json()["detail"], path

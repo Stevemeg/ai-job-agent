@@ -40,7 +40,8 @@ from ..deps import needs_database
 from ..links import with_safe_links
 from ..problems import ProblemError, problems
 from ..schemas import (AgentRunStatus, ApplicationDetail, ApplicationRetried,
-                       ApplicationSummary, DecisionAccepted, DecisionRequest)
+                       ApplicationSummary, DecisionAccepted, DecisionRequest,
+                       FailedDecision, FollowUpDue)
 
 router = APIRouter(tags=["agent"])
 
@@ -251,6 +252,24 @@ def retry_application(application_id: int):
             raise HTTPException(404, str(exc)) from None
         except store.NotFailed as exc:
             raise HTTPException(409, str(exc)) from None
+
+
+@router.get("/decisions/failed", response_model=list[FailedDecision], responses=problems(503))
+def list_failed_decisions(limit: int = Query(50, ge=1, le=500)):
+    """Decisions that could not be carried out, newest first: retry one with
+    POST /v1/applications/{application_id}/decision/retry."""
+    from ...agent import decisions
+    with needs_database("Decisions are kept in the database"):
+        return decisions.failed_decisions(limit)
+
+
+@router.get("/follow-ups/due", response_model=list[FollowUpDue], responses=problems(503))
+def list_follow_ups_due():
+    """Applications sent AGENT_FOLLOW_UP_DAYS ago without a logged reply,
+    oldest first, with the follow-up email's draft if there is one."""
+    from ...agent import followups
+    with needs_database("Follow-ups are kept in the database"):
+        return followups.list_follow_ups_due()
 
 
 @router.post("/applications/{application_id}/decision", response_model=DecisionAccepted,
