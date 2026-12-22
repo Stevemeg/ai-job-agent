@@ -405,9 +405,54 @@ def get_artifacts(application_id: int) -> list[dict]:
 
 
 def application_task(application_id: int) -> dict | None:
+    """The latest task that drafts this application: the original one, or
+    the last retry (retry_application)."""
     from .. import taskqueue
     init_db()
     with get_engine().connect() as conn:
-        task_id = conn.execute(text("SELECT id FROM tasks WHERE idempotency_key = :k"),
-                               {"k": application_idempotency_key(application_id)}).scalar()
+        task_id = conn.execute(text(
+            "SELECT id FROM tasks WHERE idempotency_key = :k "
+            "OR idempotency_key LIKE :retries ORDER BY id DESC LIMIT 1"),
+            {"k": application_idempotency_key(application_id),
+             "retries": retry_idempotency_key(application_id, "%")}).scalar()
     return taskqueue.get_task(task_id) if task_id is not None else None
+
+
+# --------------------------------------------------------------------------
+# re-driving a draft that failed
+# --------------------------------------------------------------------------
+class NotFailed(RuntimeError):
+    """retry_application() on an application that did not fail."""
+
+
+def retry_idempotency_key(application_id: int, n: int | str) -> str:
+    return f"{application_idempotency_key(application_id)}:retry:{n}"
+
+
+def retry_application(application_id: int) -> dict:
+    """Queue one more "application" task for a `failed` application: its
+    graph resumes at the step that failed (checkpoint.run_thread), so a
+    finished LLM call is not repeated. The status becomes `queued` in the
+    same transaction and the row is locked first, so of two retries at once
+    the second finds nothing failed. Raises ApplicationNotFound or
+    NotFailed."""
+    from .. import taskqueue
+    init_db()
+    with get_engine().begin() as conn:
+        app = conn.execute(_LOCK_APPLICATION, {"id": application_id}).mappings().first()
+        if app is None:
+            raise ApplicationNotFound(f"No application {application_id}.")
+        if app["status"] != "failed":
+            raise NotFailed(f"Only a failed application can be retried; application "
+                            f"{application_id} is {app['status']}.")
+        n = 1 + conn.execute(text(
+            "SELECT COALESCE(MAX(CAST(payload ->> 'retry' AS INTEGER)), 0) FROM tasks "
+            "WHERE kind = :kind AND payload ->> 'application_id' = :id"),
+            {"kind": APPLICATION_KIND, "id": str(application_id)}).scalar()
+        conn.execute(text("UPDATE applications SET status = 'queued', error = NULL, "
+                          "updated_at = now() WHERE id = :id"), {"id": application_id})
+        task_id = taskqueue.enqueue(
+            APPLICATION_KIND, {"application_id": application_id, "retry": n},
+            idempotency_key=retry_idempotency_key(application_id, n),
+            max_attempts=APPLICATION_MAX_ATTEMPTS, conn=conn)
+    return {"application_id": application_id, "task_id": task_id, "retry": n}

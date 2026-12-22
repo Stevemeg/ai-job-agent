@@ -413,6 +413,9 @@ def run_application_task(payload: dict, ctx: Any = None) -> dict:
     from .checkpoint import run_thread, thread_lock
     application_id = int(payload["application_id"])
     with thread_lock(application_id):
+        if payload.get("retry"):
+            # A re-driven failure resumes past `load`, which sets this.
+            store.set_status(application_id, "drafting", only_if_not_done=True)
         final = run_thread(build_application_graph(ctx),
                            store.application_thread(application_id),
                            {"application_id": application_id})

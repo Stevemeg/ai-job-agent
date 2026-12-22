@@ -410,6 +410,12 @@ class DecisionAccepted(BaseModel):
     retry: Optional[int] = None    # Phase 8: the retry number, for a re-driven decision
 
 
+class ApplicationRetried(BaseModel):
+    application_id: int
+    task_id: int                   # the "application" task drafting it again
+    retry: int                     # 1 for the first retry
+
+
 # ---- agent memory (Phase 6) ---------------------------------------------------
 
 MemoryKind = Literal["company_avoid", "title_avoid", "company_prefer", "title_prefer",

@@ -36,10 +36,11 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import FileResponse, JSONResponse
 
 from ...services import ranking
+from ..deps import needs_database
 from ..links import with_safe_links
 from ..problems import ProblemError, problems
-from ..schemas import (AgentRunStatus, ApplicationDetail, ApplicationSummary,
-                       DecisionAccepted, DecisionRequest)
+from ..schemas import (AgentRunStatus, ApplicationDetail, ApplicationRetried,
+                       ApplicationSummary, DecisionAccepted, DecisionRequest)
 
 router = APIRouter(tags=["agent"])
 
@@ -234,6 +235,22 @@ def download_artifact(application_id: int, kind: str):
                                                          "application/octet-stream"),
                         filename=f"application-{application_id}-{path.name}",
                         headers={"X-Artifact-SHA256": artifact["sha256"]})
+
+
+@router.post("/applications/{application_id}/retry", response_model=ApplicationRetried,
+             status_code=202, responses=problems(404, 409, 503))
+def retry_application(application_id: int):
+    """Draft again after a failure, from the last checkpoint: LLM calls that
+    finished are not repeated. 409 unless the application is `failed` (a
+    failed decision has its own retry)."""
+    from ...agent import store
+    with needs_database("Applications are kept in the database"):
+        try:
+            return store.retry_application(application_id)
+        except store.ApplicationNotFound as exc:
+            raise HTTPException(404, str(exc)) from None
+        except store.NotFailed as exc:
+            raise HTTPException(409, str(exc)) from None
 
 
 @router.post("/applications/{application_id}/decision", response_model=DecisionAccepted,
