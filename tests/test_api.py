@@ -307,3 +307,18 @@ def test_profile_editor_puts_need_the_token_and_a_profile(saving, monkeypatch, t
     monkeypatch.setattr(deps, "PROFILE_FILE", tmp_path / "none.json")
     assert c.put("/v1/profile/experience", json=[],
                  headers={"Authorization": "Bearer s3cret"}).status_code == 404
+
+
+# ---- apply links -------------------------------------------------------------------------
+@pytest.mark.parametrize("value, expected", [
+    ("https://jobs.example.com/1?a=b#c", "https://jobs.example.com/1?a=b#c"),
+    ("HTTP://jobs.example.com", "HTTP://jobs.example.com"), ("  https://x.example ", "https://x.example"),
+    ("javascript:alert(1)", None), ("java\nscript:alert(1)", None), ("data:text/html,x", None),
+    ("//evil.example", None), ("https:evil.example", None), ("https:///x", None),
+    ("https://a.example/\n.evil", None), ("ftp://x.example", None), ("", None), (None, None),
+    (7, None)])
+def test_only_http_links_leave_the_api(value, expected):
+    from backend.api.links import http_link, with_safe_links
+    assert http_link(value) == expected
+    assert with_safe_links({"job": [{"apply_link": value, "title": "x"}]}) == {
+        "job": [{"apply_link": expected, "title": "x"}]}

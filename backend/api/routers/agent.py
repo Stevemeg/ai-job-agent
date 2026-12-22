@@ -33,9 +33,10 @@ from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from ...services import ranking
+from ..links import with_safe_links
 from ..problems import ProblemError, problems
 from ..schemas import (AgentRunStatus, ApplicationDetail, ApplicationSummary,
                        DecisionAccepted, DecisionRequest)
@@ -135,7 +136,8 @@ def _detail(app: dict) -> dict:
     packet_artifact = next((a for a in rows if a["kind"] == "packet"), None)
     if packet_artifact is not None:
         try:
-            packet = json.loads(Path(packet_artifact["path"]).read_text(encoding="utf-8"))
+            packet = with_safe_links(json.loads(
+                Path(packet_artifact["path"]).read_text(encoding="utf-8")))
         except (OSError, ValueError):
             packet = None                  # the file is gone; the artifact row says so
     return {**app, "artifacts": artifacts, "validator": validator, "task": task_info,
@@ -217,6 +219,17 @@ def download_artifact(application_id: int, kind: str):
     if not path.is_file():
         raise HTTPException(404, f"The {kind} file for application {application_id} "
                                  "is no longer on disk.")
+    if kind == "packet":
+        # The one file with a link in it: the same rule as for a response. A
+        # packet with a bad link is not the stored file, so it has no SHA-256.
+        try:
+            packet = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError:
+            packet = None
+        if with_safe_links(packet) != packet:
+            return JSONResponse(with_safe_links(packet), headers={
+                "Content-Disposition":
+                    f'attachment; filename="application-{application_id}-{path.name}"'})
     return FileResponse(path, media_type=MEDIA_TYPES.get(path.suffix.lower(),
                                                          "application/octet-stream"),
                         filename=f"application-{application_id}-{path.name}",

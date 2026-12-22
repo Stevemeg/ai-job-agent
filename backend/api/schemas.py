@@ -7,6 +7,8 @@ from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
+from .links import HttpLink
+
 
 # ---- meta --------------------------------------------------------------------
 
@@ -148,7 +150,7 @@ class RankedJob(BaseModel):
     strong_matches: list[str] = Field(default_factory=list)
     likely_matches: list[Any] = Field(default_factory=list)
     missing_skills: list[str] = Field(default_factory=list)
-    apply_link: Optional[str] = None
+    apply_link: HttpLink = None    # http(s) only, here and everywhere (api/links.py)
 
 
 # ---- scans --------------------------------------------------------------------
@@ -244,7 +246,7 @@ class ApplicationSummary(BaseModel):
     company: str                   # the ATS board slug (the corpus key)
     company_display: Optional[str] = None   # Phase 7: the name letters use
     location: Optional[str] = None
-    apply_link: Optional[str] = None
+    apply_link: HttpLink = None
     # queued | drafting | awaiting_approval | approved | declined | expired |
     # ready_to_apply | email_drafted | failed
     status: str
@@ -398,7 +400,7 @@ class TrackedJob(BaseModel):
     company: str
     title: str
     status: str                    # ... | approved | declined | expired
-    apply_link: Optional[str] = None
+    apply_link: HttpLink = None
     match_score: Optional[float] = None
     last_activity: Any
     history: list[TrackedEvent]
