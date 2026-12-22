@@ -16,10 +16,19 @@
 
 - **Outcome logging at scale** — applying to ranked jobs and logging results via `log_outcome_cli`; this is the prerequisite for everything in "learning" below
 
+## ✅ v2.0 — "Always-On Agent"
+
+v2 turns the request-driven v1 pipeline into a durable, scheduled agent. It has a LangGraph graph with a Postgres checkpointer, a Postgres-backed task queue, APScheduler scans (`Asia/Kolkata`), and the corpus in `canonical_jobs`. It also has a human approval gate via `interrupt()`, and approval decisions are logged as events automatically, which replaces manual outcome logging for anything the agent surfaces. v2 **never submits applications** (it writes Gmail drafts only), so it replaces the "Auto-apply agent" idea under *Future* below.
+
+- **Plan and acceptance criteria:** [V2_PLAN.md](V2_PLAN.md), phases 0–8
+- **Architecture and guardrails:** [ADR-001](adr/ADR-001-v2-always-on-architecture.md)
+- **Branch:** `v2-always-on` · **Done:** phases 0–8 (hardening and release included) · **Release:** v2.0.0 ([CHANGELOG](../CHANGELOG.md), [release audit](RELEASE_AUDIT_V2.md))
+- **Next:** fewer false review flags (forward-looking sentences, skills a project implies), a live Gmail run, a login for the UI
+
 ## 📋 Planned — v1.1
 
 1. ~~**Test suite**~~ — ✅ done: 49 pytest cases (analysis, validator, tracker, taxonomy, regressions) wired into CI. Still to grow: parser tests over diverse resume fixtures, matcher integration tests
-2. **Parser upgrades** — experience & certification extraction; project-boundary fix (the known bleed bug parse-confidence already flags)
+2. **Parser upgrades** — ~~experience extraction~~ (done in v2 Phase 8); certification extraction; project-boundary fix (the known bleed bug parse-confidence already flags)
 3. ~~**FastAPI service layer**~~ — ✅ done: 13 `/v1` endpoints with contract tests ([API.md](API.md)). Still to add: document-generation endpoints (need Ollama + async jobs), auth
 4. ~~**Application tracker UI**~~ — ✅ done: dashboard Tracker tab (funnel, logging with notes, timeline) over the existing events table
 5. **Corpus growth** — more Greenhouse/Ashby slugs; Adzuna API; Lever re-enable per verified slug
@@ -30,7 +39,7 @@
 - **Learning-to-rank** — replace hand-tuned weights (0.40/0.30/0.20/0.10) with a model trained on outcome events; needs ~50+ real outcomes; events schema was designed for this from day one
 - **Multi-domain taxonomies** — skill databases + role archetypes for mechanical/civil/electrical/HR/marketing/finance (architecture is data-driven; this is content work, not code work)
 - **Multi-user SaaS** — profiles to Postgres, auth, per-user ranking caches, precomputed corpus embeddings
-- **Auto-apply agent** — browser agent fills ATS forms with tailored documents behind a mandatory human-review gate
+- ~~**Auto-apply agent** — browser agent fills ATS forms with tailored documents behind a mandatory human-review gate~~ — **superseded by v2**: the agent never submits applications (approval gate + Gmail drafts only; see [ADR-001](adr/ADR-001-v2-always-on-architecture.md))
 
 ## Long-Term Vision
 

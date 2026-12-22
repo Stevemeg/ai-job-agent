@@ -21,7 +21,12 @@ BULLET_RE = re.compile(
     r')')
 
 SECTION_HEADERS = ("certification", "certificate", "education", "experience",
-                   "skills", "achievements", "awards", "publications")
+                   "skills", "achievements", "awards", "publications",
+                   # Phase 8: experience sections under other names end the
+                   # projects too (an INTERNSHIPS section after PROJECTS was
+                   # read as one more project).
+                   "work experience", "professional experience", "internship",
+                   "internship experience", "employment", "work history")
 
 
 def _is_bullet(line):

@@ -1,18 +1,24 @@
-"""Resume upload/parse + profile CRUD. Thin adapters only."""
+"""Resume upload/parse + profile CRUD. Thin adapters only.
+
+Phase 8: the profile carries `experience` (jobs and internships), and
+PUT /v1/profile/education and PUT /v1/profile/experience replace just that
+list -- the API side of the profile editor. Every PUT needs the API_TOKEN
+when one is set."""
 from __future__ import annotations
 
 import tempfile
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, UploadFile
 
+from ..auth import require_token
 from ..deps import load_profile
-from ..schemas import ParseResult, Profile
+from ..schemas import Education, Experience, ParseResult, Profile
 
 router = APIRouter(tags=["profile"])
 
 
-@router.post("/resumes", response_model=ParseResult)
+@router.post("/resumes", response_model=ParseResult, dependencies=[Depends(require_token)])
 async def upload_resume(file: UploadFile):
     """Parse a resume PDF. Saves the profile (backing up any existing one)
     and returns it with parse-confidence so clients can drive a review step."""
@@ -47,10 +53,34 @@ def get_profile():
     return load_profile()
 
 
-@router.put("/profile", response_model=Profile)
+@router.put("/profile", response_model=Profile, dependencies=[Depends(require_token)])
 def put_profile(profile: Profile):
     """Save a user-corrected profile (the API equivalent of Review & Edit)."""
     from ...resume_parser.api import save_profile
     data = profile.model_dump()
     save_profile(data)
     return data
+
+
+def _replace(key: str, items: list) -> dict:
+    from ...resume_parser.api import save_profile
+    profile = load_profile()                       # 404 before any resume
+    profile[key] = [item.model_dump() for item in items]
+    save_profile(profile)                          # every other key as it was
+    return profile
+
+
+@router.put("/profile/education", response_model=Profile,
+            dependencies=[Depends(require_token)])
+def put_education(education: list[Education]):
+    """Replace the profile's education entries (add one, correct one)."""
+    return _replace("education", education)
+
+
+@router.put("/profile/experience", response_model=Profile,
+            dependencies=[Depends(require_token)])
+def put_experience(experience: list[Experience]):
+    """Replace the profile's jobs and internships ({title, company, dates,
+    location, bullets}). The drafting prompts, the validators and the claim
+    verifier read them; the resume renders them as written."""
+    return _replace("experience", experience)

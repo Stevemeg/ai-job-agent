@@ -2,6 +2,51 @@
 
 All notable changes to this project. Format follows [Keep a Changelog](https://keepachangelog.com/); versions follow [SemVer](https://semver.org/) once releases begin.
 
+## [2.0.0] — 2026-12-02 · Always-On Agent
+
+v2 turns the request-driven v1 pipeline into a durable, scheduled agent that
+stops for your approval before anything leaves the system. It never submits
+an application and never sends an email. Architecture: [ADR-001](docs/adr/ADR-001-v2-always-on-architecture.md);
+phases and acceptance criteria: [V2_PLAN.md](docs/V2_PLAN.md); self-audit:
+[RELEASE_AUDIT_V2.md](docs/RELEASE_AUDIT_V2.md).
+
+### Added
+- **Data layer (Phase 1):** collectors upsert into `canonical_jobs` (posting ids, content hashes, first/last seen); ranking reads the corpus from Postgres with the JSON fallback intact; idempotent migrations for every schema change.
+- **Durable worker (Phase 2):** a Postgres task queue (`SKIP LOCKED` claims, leases with heartbeats, retries with backoff, idempotency and concurrency keys) and `python -m backend.worker`; ranking runs as a task, the single writer of `ranked_jobs.json`. Kill-tested.
+- **Scheduled incremental scans (Phase 3):** `python -m backend.scheduler` (APScheduler, `Asia/Kolkata`, leader by advisory lock) queues one scan per slot; only new or changed jobs are re-scored (`job_scores` cache keyed on a scoring fingerprint).
+- **Agent graphs (Phase 4):** LangGraph with a Postgres checkpointer: a run graph (refresh ranking, triage, dispatch) and one application graph per job (requirements, tailored resume, cover letter, validation, rendering). A crash resumes at the node it died in.
+- **Approval gate and execution (Phase 5):** `interrupt()` after drafting; approve, edit (re-validated) or decline from the Streamlit Inbox or `POST /v1/applications/{id}/decision`; approval builds a packet and at most one Gmail **draft**, exactly once (deterministic Message-ID, kill-tested); decisions log events; undecided drafts expire.
+- **Memory and follow-ups (Phase 6):** preferences learned from decisions steer triage only; an `applied` event schedules a follow-up draft; one cover-letter validator for every letter; seven verified India ATS boards; the learning-to-rank export.
+- **Draft quality (Phase 7):** Groq `openai/gpt-oss-120b` with reasoning effort low; rate limits defer instead of failing, under a shared tokens-per-minute limiter; normalized validators that compare numbers by value; the claim verifier with its deterministic quote guard; prompts that state education and experience; company display names.
+- **Hardening (Phase 8):**
+  - The claim guard also checks the claim's own names (a real quote no longer saves "sub-second latency with Kafka"), and an elided quote must come from one evidence item.
+  - The letter prompt forbids unsupported adjectives and superlatives (on the same five jobs: unsupported letter claims 32 → 19, adjective claims 15 → 0).
+  - Ordinary action verbs ("Provided" and 178 others: 179 audited verbs) are no longer flagged as tools; letter flags the job description names are categorized `jd_term` and listed apart in the Inbox.
+  - The resume parser extracts work experience and internships; the profile editor (Review & Edit, `PUT /v1/profile/education`, `PUT /v1/profile/experience`) adds or corrects education and experience; prompts, validators, the verifier and the rendered resume use them.
+  - `GET /readyz` (database, a worker heartbeat, a scheduler leader, queue lag) next to the `GET /healthz` liveness probe; worker and scheduler heartbeats; compose healthchecks for every service.
+  - JSON logs carrying `task_id` / `application_id` / `thread_id`; `GET /metrics` in Prometheus text (queue depth and lag, task durations, LLM tokens by step and provider, deferrals, the needs_review rate); every LLM call's tokens in `llm_usage`.
+  - `AGENT_DAILY_TOKEN_BUDGET`: over budget, agent work is deferred to the next day, not failed.
+  - A daily `maintenance` task (and `python -m backend.ops.retention --dry-run`) prunes old tasks, finished threads' checkpoints (keeping the latest), stale job scores, usage rows and heartbeats.
+  - `POST /v1/applications/{id}/decision/retry` and the Inbox's Retry re-drive a decision that died after it was applied, exactly once (kill-tested).
+
+### Changed
+- The API runs through `python -m backend.api` (the image's and compose's command); logs are JSON by default (`LOG_FORMAT=text` for the old format).
+- Docker Compose runs the worker and the scheduler too, requires `API_TOKEN`, and publishes the API, the UI and the database on `127.0.0.1` only.
+- `PUT /v1/profile` keeps `experience`; the Review & Edit form edits every education entry and keeps profile keys it doesn't show.
+- `resume_parser.api` loads PyMuPDF and pandas only to parse a PDF.
+
+### Fixed
+- An INTERNSHIPS / WORK EXPERIENCE section after PROJECTS was read as one more project.
+- Saving Review & Edit dropped every education entry but the first.
+
+### Security
+- The API refuses to listen beyond localhost without `API_TOKEN` (the launcher exits 2; a direct `uvicorn --host` run fails at startup).
+- Logs and stored task errors mask `GROQ_API_KEY`, `API_TOKEN`, the database password, the Gmail access and refresh tokens and the OAuth client secret, plus bearer tokens and Groq / Google token shapes.
+- `API_TOKEN` guards every mutating endpoint (Phase 5); the Gmail wrapper cannot send.
+
+### Not changed
+- Scoring and ranking outputs (`FORMULA_VERSION` 1), every existing API contract (all changes are additive), and the DB-less Streamlit demo.
+
 ## [1.0.0] — 2026-07-13
 
 First stable release. Everything below shipped between 0.4.0 and 1.0.0.

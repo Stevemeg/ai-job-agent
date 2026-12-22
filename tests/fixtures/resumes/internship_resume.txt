@@ -1,0 +1,33 @@
+TEST CANDIDATE
+test.candidate@example.com | +91 90000 00000
+SUMMARY
+Final-year Information Science student building retrieval and vision systems.
+EDUCATION
+B.E. Information Science | Example Institute of Technology
+2022 - 2026 | CGPA 8.2
+EXPERIENCE
+Machine Learning Intern | Acme Analytics Pvt. Ltd.
+Jun 2025 – Aug 2025 | Bengaluru
+• Built a ticket classification service in Python and FastAPI that tagged 12,000+ support
+tickets.
+• Reduced manual triage time by 30% with a confidence threshold and a review queue.
+Data Science Intern, Beta Labs — Remote
+Jan 2025 - Mar 2025
+• Cleaned and analysed survey data with Pandas and built dashboards in Streamlit.
+PROJECTS
+Medical AI Copilot (RAG-based Clinical Assistant)
+Oct 2025 – Nov 2025
+• Designed and deployed a Retrieval-Augmented Generation (RAG) system for clinical Q&A.
+• Implemented semantic retrieval using Sentence Transformers + FAISS, indexing 2,500+ medical documents.
+Diabetic Retinopathy Detection
+• Built a two-stage deep learning pipeline using EfficientNetB0 (90%+ accuracy).
+INTERNSHIPS
+Gamma Robotics
+Computer Vision Intern
+May 2024 - July 2024
+- Labelled 5,000 images for a defect detector.
+- Trained a baseline detector and reported its precision.
+SKILLS
+Python, FastAPI, Pandas, Streamlit, FAISS, Sentence Transformers, Git
+CERTIFICATIONS
+Machine Learning Specialization

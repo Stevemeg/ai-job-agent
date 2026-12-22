@@ -5,18 +5,41 @@ Run from project root:
     uvicorn backend.api.app:app --reload
 Interactive docs at http://localhost:8000/docs (auto-generated).
 
+Auth: with API_TOKEN set, every mutating endpoint needs "Authorization:
+Bearer <API_TOKEN>" (backend/api/auth.py). Without it the API is open, so
+it refuses to listen beyond localhost without API_TOKEN (Phase 8,
+backend/api/bind.py): `python -m backend.api --host 0.0.0.0` exits 2, and
+so does `uvicorn ... --host 0.0.0.0` at startup.
+
 Versioning: everything under /v1 from day one. Score-formula changes bump
 `formula_version` here so clients can detect scoring regime changes -- the
 events table snapshots scores for the same reason.
 """
 from __future__ import annotations
 
+import os
+import sys
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 
 from ..version import __version__, FORMULA_VERSION
-from .routers import analysis, profile, rankings, tracker
+from .routers import agent, analysis, ltr, memories, profile, rankings, scans, tracker
+
+@asynccontextmanager
+async def _lifespan(_app):
+    """Refuse to serve a non-localhost --host without API_TOKEN (a direct
+    `uvicorn backend.api.app:app --host ...` run; `python -m backend.api`
+    checks before it starts uvicorn)."""
+    from .bind import host_from_argv, refusal
+    problem = refusal(host_from_argv(sys.argv, os.environ))
+    if problem:
+        raise RuntimeError(problem)
+    yield
+
 
 app = FastAPI(
+    lifespan=_lifespan,
     title="Universal AI Job Agent API",
     version=__version__,
     description=(
@@ -28,11 +51,38 @@ app = FastAPI(
 app.include_router(profile.router, prefix="/v1")
 app.include_router(analysis.router, prefix="/v1")
 app.include_router(rankings.router, prefix="/v1")
+app.include_router(scans.router, prefix="/v1")
 app.include_router(tracker.router, prefix="/v1")
+app.include_router(agent.router, prefix="/v1")
+app.include_router(memories.router, prefix="/v1")
+app.include_router(ltr.router, prefix="/v1")
 
 
 @app.get("/healthz", tags=["meta"])
 def healthz():
-    """Liveness probe + version info for clients."""
+    """Liveness probe + version info for clients (no database call)."""
     return {"status": "ok", "version": __version__,
             "formula_version": FORMULA_VERSION}
+
+
+@app.get("/readyz", tags=["meta"])
+def readyz():
+    """Readiness of the always-on agent (Phase 8, backend/ops/health.py):
+    the database answers, a worker beat within 2 minutes, a scheduler holds
+    the leader lock, and the queue's lag is under READY_MAX_QUEUE_LAG_S;
+    plus the daily token budget as detail. 200 when ready, else 503, with
+    every check either way."""
+    from fastapi.responses import JSONResponse
+    from ..ops.health import readiness
+    ready, report = readiness()
+    return JSONResponse(report, status_code=200 if ready else 503)
+
+
+@app.get("/metrics", tags=["meta"])
+def metrics():
+    """Prometheus text format (Phase 8, backend/ops/metrics.py): queue
+    depth, task durations, LLM tokens by step and provider, rate-limit and
+    budget deferrals, the needs_review rate, process heartbeats."""
+    from fastapi.responses import PlainTextResponse
+    from ..ops.metrics import CONTENT_TYPE, render
+    return PlainTextResponse(render(), media_type=CONTENT_TYPE)
