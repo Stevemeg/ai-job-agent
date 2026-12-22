@@ -40,7 +40,7 @@ from fastapi.responses import FileResponse
 
 from ...services import ranking
 from ..auth import require_token
-from ..problems import ProblemError
+from ..problems import ProblemError, problems
 from ..schemas import (AgentRunStatus, ApplicationDetail, ApplicationSummary,
                        DecisionAccepted, DecisionRequest)
 
@@ -70,7 +70,7 @@ def _db_unavailable(exc: Exception) -> HTTPException:
 # ---- runs -------------------------------------------------------------------------
 
 @router.post("/agent/runs", response_model=AgentRunStatus, status_code=202,
-             dependencies=[Depends(require_token)])
+             responses=problems(409, 503), dependencies=[Depends(require_token)])
 def start_agent_run():
     _require_queue()
     if ranking.load_profile_if_present() is None:
@@ -90,8 +90,9 @@ def start_agent_run():
     return run_graph.agent_run_status(task)
 
 
-@router.get("/agent/runs/latest", response_model=AgentRunStatus)
-def latest_agent_run():
+@router.get("/agent/runs/latest", response_model=AgentRunStatus,
+            responses=problems(503))
+def get_latest_agent_run():
     _require_queue()
     from sqlalchemy.exc import SQLAlchemyError
     from ...agent import run_graph
@@ -158,7 +159,8 @@ def _documents(application_id: int) -> dict | None:
         return None
 
 
-@router.get("/applications", response_model=list[ApplicationSummary])
+@router.get("/applications", response_model=list[ApplicationSummary],
+            responses=problems(503))
 def list_applications(status: Optional[str] = Query(None),
                       limit: int = Query(50, ge=1, le=500),
                       offset: int = Query(0, ge=0),
@@ -178,7 +180,8 @@ def list_applications(status: Optional[str] = Query(None),
         raise _db_unavailable(exc)
 
 
-@router.get("/applications/{application_id}", response_model=ApplicationDetail)
+@router.get("/applications/{application_id}", response_model=ApplicationDetail,
+            responses=problems(404, 503))
 def get_application(application_id: int):
     _require_queue()
     from sqlalchemy.exc import SQLAlchemyError
@@ -192,7 +195,11 @@ def get_application(application_id: int):
         raise _db_unavailable(exc)
 
 
-@router.get("/applications/{application_id}/artifacts/{kind}")
+@router.get("/applications/{application_id}/artifacts/{kind}",
+            response_class=FileResponse,
+            responses={200: {"content": {
+                media_type.split(";")[0]: {"schema": {"type": "string", "format": "binary"}}
+                for media_type in MEDIA_TYPES.values()}}, **problems(404, 503)})
 def download_artifact(application_id: int, kind: str):
     _require_queue()
     from sqlalchemy.exc import SQLAlchemyError
@@ -221,8 +228,9 @@ def download_artifact(application_id: int, kind: str):
 
 
 @router.post("/applications/{application_id}/decision", response_model=DecisionAccepted,
-             status_code=202, dependencies=[Depends(require_token)])
-def decide(application_id: int, body: DecisionRequest):
+             status_code=202, responses=problems(404, 409, 422, 503),
+             dependencies=[Depends(require_token)])
+def decide_application(application_id: int, body: DecisionRequest):
     """Record a decision on the version you reviewed and queue the worker
     task that applies it (one transaction). Nothing is sent or submitted:
     approve prepares the packet (and at most a Gmail draft)."""
@@ -246,7 +254,7 @@ def decide(application_id: int, body: DecisionRequest):
 
 @router.post("/applications/{application_id}/decision/retry",
              response_model=DecisionAccepted, status_code=202,
-             dependencies=[Depends(require_token)])
+             responses=problems(404, 409, 503), dependencies=[Depends(require_token)])
 def retry_decision(application_id: int):
     """Re-drive the latest decision of an application whose decision task
     died after the decision was applied (e.g. Gmail was down while the

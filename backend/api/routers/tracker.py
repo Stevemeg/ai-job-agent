@@ -5,9 +5,10 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from ..auth import require_token
 from ..deps import load_profile
-from ..schemas import EventCreate, TrackedJob
+from ..problems import problems
+from ..schemas import EventCreate, EventCreated, TrackedJob
 
-router = APIRouter(prefix="/tracker", tags=["tracker"])
+router = APIRouter(prefix="/tracker", tags=["tracker"], responses=problems(404, 503))
 
 
 def _user_id():
@@ -27,13 +28,14 @@ def _user_id():
 
 
 @router.get("", response_model=list[TrackedJob])
-def tracked_jobs():
+def list_tracked_jobs():
     user_id = _user_id()
     from ...database.tracker import get_tracked_jobs
     return get_tracked_jobs(user_id)
 
 
-@router.post("/events", status_code=201, dependencies=[Depends(require_token)])
+@router.post("/events", response_model=EventCreated, status_code=201,
+             dependencies=[Depends(require_token)])
 def create_event(event: EventCreate):
     user_id = _user_id()
     from ...database.events import log_outcome

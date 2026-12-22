@@ -8,6 +8,27 @@ from typing import Any, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 
+# ---- meta --------------------------------------------------------------------
+
+class Liveness(BaseModel):
+    status: str                    # ok
+    version: str
+    formula_version: str
+
+
+class HealthCheck(BaseModel):
+    """One readiness check; its other keys depend on the check."""
+    model_config = ConfigDict(extra="allow")
+
+    ok: bool
+    error: Optional[str] = None
+
+
+class Readiness(BaseModel):
+    ready: bool
+    checks: dict[str, HealthCheck]
+
+
 # ---- profile -----------------------------------------------------------------
 
 class Skill(BaseModel):
@@ -346,6 +367,10 @@ class EventCreate(BaseModel):
     note: Optional[str] = None
     match_score: Optional[float] = None
     score_breakdown: Optional[dict[str, float]] = None
+
+
+class EventCreated(BaseModel):
+    event_id: int
 
 
 class TrackedEvent(BaseModel):

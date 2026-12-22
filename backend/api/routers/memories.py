@@ -25,9 +25,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from ..auth import require_token
 from ..deps import load_profile
+from ..problems import problems
 from ..schemas import MemoryCreate, MemoryRecord, MemoryUpdate
 
-router = APIRouter(prefix="/memories", tags=["memory"])
+router = APIRouter(prefix="/memories", tags=["memory"], responses=problems(404, 503))
 
 
 def _user_id() -> int:
@@ -60,7 +61,7 @@ def list_memories(kind: Optional[str] = Query(None),
 
 
 @router.post("", response_model=MemoryRecord, status_code=201,
-             dependencies=[Depends(require_token)])
+             responses=problems(409), dependencies=[Depends(require_token)])
 def create_memory(body: MemoryCreate):
     from ...agent import memory
     user_id = _user_id()
@@ -72,7 +73,7 @@ def create_memory(body: MemoryCreate):
 
 
 @router.patch("/{memory_id}", response_model=MemoryRecord,
-              dependencies=[Depends(require_token)])
+              responses=problems(409), dependencies=[Depends(require_token)])
 def update_memory(memory_id: int, body: MemoryUpdate):
     from ...agent import memory
     user_id = _user_id()

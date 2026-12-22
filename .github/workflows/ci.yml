@@ -73,6 +73,9 @@ jobs:
           pip install -r /tmp/agent-requirements.txt
           pip check
 
+      - name: The committed OpenAPI spec matches the API
+        run: python -m backend.api.openapi --check
+
       - name: Install the docx generators' Node deps
         # The .docx rendering tests run the real generators.
         run: npm ci --prefix backend/resume_engine --no-audit --no-fund

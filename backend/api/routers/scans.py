@@ -15,9 +15,10 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from ...services import ranking, scan
 from ..auth import require_token
+from ..problems import problems
 from ..schemas import ScanStatus
 
-router = APIRouter(prefix="/scans", tags=["scans"])
+router = APIRouter(prefix="/scans", tags=["scans"], responses=problems(503))
 
 NO_DB_DETAIL = (
     "Scans run on the durable task queue, which needs a database. Set "
@@ -30,7 +31,8 @@ def _db_unavailable(exc: Exception) -> HTTPException:
                               "the scan queue can't be reached.")
 
 
-@router.post("", response_model=ScanStatus, status_code=202, dependencies=[Depends(require_token)])
+@router.post("", response_model=ScanStatus, status_code=202,
+             responses=problems(409), dependencies=[Depends(require_token)])
 def start_scan():
     if not ranking.queue_configured():
         raise HTTPException(503, NO_DB_DETAIL)
@@ -49,7 +51,7 @@ def start_scan():
 
 
 @router.get("/latest", response_model=ScanStatus)
-def latest_scan():
+def get_latest_scan():
     if not ranking.queue_configured():
         raise HTTPException(503, NO_DB_DETAIL)
     from sqlalchemy.exc import SQLAlchemyError

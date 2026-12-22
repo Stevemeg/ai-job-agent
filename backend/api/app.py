@@ -25,10 +25,11 @@ from fastapi import FastAPI
 from fastapi.responses import PlainTextResponse
 
 from ..version import __version__, FORMULA_VERSION
-from . import problems
+from . import openapi, problems
 from .limits import BodyLimitMiddleware
 from .problems import ProblemError
 from .routers import agent, analysis, ltr, memories, profile, rankings, scans, tracker
+from .schemas import Liveness, Readiness
 
 
 @asynccontextmanager
@@ -51,9 +52,12 @@ app = FastAPI(
         "Public HTTP interface over the job agent's engines. Routers hold no "
         "business logic -- every endpoint maps 1:1 to a tested function in "
         "backend.analysis / matching_engine / database."),
+    # operationId = the endpoint function's name (a duplicate fails the build).
+    generate_unique_id_function=lambda route: route.name,
 )
 problems.install(app)
 app.add_middleware(BodyLimitMiddleware)
+app.openapi = lambda: openapi.build(app)
 
 app.include_router(profile.router, prefix="/v1")
 app.include_router(analysis.router, prefix="/v1")
@@ -65,14 +69,15 @@ app.include_router(memories.router, prefix="/v1")
 app.include_router(ltr.router, prefix="/v1")
 
 
-@app.get("/healthz", tags=["meta"])
+@app.get("/healthz", tags=["meta"], response_model=Liveness)
 def healthz():
     """Liveness probe + version info for clients (no database call)."""
     return {"status": "ok", "version": __version__,
             "formula_version": FORMULA_VERSION}
 
 
-@app.get("/readyz", tags=["meta"])
+@app.get("/readyz", tags=["meta"], response_model=Readiness,
+         responses=problems.problems(503))
 def readyz():
     """Readiness of the always-on agent (Phase 8, backend/ops/health.py):
     the database answers, a worker beat within 2 minutes, a scheduler holds
@@ -87,8 +92,8 @@ def readyz():
     return report
 
 
-@app.get("/metrics", tags=["meta"])
-def metrics():
+@app.get("/metrics", tags=["meta"], response_class=PlainTextResponse)
+def get_metrics():
     """Prometheus text format (Phase 8, backend/ops/metrics.py): queue
     depth, task durations, LLM tokens by step and provider, rate-limit and
     budget deferrals, the needs_review rate, process heartbeats."""
