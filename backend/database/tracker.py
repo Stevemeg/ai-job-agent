@@ -23,6 +23,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from sqlalchemy.dialects.postgresql import insert
+
 from .db import get_session, CanonicalJob, Event, User, AGENT_EVENT_TYPES
 
 # Deliberate events only -- impressions/clicks don't put a job on the board.
@@ -46,14 +48,16 @@ def effective_type(event_type: str, source: str | None) -> str:
 
 
 def get_or_create_user(email: str, display_name: str = "") -> int:
+    """The user's id, creating the row the first time. Two first requests at
+    once (a browser sends several) get the same row."""
     with get_session() as session:
         user = session.query(User).filter_by(email=email).first()
         if user:
             return user.id
-        user = User(email=email, display_name=display_name or email.split("@")[0])
-        session.add(user)
-        session.flush()
-        return user.id
+        session.execute(insert(User).values(
+            email=email, display_name=display_name or email.split("@")[0],
+        ).on_conflict_do_nothing(index_elements=["email"]))
+        return session.query(User).filter_by(email=email).one().id
 
 
 def derive_status(event_types_newest_first: list[str]) -> str:
