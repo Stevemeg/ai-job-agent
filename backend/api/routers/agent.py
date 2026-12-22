@@ -40,6 +40,7 @@ from fastapi.responses import FileResponse
 
 from ...services import ranking
 from ..auth import require_token
+from ..problems import ProblemError
 from ..schemas import (AgentRunStatus, ApplicationDetail, ApplicationSummary,
                        DecisionAccepted, DecisionRequest)
 
@@ -236,7 +237,7 @@ def decide(application_id: int, body: DecisionRequest):
             reason=body.reason, edits=body.edits,
             acknowledge_flags=body.acknowledge_flags)
     except decisions.FlaggedEdit as exc:
-        raise HTTPException(422, {"message": str(exc), "flags": exc.flags})
+        raise ProblemError(422, str(exc), flags=exc.flags)
     except decisions.DecisionError as exc:
         raise HTTPException(exc.status_code, str(exc))
     except (CorpusUnavailable, SQLAlchemyError) as exc:

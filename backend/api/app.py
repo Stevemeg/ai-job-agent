@@ -22,9 +22,14 @@ import sys
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.responses import PlainTextResponse
 
 from ..version import __version__, FORMULA_VERSION
+from . import problems
+from .limits import BodyLimitMiddleware
+from .problems import ProblemError
 from .routers import agent, analysis, ltr, memories, profile, rankings, scans, tracker
+
 
 @asynccontextmanager
 async def _lifespan(_app):
@@ -47,6 +52,8 @@ app = FastAPI(
         "business logic -- every endpoint maps 1:1 to a tested function in "
         "backend.analysis / matching_engine / database."),
 )
+problems.install(app)
+app.add_middleware(BodyLimitMiddleware)
 
 app.include_router(profile.router, prefix="/v1")
 app.include_router(analysis.router, prefix="/v1")
@@ -70,12 +77,14 @@ def readyz():
     """Readiness of the always-on agent (Phase 8, backend/ops/health.py):
     the database answers, a worker beat within 2 minutes, a scheduler holds
     the leader lock, and the queue's lag is under READY_MAX_QUEUE_LAG_S;
-    plus the daily token budget as detail. 200 when ready, else 503, with
-    every check either way."""
-    from fastapi.responses import JSONResponse
+    plus the daily token budget as detail. 200 when ready; else a 503
+    problem that carries the same `ready` and `checks`."""
     from ..ops.health import readiness
     ready, report = readiness()
-    return JSONResponse(report, status_code=200 if ready else 503)
+    if not ready:
+        failing = [name for name, check in report["checks"].items() if not check.get("ok")]
+        raise ProblemError(503, f"Not ready: {', '.join(failing)}.", **report)
+    return report
 
 
 @app.get("/metrics", tags=["meta"])
@@ -83,6 +92,5 @@ def metrics():
     """Prometheus text format (Phase 8, backend/ops/metrics.py): queue
     depth, task durations, LLM tokens by step and provider, rate-limit and
     budget deferrals, the needs_review rate, process heartbeats."""
-    from fastapi.responses import PlainTextResponse
     from ..ops.metrics import CONTENT_TYPE, render
     return PlainTextResponse(render(), media_type=CONTENT_TYPE)

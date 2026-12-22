@@ -129,9 +129,10 @@ def test_edits_through_the_api(drafted, agent_env):
                json={"action": "edit", "version": 1,
                      "edits": {"cover_letter_paragraphs": flagged}})
     assert r.status_code == 422
-    detail = r.json()["detail"]
-    assert detail["flags"][0]["paragraph"] == 3
-    assert {"Google", "40000"} <= set(detail["flags"][0]["flags"])
+    problem = r.json()
+    assert "unverified claims" in problem["detail"]
+    assert problem["flags"][0]["paragraph"] == 3
+    assert {"Google", "40000"} <= set(problem["flags"][0]["flags"])
     malformed = c.post(f"/v1/applications/{app_id}/decision",
                        json={"action": "edit", "version": 1, "edits": {"subject": "x"}})
     assert malformed.status_code == 422 and "unknown edit keys" in malformed.json()["detail"]
