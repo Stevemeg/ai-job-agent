@@ -6,6 +6,10 @@ streamlit>=1.35
 # (tests/test_requirements_pins.py checks all three places agree).
 fastapi==0.165.0
 starlette==1.10.0
+# Pydantic writes the schemas in docs/openapi.json, which CI compares: an
+# unpinned upgrade would change the committed spec.
+pydantic==2.13.4
+pydantic-core==2.46.4
 uvicorn[standard]>=0.29
 python-multipart>=0.0.9
 

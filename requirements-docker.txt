@@ -14,6 +14,8 @@
 # API -- the tested pair, as in requirements.txt and CI
 fastapi==0.165.0
 starlette==1.10.0
+pydantic==2.13.4                 # writes the schemas in docs/openapi.json
+pydantic-core==2.46.4
 uvicorn[standard]>=0.29
 python-multipart>=0.0.9          # file uploads
 

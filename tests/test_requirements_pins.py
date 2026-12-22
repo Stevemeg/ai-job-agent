@@ -40,9 +40,9 @@ def test_nothing_else_names_a_langgraph_package_outside_the_block():
         assert not re.search(r"^(langgraph|langchain|langsmith)", outside, re.M), name
 
 
-# ---- the API framework (Phase 6): FastAPI + Starlette pinned everywhere -------
+# ---- the API framework: FastAPI, Starlette and Pydantic pinned everywhere -------
 
-API_PINS = ("fastapi", "starlette")
+API_PINS = ("fastapi", "starlette", "pydantic", "pydantic-core")
 
 
 def _pins(text):
@@ -56,7 +56,7 @@ def _ci_install_pins():
     return dict(re.findall(r"\"?([A-Za-z][A-Za-z0-9_.\-]*)==([0-9][0-9A-Za-z.]*)\"?", line))
 
 
-def test_fastapi_and_starlette_are_pinned_identically_in_both_files_and_ci():
+def test_the_api_framework_is_pinned_identically_in_both_files_and_ci():
     reqs = _pins((ROOT / "requirements.txt").read_text(encoding="utf-8"))
     docker = _pins((ROOT / "requirements-docker.txt").read_text(encoding="utf-8"))
     ci = {k.lower(): v for k, v in _ci_install_pins().items()}
