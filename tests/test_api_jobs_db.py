@@ -1,0 +1,293 @@
+"""GET /v1/jobs, GET /v1/jobs/{id}, POST /v1/jobs/{id}/application
+against a real Postgres."""
+import json
+import threading
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("fastapi")
+pytest.importorskip("sqlalchemy")
+pytest.importorskip("langgraph.checkpoint.postgres")
+
+from sqlalchemy import text                            # noqa: E402
+
+from backend.agent import run_graph, store             # noqa: E402
+from backend.api import deps                           # noqa: E402
+from backend.api.routers import rankings as rankings_router   # noqa: E402
+from backend.database import corpus                    # noqa: E402
+from backend.services import ranking                   # noqa: E402
+from backend.worker import Worker                      # noqa: E402
+
+pytestmark = pytest.mark.db
+
+SAMPLE = Path(__file__).resolve().parents[1] / "data" / "sample_jobs.json"
+
+
+def _job(title, company="TestCo", location="Pune", **extra):
+    return {"title": title, "company": company, "location": location, "tags": [],
+            "seniority": "Junior", "source": "ats", "apply_link": "https://x.example/1",
+            "clean_description": "Build RAG pipelines with FAISS and LLMs.", **extra}
+
+
+@pytest.fixture
+def c(agent_env, monkeypatch, api_client):
+    """A client whose files are the agent's (agent_env patches the services)."""
+    monkeypatch.setattr(deps, "PROFILE_FILE", agent_env.profile_file)
+    monkeypatch.setattr(deps, "RANKED_FILE", agent_env.ranked_file)
+    monkeypatch.setattr(rankings_router, "RANKED_FILE", agent_env.ranked_file)
+    return api_client()
+
+
+def _rank():
+    return ranking.execute_rank(ranking._load_profile())
+
+
+def _by_title(c, **params):
+    return {j["title"]: j for j in c.get("/v1/jobs", params=params).json()["items"]}
+
+
+def _all_pages(c, path, size, key=None):
+    out, offset = [], 0
+    while True:
+        body = c.get(path, params={"limit": size, "offset": offset}).json()
+        page = body[key] if key else body
+        if not page:
+            return out
+        out += page
+        offset += size
+
+
+# ---- the list ----------------------------------------------------------------------------
+def test_the_order_and_the_scores_are_those_of_the_rankings_on_the_sample_corpus(c):
+    jobs = json.loads(SAMPLE.read_text(encoding="utf-8"))
+    # Duplicates by the matcher's key: the company differs only in case.
+    jobs += [{**j, "company": j["company"].upper(), "clean_description": "Another text."}
+             for j in jobs[:15] if j["company"].upper() != j["company"]]
+    corpus.upsert_jobs(jobs)
+    assert c.get("/v1/jobs").json() == {"items": [], "total": 0}         # not ranked yet
+    _rank()
+    ranked = _all_pages(c, "/v1/rankings", 40)
+    listed = _all_pages(c, "/v1/jobs", 33, "items")
+    assert len(ranked) > 40
+    same = ("title", "company", "location", "match_score", "score_breakdown",
+            "strong_matches", "likely_matches", "missing_skills", "apply_link")
+    assert [[j[k] for k in same] for j in listed] == [[j[k] for k in same] for j in ranked]
+    assert c.get("/v1/jobs").json()["total"] == len(ranked)
+    assert len({j["id"] for j in listed}) == len(listed)
+    print(f"\n[order] {len(jobs)} jobs in the corpus, {len(ranked)} ranked: GET /v1/jobs "
+          "and GET /v1/rankings give the same jobs, scores and order")
+
+
+def test_a_listed_job_carries_its_identity_dates_and_application(c):
+    corpus.upsert_jobs([_job("AI Engineer", company_display="Test Company")])
+    _rank()
+    [job] = c.get("/v1/jobs").json()["items"]
+    assert (job["company"], job["company_display"]) == ("TestCo", "Test Company")
+    assert job["first_seen_at"] and job["last_seen_at"] and job["location_eligible"] is True
+    assert (job["application_id"], job["application_status"]) == (None, None)
+    made = c.post(f"/v1/jobs/{job['id']}/application").json()
+    [job] = c.get("/v1/jobs").json()["items"]
+    assert (job["application_id"], job["application_status"]) == (
+        made["application_id"], "queued")
+
+
+def test_the_filters_and_the_total(c, monkeypatch):
+    monkeypatch.setenv("AGENT_LOCATIONS", "Pune")
+    corpus.upsert_jobs([
+        _job("AI Engineer", company_display="Acme Labs", company="acme"),
+        _job("ML Engineer", location="Berlin", company="beta"),
+        _job("Data Analyst", company="acme", location="Oslo",
+             postings=[{"source": "ats", "posting_id": "7", "location": "Pune, India",
+                        "apply_link": "https://x.example/7"}]),
+        _job("Accountant", company="gamma", clean_description="Ledgers.")])
+    _rank()
+
+    def titles(**params):
+        body = c.get("/v1/jobs", params=params).json()
+        assert body["total"] == len(body["items"])
+        return {j["title"] for j in body["items"]}
+    everything = titles()
+    assert {"AI Engineer", "ML Engineer", "Data Analyst"} <= everything
+    assert titles(q="engineer") == {"AI Engineer", "ML Engineer"}
+    assert titles(q="BERLIN engineer") == {"ML Engineer"}                 # every word
+    assert titles(q="acme labs") == {"AI Engineer"}                       # the shown name
+    assert titles(q="engineer 100%_") == set()                            # no wildcards
+    assert titles(company="ACME") == {"AI Engineer", "Data Analyst"}
+    assert titles(company="acme labs") == {"AI Engineer"}
+    assert titles(company="acm") == set()
+    assert titles(location_eligible=True) == everything - {"ML Engineer"}
+    assert titles(location_eligible=False) == {"ML Engineer"}
+    best = max(j["match_score"] for j in c.get("/v1/jobs").json()["items"])
+    assert all(j["match_score"] >= best for j in _by_title(c, min_score=best).values())
+    assert titles(min_score=best + 0.01) == set()
+
+    job = _by_title(c)["ML Engineer"]
+    assert c.post(f"/v1/jobs/{job['id']}/application").status_code == 202
+    assert titles(application_state="any") == {"ML Engineer"}
+    assert titles(application_state="queued") == {"ML Engineer"}
+    assert titles(application_state="declined") == set()
+    assert titles(application_state="none") == everything - {"ML Engineer"}
+    assert c.get("/v1/jobs", params={"application_state": "nonsense"}).status_code == 422
+    page = c.get("/v1/jobs", params={"limit": 1, "offset": 1}).json()
+    assert len(page["items"]) == 1 and page["total"] == len(everything)
+
+
+def test_another_profile_or_no_profile_has_no_list(c, agent_env, profile, monkeypatch, tmp_path):
+    corpus.upsert_jobs([_job("AI Engineer")])
+    _rank()
+    job_id = c.get("/v1/jobs").json()["items"][0]["id"]
+    agent_env.profile_file.write_text(json.dumps({**profile, "name": "Someone Else"}),
+                                      encoding="utf-8")
+    assert c.get("/v1/jobs").json() == {"items": [], "total": 0}          # rank again first
+    detail = c.get(f"/v1/jobs/{job_id}").json()
+    assert detail["match_score"] is None and detail["score_is_current"] is False
+    monkeypatch.setattr(deps, "PROFILE_FILE", tmp_path / "none.json")
+    assert c.get("/v1/jobs").status_code == 404
+    assert c.get(f"/v1/jobs/{job_id}").json()["description"]              # still readable
+    with agent_env.pg.connect() as conn:                   # reading created no user
+        assert conn.execute(text("SELECT COUNT(*) FROM users")).scalar() == 0
+
+
+# ---- one job -----------------------------------------------------------------------------
+def test_one_job_with_its_description_postings_and_explanation(c):
+    corpus.upsert_jobs([_job("AI Engineer", postings=[
+        {"source": "ashby", "posting_id": "1", "location": "Pune",
+         "apply_link": "https://x.example/pune"},
+        {"source": "ashby", "posting_id": "2", "location": "Oslo",
+         "apply_link": "javascript:alert(1)"}])])
+    _rank()
+    [listed] = c.get("/v1/jobs").json()["items"]
+    job = c.get(f"/v1/jobs/{listed['id']}").json()
+    assert {k: job[k] for k in listed} == listed
+    assert job["description"] == "Build RAG pipelines with FAISS and LLMs."
+    assert job["passed"] is True and job["scored_at"] and job["score_is_current"] is True
+    assert "RAG" in job["strong_matches"]
+    links = {p["posting_id"]: p["apply_link"] for p in job["postings"]}
+    assert links["1"] == "https://x.example/pune" and links["2"] is None
+    assert c.get("/v1/jobs/999999").status_code == 404
+
+
+def test_apply_links_are_http_only_in_every_response(c, agent_env):
+    corpus.upsert_jobs([_job("AI Engineer", apply_link="javascript:alert(document.cookie)")])
+    _rank()
+    [job] = c.get("/v1/jobs").json()["items"]
+    app_id = c.post(f"/v1/jobs/{job['id']}/application").json()["application_id"]
+    worker = Worker(lease_s=30)
+    while worker.run_once() is not None:
+        pass
+    assert c.get(f"/v1/applications/{app_id}").json()["status"] == "awaiting_approval"
+    c.post(f"/v1/applications/{app_id}/decision", json={"action": "approve", "version": 1})
+    while worker.run_once() is not None:
+        pass
+    detail = c.get(f"/v1/applications/{app_id}")
+    assert detail.json()["packet"]["job"]["apply_link"] is None
+    c.post("/v1/tracker/events", json={"company": "TestCo", "title": "AI Engineer",
+                                       "event_type": "applied"})
+    urls = ["/v1/jobs", f"/v1/jobs/{job['id']}", "/v1/rankings", "/v1/applications",
+            f"/v1/applications/{app_id}", f"/v1/applications/{app_id}/artifacts/packet",
+            "/v1/tracker"]
+    for url in urls:
+        r = c.get(url)
+        assert r.status_code == 200 and "apply_link" in r.text, url
+        assert "javascript" not in r.text, url
+    # The stored data is untouched.
+    assert "javascript" in store.get_application(app_id)["apply_link"]
+
+
+# ---- an application for a job the agent did not pick --------------------------------------
+def _titles_the_agent_picks(monkeypatch):
+    monkeypatch.setenv("AGENT_MIN_SCORE", "0")
+    run_graph.request_agent_run(trigger="api")
+    Worker({run_graph.AGENT_RUN_KIND: run_graph.run_agent_run_task}, lease_s=30).run_once()
+    return {a["title"] for a in store.list_applications()}
+
+
+def test_a_job_outside_every_triage_filter_can_be_started_and_is_drafted(c, agent_env,
+                                                                          monkeypatch):
+    monkeypatch.setenv("AGENT_LOCATIONS", "Pune")
+    corpus.upsert_jobs([_job("Staff AI Engineer", location="Berlin"), _job("AI Engineer")])
+    assert _titles_the_agent_picks(monkeypatch) == {"AI Engineer"}         # not the Berlin one
+    monkeypatch.setenv("AGENT_MIN_SCORE", "100")
+    job = _by_title(c)["Staff AI Engineer"]
+    r = c.post(f"/v1/jobs/{job['id']}/application")
+    assert r.status_code == 202, r.text
+    made = r.json()
+    assert (made["job_id"], made["match_score"]) == (job["id"], job["match_score"])
+    worker = Worker(lease_s=30)
+    while worker.run_once() is not None:
+        pass
+    app = c.get(f"/v1/applications/{made['application_id']}").json()
+    # The same graph, validators and gate: it waits for approval.
+    assert (app["status"], app["version"], app["location"]) == ("awaiting_approval", 1, "Berlin")
+    assert {"resume", "cover_letter"} <= set(app["validator"])
+    assert app["match"]["score_breakdown"] and app["task"]["task_id"] == made["task_id"]
+    assert (agent_env.apps / str(app["id"]) / "resume.docx").is_file()
+
+
+def test_starting_uses_the_eligible_posting(c, monkeypatch):
+    monkeypatch.setenv("AGENT_LOCATIONS", "Pune")
+    corpus.upsert_jobs([_job("AI Engineer", location="Oslo", postings=[
+        {"source": "ats", "posting_id": "1", "location": "Pune",
+         "apply_link": "https://x.example/pune"}])])
+    _rank()
+    [job] = c.get("/v1/jobs").json()["items"]
+    app_id = c.post(f"/v1/jobs/{job['id']}/application").json()["application_id"]
+    app = store.get_application(app_id)
+    assert (app["location"], app["apply_link"]) == ("Pune", "https://x.example/pune")
+
+
+def test_a_second_application_is_a_409_that_names_the_first(c, agent_env):
+    corpus.upsert_jobs([_job("AI Engineer")])
+    _rank()
+    [job] = c.get("/v1/jobs").json()["items"]
+    # At once, and as the very first writes: the user's row is created too.
+    answers, url = [], f"/v1/jobs/{job['id']}/application"
+    barrier = threading.Barrier(4)
+
+    def start():
+        barrier.wait(10)
+        answers.append(c.post(url))
+    threads = [threading.Thread(target=start) for _ in range(4)]
+    [t.start() for t in threads]
+    [t.join(30) for t in threads]
+    assert sorted(r.status_code for r in answers) == [202, 409, 409, 409]
+    [made] = [r.json() for r in answers if r.status_code == 202]
+    refused = [r for r in answers if r.status_code == 409]
+    for r in refused:
+        assert r.json()["application_id"] == made["application_id"]
+        assert isinstance(r.json()["detail"], str)
+    with agent_env.pg.connect() as conn:
+        assert conn.execute(text("SELECT COUNT(*) FROM tasks WHERE kind = 'application'")
+                            ).scalar() == 1
+
+
+def test_a_job_without_a_current_score_cannot_be_started(c):
+    corpus.upsert_jobs([_job("AI Engineer"),
+                        _job("Director of Engineering", seniority="Senior",
+                             clean_description="Requires 15+ years of experience.")])
+    ids = {j["title"]: i for i, j in corpus.load_corpus_rows().rows}
+
+    def start(title):
+        r = c.post(f"/v1/jobs/{ids[title]}/application")
+        assert r.status_code == 409 and "application_id" not in r.json()
+        return r.json()["detail"]
+    assert "no current score" in start("AI Engineer")                       # never ranked
+    _rank()
+    detail = c.get(f"/v1/jobs/{ids['Director of Engineering']}").json()
+    assert (detail["passed"], detail["match_score"]) == (False, None)
+    assert "hard filters" in start("Director of Engineering")
+    corpus.upsert_jobs([_job("AI Engineer", clean_description="Now a COBOL job.")])
+    assert c.get(f"/v1/jobs/{ids['AI Engineer']}").json()["score_is_current"] is False
+    assert "no current score" in start("AI Engineer")                       # it changed
+    _rank()
+    assert c.post(f"/v1/jobs/{ids['AI Engineer']}/application").status_code == 202
+    assert c.post("/v1/jobs/999999/application").status_code == 404
+
+
+def test_the_status_types_of_the_spec_are_the_databases():
+    from typing import get_args
+    from backend.api.schemas import ApplicationState, ApplicationStatus
+    from backend.database.db import APPLICATION_STATUSES
+    assert get_args(ApplicationStatus) == APPLICATION_STATUSES
+    assert get_args(ApplicationState) == ("none", "any", *APPLICATION_STATUSES)

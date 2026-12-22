@@ -153,6 +153,73 @@ class RankedJob(BaseModel):
     apply_link: HttpLink = None    # http(s) only, here and everywhere (api/links.py)
 
 
+# ---- jobs ---------------------------------------------------------------------
+
+# database.db.APPLICATION_STATUSES (a test compares them).
+ApplicationStatus = Literal["queued", "drafting", "awaiting_approval", "approved", "declined",
+                            "expired", "ready_to_apply", "email_drafted", "failed"]
+ApplicationState = Literal["none", "any", "queued", "drafting", "awaiting_approval",
+                           "approved", "declined", "expired", "ready_to_apply",
+                           "email_drafted", "failed"]
+
+
+class JobSummary(BaseModel):
+    """A job ranked for the current profile."""
+    id: int
+    title: str
+    company: str                   # the ATS board slug (the corpus key)
+    company_display: str           # the name to show
+    location: Optional[str] = None
+    seniority: Optional[str] = None
+    apply_link: HttpLink = None
+    # When the collector first and last saw the posting. The boards' own
+    # posting dates are not collected.
+    first_seen_at: Optional[datetime] = None
+    last_seen_at: Optional[datetime] = None
+    location_eligible: bool        # AGENT_LOCATIONS accepts it (or a posting of it)
+    match_score: float
+    score_breakdown: dict[str, float]
+    strong_matches: list[str] = Field(default_factory=list)
+    likely_matches: list[Any] = Field(default_factory=list)
+    missing_skills: list[str] = Field(default_factory=list)
+    application_id: Optional[int] = None    # None: no application for it
+    application_status: Optional[ApplicationStatus] = None
+
+
+class JobPage(BaseModel):
+    items: list[JobSummary]
+    total: int                     # matching jobs, on all pages
+
+
+class JobPosting(BaseModel):
+    source: Optional[str] = None   # the job board
+    posting_id: Optional[str] = None
+    location: Optional[str] = None
+    apply_link: HttpLink = None
+
+
+class JobDetail(JobSummary):
+    # None without a score for the current profile (or if it failed the hard
+    # filters: passed is false then).
+    match_score: Optional[float] = None
+    score_breakdown: Optional[dict[str, float]] = None
+    passed: Optional[bool] = None
+    scored_at: Optional[datetime] = None
+    # False once the posting changed after it was scored: rank again before
+    # starting an application.
+    score_is_current: bool
+    description: Optional[str] = None
+    tags: list[str] = Field(default_factory=list)
+    postings: list[JobPosting] = Field(default_factory=list)
+
+
+class ApplicationStarted(BaseModel):
+    application_id: int
+    task_id: int                   # the "application" task drafting it
+    job_id: int
+    match_score: float
+
+
 # ---- scans --------------------------------------------------------------------
 
 class ScanSourceFailure(BaseModel):

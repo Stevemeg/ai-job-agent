@@ -74,6 +74,11 @@ services:
       SESSION_MAX_DAYS: ${SESSION_MAX_DAYS:-7}
       # Logging 'applied' (POST /v1/tracker/events) schedules the follow-up.
       AGENT_FOLLOW_UP_DAYS: ${AGENT_FOLLOW_UP_DAYS:-7}
+      # GET /v1/jobs marks the jobs in these locations, and GET /v1/overview
+      # shows the token budget: the worker's values.
+      AGENT_LOCATIONS: ${AGENT_LOCATIONS:-}
+      AGENT_ACCEPT_GLOBAL_REMOTE: ${AGENT_ACCEPT_GLOBAL_REMOTE:-false}
+      AGENT_DAILY_TOKEN_BUDGET: ${AGENT_DAILY_TOKEN_BUDGET:-0}
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
@@ -134,6 +139,7 @@ services:
       AGENT_LEARN_TITLE_DECLINES: ${AGENT_LEARN_TITLE_DECLINES:-3}
       AGENT_LEARN_PREFER_APPROVALS: ${AGENT_LEARN_PREFER_APPROVALS:-2}
       AGENT_FOLLOW_UP_DAYS: ${AGENT_FOLLOW_UP_DAYS:-7}
+      AGENT_DAILY_TOKEN_BUDGET: ${AGENT_DAILY_TOKEN_BUDGET:-0}  # tokens per day; 0: no budget
       # Gmail drafts (optional): e.g. /app/data/secrets/gmail_client.json,
       # after `python -m backend.integrations.gmail_auth` on the host.
       GMAIL_CREDENTIALS_FILE: ${GMAIL_CREDENTIALS_FILE:-}

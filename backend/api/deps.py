@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from contextlib import contextmanager
 
 from fastapi import HTTPException
 
@@ -13,6 +14,27 @@ def load_profile() -> dict:
         raise HTTPException(404, "No profile found. POST /v1/resumes first.")
     with open(PROFILE_FILE, "r", encoding="utf-8") as f:
         return json.load(f)
+
+
+def profile_if_any() -> dict | None:
+    return load_profile() if PROFILE_FILE.exists() else None
+
+
+@contextmanager
+def needs_database(what: str):
+    """A 503 for the block when no database is configured, or when it can't
+    be reached. `what` says why one is needed ("Jobs are read from the
+    database")."""
+    from ..database.corpus import db_configured
+    if not db_configured():
+        raise HTTPException(503, f"{what}, and none is configured: set DATABASE_URL or "
+                                 "DB_HOST and run the worker (python -m backend.worker).")
+    from sqlalchemy.exc import SQLAlchemyError
+    try:
+        yield
+    except SQLAlchemyError as exc:
+        raise HTTPException(503, f"Database unavailable ({exc.__class__.__name__}). "
+                                 f"{what}.") from exc
 
 
 def load_jobs() -> list[dict]:
