@@ -73,5 +73,7 @@ def test_metrics_and_readiness_without_a_database():
     assert r.text.splitlines()[-1] == "aja_up 0"
     r = c.get("/readyz")
     assert r.status_code == 503
-    assert r.json() == {"ready": False, "checks": {"database": {
-        "ok": False, "error": "no database configured (DATABASE_URL or DB_HOST)"}}}
+    body = r.json()                                       # a problem, with the checks
+    assert body["detail"] == "Not ready: database."
+    assert (body["ready"], body["checks"]) == (False, {"database": {
+        "ok": False, "error": "no database configured (DATABASE_URL or DB_HOST)"}})
