@@ -25,6 +25,14 @@ v2 turns the request-driven v1 pipeline into a durable, scheduled agent. It has 
 - **Branch:** `v2-always-on` · **Done:** phases 0–8 (hardening and release included) · **Release:** v2.0.0 ([CHANGELOG](../CHANGELOG.md), [release audit](RELEASE_AUDIT_V2.md))
 - **Next:** fewer false review flags (forward-looking sentences, skills a project implies), a live Gmail run, a login for the UI
 
+## 🔄 v2.1 — "Web frontend"
+
+v2.1 replaces the Streamlit screens with a React single-page app that uses only the HTTP API. It adds the login the UI has been missing (audit H2), puts the API's open reads behind it, and shows the agent's progress live. Streamlit stays as the database-less demo, and a hosted read-only demo runs the real stack on synthetic data. ADR-001's guardrails don't change: the app approves and edits, and never sends or submits.
+
+- **Plan and acceptance criteria:** [V2_1_PLAN.md](V2_1_PLAN.md), phases U0–U6
+- **Architecture and security:** [ADR-002](adr/ADR-002-web-frontend.md)
+- **Branch:** `v2.1-web` · **Done:** U0 (baseline and design record) · **Next:** U1, the backend for the browser
+
 ## 📋 Planned — v1.1
 
 1. ~~**Test suite**~~ — ✅ done: 49 pytest cases (analysis, validator, tracker, taxonomy, regressions) wired into CI. Still to grow: parser tests over diverse resume fixtures, matcher integration tests
