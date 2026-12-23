@@ -440,6 +440,14 @@ class FollowUpDue(ApplicationSummary):
     follow_up_draft: Optional[FollowUpDraft] = None
 
 
+# ---- live updates --------------------------------------------------------------
+
+class ChangeEvent(BaseModel):
+    """The data of one event in GET /v1/events. The event's name is `type`."""
+    type: Literal["task", "application", "resync"]
+    id: Optional[int] = None       # the row that changed; null for resync
+
+
 # ---- overview -----------------------------------------------------------------
 
 class QueueHealth(BaseModel):

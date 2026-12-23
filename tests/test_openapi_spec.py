@@ -20,7 +20,9 @@ def test_every_operation_documents_its_responses():
                 if status != "204":
                     assert content, (method, path)
                 for media in content.values():
-                    assert media["schema"], (method, path, "has no response schema")
+                    # itemSchema: of each event of a stream
+                    assert media.get("schema") or media.get("itemSchema"), (
+                        method, path, "has no response schema")
             else:
                 assert content == problem, (method, path, status)
         assert "default" in op["responses"], (method, path)

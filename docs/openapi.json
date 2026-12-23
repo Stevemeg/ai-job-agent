@@ -907,6 +907,36 @@
         "title": "CareerFit",
         "type": "object"
       },
+      "ChangeEvent": {
+        "description": "The data of one event in GET /v1/events. The event's name is `type`.",
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "type": {
+            "enum": [
+              "task",
+              "application",
+              "resync"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "ChangeEvent",
+        "type": "object"
+      },
       "DecisionAccepted": {
         "properties": {
           "application_id": {
@@ -4595,6 +4625,88 @@
         "summary": "List Failed Decisions",
         "tags": [
           "agent"
+        ]
+      }
+    },
+    "/v1/events": {
+      "get": {
+        "description": "Changes to tasks and applications, as they are committed: events named\n`task`, `application` and `resync`, each with a ChangeEvent as its data.\nRead the row through its normal endpoint; on `resync`, and whenever the\nstream (re)connects, refetch what is on screen. The stream ends when its\nsession ends; it doesn't count as activity in the session.",
+        "operationId": "stream_events",
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "itemSchema": {
+                  "properties": {
+                    "data": {
+                      "contentMediaType": "application/json",
+                      "contentSchema": {
+                        "$ref": "#/components/schemas/ChangeEvent"
+                      },
+                      "type": "string"
+                    },
+                    "event": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "retry": {
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Any other error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerToken": []
+          }
+        ],
+        "summary": "Stream Events",
+        "tags": [
+          "events"
         ]
       }
     },

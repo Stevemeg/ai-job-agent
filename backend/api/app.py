@@ -18,19 +18,22 @@ events table snapshots scores for the same reason.
 """
 from __future__ import annotations
 
+import asyncio
 import os
 import sys
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import PlainTextResponse
 
 from ..version import __version__, FORMULA_VERSION
 from . import openapi, problems
 from .auth import check_settings, require_auth
+from .changes import close_streams_on_signals, feed
 from .limits import BodyLimitMiddleware
 from .problems import ProblemError
-from .routers import (agent, analysis, auth, jobs, ltr, memories, overview, profile,
+from .routers import (agent, analysis, auth, events, jobs, ltr, memories, overview, profile,
                       rankings, scans, tracker)
 from .schemas import Liveness, Readiness
 
@@ -39,12 +42,19 @@ from .schemas import Liveness, Readiness
 async def _lifespan(_app):
     """Refuse bad settings, and a non-localhost --host without credentials
     (a direct `uvicorn backend.api.app:app --host ...` run; `python -m
-    backend.api` checks both before it starts uvicorn)."""
+    backend.api` checks both before it starts uvicorn). And end the event
+    streams when the process is told to stop (changes.py)."""
     from .bind import host_from_argv, refusal
     problem = check_settings() or refusal(host_from_argv(sys.argv, os.environ))
     if problem:
         raise RuntimeError(problem)
-    yield
+    feed.open()
+    restore = close_streams_on_signals(asyncio.get_running_loop())
+    try:
+        yield
+    finally:
+        restore()
+        await run_in_threadpool(feed.stop)
 
 
 app = FastAPI(
@@ -74,6 +84,7 @@ app.include_router(scans.router, prefix="/v1")
 app.include_router(tracker.router, prefix="/v1")
 app.include_router(agent.router, prefix="/v1")
 app.include_router(memories.router, prefix="/v1")
+app.include_router(events.router, prefix="/v1")
 app.include_router(ltr.router, prefix="/v1")
 
 

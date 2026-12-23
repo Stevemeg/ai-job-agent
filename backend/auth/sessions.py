@@ -139,6 +139,16 @@ def lookup(session_id: str) -> Session | None:
     return _session(session_id, row)
 
 
+def is_live(id_hash_: str) -> bool:
+    """Whether the session is still valid. Unlike lookup(), this is not
+    activity: an open event stream doesn't keep a session alive."""
+    from sqlalchemy import text
+    from ..database.db import get_engine
+    with get_engine().connect() as conn:
+        return conn.execute(text(f"SELECT 1 FROM auth_sessions WHERE id_hash = :h AND {_ALIVE}"),
+                            {"h": id_hash_, **_limits()}).first() is not None
+
+
 def delete(id_hash_: str) -> None:
     from sqlalchemy import text
     from ..database.db import get_engine

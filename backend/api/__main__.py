@@ -12,6 +12,10 @@ import argparse
 import sys
 
 EXIT_REFUSED = 2
+# On SIGTERM, how long unfinished requests may take before they are
+# cancelled. Event streams end at once (changes.py); this is for one whose
+# client stopped reading. Docker kills the process after 10 s.
+SHUTDOWN_TIMEOUT_S = 4
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -36,7 +40,8 @@ def main(argv: list[str] | None = None) -> int:
                 log_level=args.log_level.lower(), log_config=None,
                 # Forwarded headers are read in api/network.py, and only from
                 # TRUSTED_PROXIES; uvicorn would trust any local peer.
-                proxy_headers=False)
+                proxy_headers=False,
+                timeout_graceful_shutdown=SHUTDOWN_TIMEOUT_S)
     return 0
 
 
