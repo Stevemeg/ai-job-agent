@@ -272,6 +272,33 @@ def test_put_profile_keeps_experience(saving, profile):
     assert c.get("/v1/profile").json()["experience"] == [INTERNSHIP]
 
 
+def test_what_counts_as_a_change_to_the_profile(profile):
+    from backend.resume_parser.api import same_profile
+    skills = [{k: v for k, v in s.items()} for s in profile["skills"]]
+    same = [dict(reversed(profile.items())),                              # the order of keys
+            {**profile, "experience": [], "note": None},                  # empty is left out
+            {**profile, "name": f" {profile['name']} "},
+            {**profile, "projects": [{**p, "description": p["description"].strip()}
+                                     for p in profile["projects"]]}]
+    assert all(same_profile(profile, other) for other in same)
+    assert same_profile({"skills": [{"skill": "RAG"}]},
+                        {"skills": [{"skill": "RAG", "category": "Other", "domain": "General"}]})
+    changed = [{**profile, "name": "test candidate"}, {**profile, "linkedin": None},
+               {**profile, "skills": skills[1:]}, {**profile, "skills": skills[::-1]},
+               {**profile, "education": [*profile["education"], {}]},     # an empty entry shows
+               {**profile, "projects": [{**p, "description": p["description"].replace("  ", " ")
+                                         .replace("RAG", "R AG")} for p in profile["projects"]],
+                "phone": ""}]
+    assert not any(same_profile(profile, other) for other in changed)
+
+
+def test_an_unreadable_stored_profile_is_replaced(saving, profile):
+    c, path = saving
+    path.write_text("{not json", encoding="utf-8")
+    assert c.put("/v1/profile", json=profile).status_code == 200
+    assert json.loads(path.read_text(encoding="utf-8"))["name"] == profile["name"]
+
+
 def test_put_experience_replaces_only_the_experience(saving, profile):
     c, path = saving
     r = c.put("/v1/profile/experience", json=[INTERNSHIP, {"company": "Beta Labs",
