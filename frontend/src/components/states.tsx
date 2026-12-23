@@ -5,6 +5,7 @@ import type { ApiError } from '@/api/errors'
 import { Alert } from '@/components/ui/alert'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useDocumentTitle } from '@/lib/hooks'
 import { HOME } from '@/lib/return-path'
 
 export function LoadingState({ label = 'Loading' }: { label?: string }) {
@@ -46,6 +47,7 @@ export function ErrorState({ error, onRetry, retrying = false }: ErrorStateProps
 }
 
 export function NotFoundState() {
+  useDocumentTitle('Page not found')
   return (
     <div className="flex flex-col items-start gap-4">
       <h1 className="text-xl font-semibold">Page not found</h1>

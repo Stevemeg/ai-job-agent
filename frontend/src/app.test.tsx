@@ -35,6 +35,7 @@ describe('the shell', () => {
   test('says when there is no such page', async () => {
     renderApp('/nowhere')
     expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeVisible()
+    expect(document.title).toBe('Page not found · AI Job Agent')
     await userEvent.click(screen.getByRole('link', { name: 'Go to Status' }))
     expect(await statusPage()).toBeVisible()
   })
