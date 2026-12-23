@@ -357,6 +357,18 @@
             "title": "Actions",
             "type": "array"
           },
+          "applied_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applied At"
+          },
           "apply_link": {
             "anyOf": [
               {
@@ -440,6 +452,16 @@
             "title": "Job Id",
             "type": "integer"
           },
+          "last_decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LastDecision"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "location": {
             "anyOf": [
               {
@@ -487,6 +509,11 @@
             "title": "Needs Review",
             "type": "boolean"
           },
+          "open_points": {
+            "default": 0,
+            "title": "Open Points",
+            "type": "integer"
+          },
           "packet": {
             "anyOf": [
               {
@@ -496,6 +523,13 @@
                 "type": "null"
               }
             ]
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/OpenPoint"
+            },
+            "title": "Points",
+            "type": "array"
           },
           "profile_hash": {
             "title": "Profile Hash",
@@ -746,6 +780,18 @@
       },
       "ApplicationSummary": {
         "properties": {
+          "applied_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applied At"
+          },
           "apply_link": {
             "anyOf": [
               {
@@ -801,6 +847,16 @@
             "title": "Job Id",
             "type": "integer"
           },
+          "last_decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LastDecision"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "location": {
             "anyOf": [
               {
@@ -827,6 +883,11 @@
             "default": false,
             "title": "Needs Review",
             "type": "boolean"
+          },
+          "open_points": {
+            "default": 0,
+            "title": "Open Points",
+            "type": "integer"
           },
           "status": {
             "title": "Status",
@@ -1641,6 +1702,18 @@
       },
       "FollowUpDue": {
         "properties": {
+          "applied_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applied At"
+          },
           "apply_link": {
             "anyOf": [
               {
@@ -1706,6 +1779,16 @@
             "title": "Job Id",
             "type": "integer"
           },
+          "last_decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LastDecision"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "location": {
             "anyOf": [
               {
@@ -1732,6 +1815,11 @@
             "default": false,
             "title": "Needs Review",
             "type": "boolean"
+          },
+          "open_points": {
+            "default": 0,
+            "title": "Open Points",
+            "type": "integer"
           },
           "status": {
             "title": "Status",
@@ -2297,6 +2385,51 @@
         "title": "JobSummary",
         "type": "object"
       },
+      "LastDecision": {
+        "properties": {
+          "decided_at": {
+            "format": "date-time",
+            "title": "Decided At",
+            "type": "string"
+          },
+          "decision": {
+            "enum": [
+              "approve",
+              "decline",
+              "edit",
+              "expire"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "applying",
+              "done",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "decision",
+          "version",
+          "state",
+          "source",
+          "decided_at"
+        ],
+        "title": "LastDecision",
+        "type": "object"
+      },
       "LetterReport": {
         "properties": {
           "claims": {
@@ -2558,6 +2691,83 @@
         "title": "MemoryUpdate",
         "type": "object"
       },
+      "OpenPoint": {
+        "description": "Something in the documents that the profile doesn't back up.",
+        "properties": {
+          "bullet": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bullet"
+          },
+          "document": {
+            "enum": [
+              "cover_letter",
+              "resume"
+            ],
+            "title": "Document",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "claim",
+              "flag",
+              "posting_name"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "paragraph": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paragraph"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project"
+          },
+          "project_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Title"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "document",
+          "text"
+        ],
+        "title": "OpenPoint",
+        "type": "object"
+      },
       "Overview": {
         "properties": {
           "applications": {
@@ -2602,6 +2812,10 @@
           "token_budget": {
             "$ref": "#/components/schemas/TokenBudget"
           },
+          "waiting_for_you": {
+            "title": "Waiting For You",
+            "type": "integer"
+          },
           "worker": {
             "$ref": "#/components/schemas/WorkerHealth"
           }
@@ -2609,6 +2823,7 @@
         "required": [
           "applications",
           "awaiting_approval",
+          "waiting_for_you",
           "ranking",
           "last_scan",
           "last_agent_run",
@@ -4436,6 +4651,18 @@
                 }
               ],
               "title": "Status"
+            }
+          },
+          {
+            "description": "Only those with something left to do: being drafted, waiting for a decision, approved but not applied for yet, or failed.",
+            "in": "query",
+            "name": "open",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only those with something left to do: being drafted, waiting for a decision, approved but not applied for yet, or failed.",
+              "title": "Open",
+              "type": "boolean"
             }
           },
           {

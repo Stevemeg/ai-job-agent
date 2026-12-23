@@ -412,6 +412,32 @@ class FlaggedText(Stored):
     flags: list[str]
 
 
+class OpenPoint(BaseModel):
+    """Something in the documents that the profile doesn't back up."""
+    # claim: the verifier found no support. flag: an unverified word or number.
+    # posting_name: such a word that the job posting uses.
+    kind: Literal["claim", "flag", "posting_name"]
+    document: Literal["cover_letter", "resume"]
+    # A flag or a name is an exact string from the text; a claim is in the
+    # verifier's words.
+    text: str
+    # Where, counted from 1. None if the verifier named no such place.
+    paragraph: Optional[int] = None         # of documents.cover_letter_paragraphs
+    project: Optional[int] = None           # of documents.resume_projects
+    bullet: Optional[int] = None            # None for a flag: somewhere in the project
+    project_title: Optional[str] = None
+
+
+class LastDecision(BaseModel):
+    decision: Literal["approve", "decline", "edit", "expire"]
+    version: int                   # the version it was made on
+    # applying: the worker has yet to carry it out. failed: it stopped halfway;
+    # POST /v1/applications/{id}/decision/retry continues it.
+    state: Literal["applying", "done", "failed"]
+    source: str                    # user | expiry
+    decided_at: datetime
+
+
 class ApplicationSummary(BaseModel):
     id: int
     job_id: int
@@ -428,7 +454,13 @@ class ApplicationSummary(BaseModel):
     created_at: datetime
     updated_at: datetime
     needs_review: bool = False     # a validator flagged the current documents
+    # How many points of the current documents the profile doesn't back up:
+    # unsupported claims, flags and names from the posting (agent/open_points.py).
+    # ApplicationDetail.points lists them.
+    open_points: int = 0
     version: int = 0               # documents version; decisions name it
+    last_decision: Optional[LastDecision] = None
+    applied_at: Optional[datetime] = None   # when you said that you applied
     follow_up_due: bool = False    # Phase 6: applied N days ago, no reply logged
 
 
@@ -571,6 +603,7 @@ class ApplicationDetail(ApplicationSummary):
     cache_key: str
     thread_id: str
     validator: ValidatorReports = Field(default_factory=ValidatorReports)
+    points: list[OpenPoint] = Field(default_factory=list)   # open_points of them
     artifacts: list[ApplicationArtifactInfo] = Field(default_factory=list)
     task: Optional[ApplicationTask] = None
     # Phase 5 (approval gate)
@@ -694,6 +727,7 @@ class TokenBudget(BaseModel):
 class Overview(BaseModel):
     applications: dict[ApplicationStatus, int]      # every status, zeros included
     awaiting_approval: int
+    waiting_for_you: int           # ...of those, without a decision on this version
     ranking: RankingInfo
     last_scan: ScanStatus
     last_agent_run: AgentRunStatus

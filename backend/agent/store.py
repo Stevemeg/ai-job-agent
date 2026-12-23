@@ -348,21 +348,75 @@ def persist(application_id: int, artifacts: dict[str, dict], *,
 # --------------------------------------------------------------------------
 # reads for the API
 # --------------------------------------------------------------------------
-_LIST = """
+# The latest decision of each application, and the last task that carries it
+# out (a retry is a new task). A finished task may have been pruned since.
+_LAST_DECISIONS = """
+    last_decision AS (
+        SELECT DISTINCT ON (application_id) id, application_id, decision, source,
+               application_version, decided_at
+        FROM approvals ORDER BY application_id, application_version DESC, id DESC),
+    decision_task AS (
+        SELECT DISTINCT ON (payload ->> 'approval_id') payload ->> 'approval_id' AS approval_id,
+               id AS task_id, status
+        FROM tasks WHERE kind = 'application_decision'
+        ORDER BY payload ->> 'approval_id', id DESC)
+"""
+# You said you applied for it. An older event is about something else: a job
+# can be on the tracker before the agent drafts for it.
+_APPLIED = ("e.user_id = a.user_id AND e.job_id = a.job_id AND e.event_type = 'applied' "
+            "AND e.created_at >= a.created_at")
+_REPORT = ("(SELECT r.report FROM application_artifacts r "
+           "WHERE r.application_id = a.id AND r.kind = '{kind}')")
+_LIST = f"""
+    WITH {_LAST_DECISIONS}
     SELECT a.id, a.user_id, a.job_id, a.status, a.match_score, a.profile_hash,
            a.cache_key, a.thread_id, a.error, a.needs_review, a.version,
            a.memory_effects, a.follow_up_due, a.created_at, a.updated_at,
            j.title, j.company, j.company_display,
            COALESCE(a.posting->>'location', j.location) AS location,
-           COALESCE(a.posting->>'apply_link', j.apply_link) AS apply_link
+           COALESCE(a.posting->>'apply_link', j.apply_link) AS apply_link,
+           d.decision, d.source AS decision_source, d.decided_at,
+           d.application_version AS decision_version, t.status AS decision_task,
+           (SELECT min(e.created_at) FROM events e WHERE {_APPLIED}) AS applied_at,
+           {_REPORT.format(kind="resume_docx")} AS resume_report,
+           {_REPORT.format(kind="cover_letter_docx")} AS letter_report
     FROM applications a JOIN canonical_jobs j ON j.id = a.job_id
+    LEFT JOIN last_decision d ON d.application_id = a.id
+    LEFT JOIN decision_task t ON t.approval_id = CAST(d.id AS TEXT)
+"""
+# What the inbox lists: being drafted, waiting for a decision, approved but
+# not applied for yet, or failed.
+_OPEN = f"""(
+    a.status IN ('queued', 'drafting', 'awaiting_approval', 'failed')
+    OR (a.status IN ('approved', 'ready_to_apply', 'email_drafted')
+        AND NOT EXISTS (SELECT 1 FROM events e WHERE {_APPLIED})))"""
+# Waiting for a person: a decision that is still being carried out, or that
+# failed halfway, has been made.
+_WAITING = """
+    SELECT COUNT(*) FROM applications a
+    WHERE a.status = 'awaiting_approval' AND NOT EXISTS (
+        SELECT 1 FROM approvals d
+        WHERE d.application_id = a.id AND d.application_version = a.version)
 """
 
 
 def _application(row) -> dict:
+    from .open_points import open_points
     out = _named(dict(row))
     out["match_score"] = None if row["match_score"] is None else float(row["match_score"])
+    out["open_points"] = len(open_points(out.pop("resume_report"), out.pop("letter_report")))
+    decision = {"decision": out.pop("decision"), "version": out.pop("decision_version"),
+                "source": out.pop("decision_source"), "decided_at": out.pop("decided_at")}
+    task = out.pop("decision_task")
+    decision["state"] = ("applying" if task in ("queued", "running") else
+                         "failed" if task == "dead" else "done")
+    out["last_decision"] = decision if decision["decision"] is not None else None
     return out
+
+
+def waiting_for_you(conn: Any) -> int:
+    """How many applications wait for a decision nobody has made yet."""
+    return int(conn.execute(text(_WAITING)).scalar())
 
 
 LIST_ORDERS = {
@@ -371,15 +425,19 @@ LIST_ORDERS = {
 }
 
 
-def list_applications(*, status: str | None = None, limit: int = 50,
+def list_applications(*, status: str | None = None, only_open: bool = False, limit: int = 50,
                       offset: int = 0, sort: str = "newest") -> list[dict]:
-    """Newest first, or best score first (sort="score")."""
+    """Newest first, or best score first (sort="score"). only_open: those
+    with something left to do (_OPEN)."""
     if sort not in LIST_ORDERS:
         raise ValueError(f"sort must be one of {', '.join(LIST_ORDERS)}")
-    sql, params = _LIST, {"limit": limit, "offset": offset}
+    where, params = [], {"limit": limit, "offset": offset}
     if status is not None:
-        sql += " WHERE a.status = :status"
+        where.append("a.status = :status")
         params["status"] = status
+    if only_open:
+        where.append(_OPEN)
+    sql = _LIST + (" WHERE " + " AND ".join(where) if where else "")
     sql += f" ORDER BY {LIST_ORDERS[sort]} LIMIT :limit OFFSET :offset"
     init_db()
     with get_engine().connect() as conn:

@@ -155,6 +155,101 @@ def test_edits_through_the_api(drafted, agent_env):
     assert c.get(f"/v1/applications/{app_id}").json()["version"] == 3
 
 
+def _queue(c):
+    """{id: summary} of what the inbox lists."""
+    return {a["id"]: a for a in c.get("/v1/applications?open=true").json()}
+
+
+def test_open_points_are_the_same_in_the_list_and_the_detail(agent_env, monkeypatch, api_client):
+    claim = {"category": "other", "label": "UNSUPPORTED", "evidence_quote": ""}
+    agent_env.llm.on("cover_letter", lambda prompt, answer: {"paragraphs": [
+        "I am applying for this role.", "I used Kafka, and would work on the MedGraph product."]})
+    agent_env.llm.on("verify_letter_claims", lambda prompt, answer: {"claims": [
+        {**claim, "id": "p1", "claim": "available now"}]})
+    agent_env.llm.on("verify_resume_claims", lambda prompt, answer: {"claims": [
+        {**claim, "id": "r1.2", "claim": "sub-second latency"}]})
+    corpus.upsert_jobs([{"title": "AI Engineer", "company": "TestCo", "location": "Pune",
+                         "tags": [], "seniority": "Junior", "apply_link": "https://x/1",
+                         "clean_description": JD + " You will build MedGraph.",
+                         "source": "ats"}])
+    monkeypatch.setenv("AGENT_MIN_SCORE", "0")
+    run_graph.request_agent_run(trigger="api")
+    while Worker(lease_s=30).run_once() is not None:
+        pass
+    c = api_client()
+    [listed] = c.get("/v1/applications").json()
+    detail = c.get(f"/v1/applications/{listed['id']}").json()
+    assert listed["open_points"] == detail["open_points"] == len(detail["points"]) == 4
+    assert [(p["kind"], p["text"], p["paragraph"], p["project"], p["bullet"])
+            for p in detail["points"]] == [
+        ("claim", "available now", 1, None, None), ("flag", "Kafka", 2, None, None),
+        ("posting_name", "MedGraph", 2, None, None),
+        ("claim", "sub-second latency", None, 1, 2)]
+    assert "report" not in str(listed.keys())              # the list stays small
+
+    # An edit takes its document's points away, and brings what it keeps.
+    second = detail["documents"]["resume_projects"][1]
+    r = c.post(f"/v1/applications/{listed['id']}/decision", json={
+        "action": "edit", "version": 1, "acknowledge_flags": True, "edits": {
+            "cover_letter_paragraphs": ["I am applying for this role."],
+            "resume_bullets": {second["title"]: ["Trained GANs on Kubernetes."]}}})
+    assert r.status_code == 202, r.text
+    _apply()
+    detail = c.get(f"/v1/applications/{listed['id']}").json()
+    assert [(p["kind"], p["text"], p["project"]) for p in detail["points"]] == [
+        ("claim", "sub-second latency", 1), ("flag", "Kubernetes", 2)]
+    assert c.get("/v1/applications").json()[0]["open_points"] == 2
+
+
+def test_a_decision_shows_until_the_worker_carried_it_out(drafted, agent_env):
+    c, (first, second) = drafted
+    url = f"/v1/applications/{first['id']}/decision"
+    assert _queue(c)[first["id"]]["last_decision"] is None
+    assert c.get("/v1/overview").json()["waiting_for_you"] == 2
+
+    assert c.post(url, json={"action": "approve", "version": 1}).status_code == 202
+    app = _queue(c)[first["id"]]
+    assert app["status"] == "awaiting_approval"            # the worker's part
+    assert {k: app["last_decision"][k] for k in ("decision", "version", "state", "source")} == {
+        "decision": "approve", "version": 1, "state": "applying", "source": "user"}
+    overview = c.get("/v1/overview").json()
+    assert (overview["waiting_for_you"], overview["awaiting_approval"]) == (1, 2)
+
+    _apply()
+    detail = c.get(f"/v1/applications/{first['id']}").json()
+    assert (detail["status"], detail["last_decision"]["state"]) == ("ready_to_apply", "done")
+    with agent_env.pg.begin() as conn:                     # maintenance prunes the task
+        conn.execute(text("DELETE FROM tasks WHERE kind = 'application_decision'"))
+    assert _queue(c)[first["id"]]["last_decision"]["state"] == "done"
+
+    # An edit: a new version, which waits again.
+    paragraphs = c.get(f"/v1/applications/{second['id']}").json()["documents"][
+        "cover_letter_paragraphs"]
+    c.post(f"/v1/applications/{second['id']}/decision", json={
+        "action": "edit", "version": 1, "edits": {"cover_letter_paragraphs": paragraphs[:2]}})
+    assert c.get("/v1/overview").json()["waiting_for_you"] == 0
+    _apply()
+    app = _queue(c)[second["id"]]
+    assert (app["version"], app["last_decision"]["version"]) == (2, 1)
+    assert c.get("/v1/overview").json()["waiting_for_you"] == 1
+
+
+def test_open_applications_are_those_with_something_left_to_do(drafted, agent_env):
+    c, (app, other) = drafted
+    listed = {"queued", "drafting", "awaiting_approval", "approved", "ready_to_apply",
+              "email_drafted", "failed"}
+    from backend.database.db import APPLICATION_STATUSES
+    for status in APPLICATION_STATUSES:
+        with agent_env.pg.begin() as conn:
+            conn.execute(text("UPDATE applications SET status = :s WHERE id = :id"),
+                         {"s": status, "id": app["id"]})
+        assert (app["id"] in _queue(c)) is (status in listed), status
+        assert other["id"] in _queue(c)
+    assert {a["id"] for a in c.get("/v1/applications").json()} == {app["id"], other["id"]}
+    both = c.get("/v1/applications?open=true&status=declined")
+    assert both.status_code == 200 and both.json() == []
+
+
 def test_the_decision_endpoint_requires_the_token(drafted, monkeypatch):
     c, apps = drafted
     monkeypatch.setenv("API_TOKEN", "t0ken")

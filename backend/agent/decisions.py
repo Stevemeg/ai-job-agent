@@ -265,27 +265,19 @@ def failed_decisions(limit: int = 50) -> list[dict]:
     retry_decision() can re-drive -- newest first, with the error."""
     init_db()
     with get_engine().connect() as conn:
-        rows = conn.execute(text("""
-            WITH latest AS (
-                SELECT DISTINCT ON (application_id) id, application_id, decision,
-                       application_version
-                FROM approvals ORDER BY application_id, application_version DESC, id DESC),
-            last_task AS (
-                SELECT DISTINCT ON (payload ->> 'approval_id') payload ->> 'approval_id'
-                       AS approval_id, id AS task_id, status
-                FROM tasks WHERE kind = :kind
-                ORDER BY payload ->> 'approval_id', id DESC)
+        rows = conn.execute(text(f"""
+            WITH {store._LAST_DECISIONS}
             SELECT a.id AS application_id, a.status, a.error, a.version,
                    l.id AS approval_id, l.decision, l.application_version,
                    c.title, COALESCE(c.company_display, c.company) AS company,
                    t.task_id
             FROM applications a
-            JOIN latest l ON l.application_id = a.id
-            JOIN last_task t ON t.approval_id = CAST(l.id AS TEXT)
+            JOIN last_decision l ON l.application_id = a.id
+            JOIN decision_task t ON t.approval_id = CAST(l.id AS TEXT)
             JOIN canonical_jobs c ON c.id = a.job_id
             WHERE t.status = 'dead'
             ORDER BY a.updated_at DESC LIMIT :limit"""),
-            {"kind": DECISION_KIND, "limit": limit}).mappings().all()
+            {"limit": limit}).mappings().all()
     return [dict(r) for r in rows]
 
 

@@ -11,7 +11,8 @@ for the person to apply with.
 - GET /v1/agent/runs/latest: the latest run's state, and once done, its
   result (what was triaged and dispatched).
 - GET /v1/applications: the applications, newest first (?status= filters;
-  ?status=awaiting_approval is best score first; ?sort=score|newest).
+  ?status=awaiting_approval is best score first; ?sort=score|newest;
+  ?open=true is what the inbox lists).
 - GET /v1/applications/{id}: status, score, validator reports, artifacts,
   and (Phase 5) why it matched, the documents' text, the packet, the
   actions taken and every decision.
@@ -109,6 +110,7 @@ def _download_url(application_id: int, kind: str) -> str:
 
 def _detail(app: dict) -> dict:
     from ...agent import store
+    from ...agent.open_points import open_points
     from ...services.task_status import describe
     artifacts = []
     reports = {}
@@ -142,9 +144,16 @@ def _detail(app: dict) -> dict:
                 Path(packet_artifact["path"]).read_text(encoding="utf-8"))))
         except (OSError, ValueError):      # (a ValidationError is a ValueError)
             packet = None                  # the file is gone or isn't a packet
+    documents = _documents(app["id"])
+    points = open_points(reports.get("resume_docx"), reports.get("cover_letter_docx"))
+    titles = [p["title"] for p in (documents or {}).get("resume_projects") or []]
+    for point in points:                   # an edited project's report has its title only
+        if point["project_title"] in titles:
+            point["project"] = titles.index(point["project_title"]) + 1
     return {**app, "artifacts": artifacts, "validator": validator, "task": task_info,
+            "points": points, "open_points": len(points),
             "match": decisions.explanation(app) or None,
-            "documents": _documents(app["id"]), "packet": packet,
+            "documents": documents, "packet": packet,
             "actions": decisions.list_actions(app["id"]),
             "approvals": decisions.list_approvals(app["id"])}
 
@@ -162,6 +171,9 @@ def _documents(application_id: int) -> dict | None:
 @router.get("/applications", response_model=list[ApplicationSummary],
             responses=problems(503))
 def list_applications(status: Optional[str] = Query(None),
+                      only_open: bool = Query(False, alias="open", description=(
+                          "Only those with something left to do: being drafted, waiting for "
+                          "a decision, approved but not applied for yet, or failed.")),
                       limit: int = Query(50, ge=1, le=500),
                       offset: int = Query(0, ge=0),
                       sort: Optional[str] = Query(None, pattern="^(score|newest)$")):
@@ -174,8 +186,8 @@ def list_applications(status: Optional[str] = Query(None),
     # The inbox (awaiting approval) is best-first; everything else newest-first.
     sort = sort or ("score" if status == "awaiting_approval" else "newest")
     try:
-        return store.list_applications(status=status, limit=limit, offset=offset,
-                                       sort=sort)
+        return store.list_applications(status=status, only_open=only_open, limit=limit,
+                                       offset=offset, sort=sort)
     except SQLAlchemyError as exc:
         raise _db_unavailable(exc)
 

@@ -867,6 +867,8 @@ export interface components {
         ApplicationDetail: {
             /** Actions */
             actions?: components["schemas"]["ApplicationActionInfo"][];
+            /** Applied At */
+            applied_at?: string | null;
             /** Apply Link */
             apply_link?: string | null;
             /** Approvals */
@@ -896,6 +898,7 @@ export interface components {
             id: number;
             /** Job Id */
             job_id: number;
+            last_decision?: components["schemas"]["LastDecision"] | null;
             /** Location */
             location?: string | null;
             match?: components["schemas"]["ApplicationMatch"] | null;
@@ -907,7 +910,14 @@ export interface components {
              * @default false
              */
             needs_review: boolean;
+            /**
+             * Open Points
+             * @default 0
+             */
+            open_points: number;
             packet?: components["schemas"]["ApplicationPacket"] | null;
+            /** Points */
+            points?: components["schemas"]["OpenPoint"][];
             /** Profile Hash */
             profile_hash: string;
             /** Status */
@@ -1001,6 +1011,8 @@ export interface components {
         };
         /** ApplicationSummary */
         ApplicationSummary: {
+            /** Applied At */
+            applied_at?: string | null;
             /** Apply Link */
             apply_link?: string | null;
             /** Company */
@@ -1023,6 +1035,7 @@ export interface components {
             id: number;
             /** Job Id */
             job_id: number;
+            last_decision?: components["schemas"]["LastDecision"] | null;
             /** Location */
             location?: string | null;
             /** Match Score */
@@ -1032,6 +1045,11 @@ export interface components {
              * @default false
              */
             needs_review: boolean;
+            /**
+             * Open Points
+             * @default 0
+             */
+            open_points: number;
             /** Status */
             status: string;
             /** Title */
@@ -1366,6 +1384,8 @@ export interface components {
         };
         /** FollowUpDue */
         FollowUpDue: {
+            /** Applied At */
+            applied_at?: string | null;
             /** Apply Link */
             apply_link?: string | null;
             /** Company */
@@ -1389,6 +1409,7 @@ export interface components {
             id: number;
             /** Job Id */
             job_id: number;
+            last_decision?: components["schemas"]["LastDecision"] | null;
             /** Location */
             location?: string | null;
             /** Match Score */
@@ -1398,6 +1419,11 @@ export interface components {
              * @default false
              */
             needs_review: boolean;
+            /**
+             * Open Points
+             * @default 0
+             */
+            open_points: number;
             /** Status */
             status: string;
             /** Title */
@@ -1558,6 +1584,28 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** LastDecision */
+        LastDecision: {
+            /**
+             * Decided At
+             * Format: date-time
+             */
+            decided_at: string;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "approve" | "decline" | "edit" | "expire";
+            /** Source */
+            source: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "applying" | "done" | "failed";
+            /** Version */
+            version: number;
+        };
         /** LetterReport */
         LetterReport: {
             /** Claims */
@@ -1653,6 +1701,32 @@ export interface components {
             /** Weight */
             weight?: number | null;
         };
+        /**
+         * OpenPoint
+         * @description Something in the documents that the profile doesn't back up.
+         */
+        OpenPoint: {
+            /** Bullet */
+            bullet?: number | null;
+            /**
+             * Document
+             * @enum {string}
+             */
+            document: "cover_letter" | "resume";
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "claim" | "flag" | "posting_name";
+            /** Paragraph */
+            paragraph?: number | null;
+            /** Project */
+            project?: number | null;
+            /** Project Title */
+            project_title?: string | null;
+            /** Text */
+            text: string;
+        };
         /** Overview */
         Overview: {
             /** Applications */
@@ -1667,6 +1741,8 @@ export interface components {
             ranking: components["schemas"]["RankingInfo"];
             scheduler: components["schemas"]["SchedulerHealth"];
             token_budget: components["schemas"]["TokenBudget"];
+            /** Waiting For You */
+            waiting_for_you: number;
             worker: components["schemas"]["WorkerHealth"];
         };
         /** PacketFile */
@@ -2411,6 +2487,8 @@ export interface operations {
         parameters: {
             query?: {
                 status?: string | null;
+                /** @description Only those with something left to do: being drafted, waiting for a decision, approved but not applied for yet, or failed. */
+                open?: boolean;
                 limit?: number;
                 offset?: number;
                 sort?: string | null;
