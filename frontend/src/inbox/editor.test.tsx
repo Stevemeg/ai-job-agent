@@ -106,6 +106,52 @@ describe('an edit', () => {
     })
   })
 
+  test('goes on with what a newer version changed, and asks where both did', async () => {
+    const { area: first, change, requests } = await edit()
+    const second = await area('Paragraph 2')
+    await userEvent.type(first, ' More.')
+    await userEvent.type(await area('Paragraph 2'), ' Mine.')
+    expect(second).toHaveValue(`${PARAGRAPHS[1]} Mine.`)
+    change(1, {
+      version: 2,
+      documents: {
+        cover_letter_paragraphs: [PARAGRAPHS[0] ?? '', 'At Example Labs I led a team.'],
+        resume_projects: [
+          { title: 'Search Service', bullets: ['Built search'] },
+          { title: 'Data Pipeline', bullets: ['Moved data with Airflow'] },
+        ],
+      },
+    })
+    arrives()
+    await userEvent.click(await button('Go on with my text'))
+    const question = await screen.findByRole('group', { name: 'Paragraph 2' })
+    expect(question).toHaveFocus()
+    expect(question).toHaveTextContent('At Example Labs I led a team.')
+    expect(screen.getByText(/are together now/).parentElement).toHaveTextContent(
+      'You had not changed Search Service, so version 2’s text is there. Paragraph 2 was changed in both',
+    )
+    // It can't be saved before the answer.
+    await userEvent.click(await button('Save changes'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Paragraph 2 has two texts.')
+    expect(requests).toEqual([])
+    await userEvent.click(await button('Take this one for Paragraph 2'))
+    expect(await area('Paragraph 2')).toHaveValue('At Example Labs I led a team.')
+    expect(screen.getByText(/are together now/).parentElement).toHaveFocus()
+    await userEvent.click(await button('Save changes'))
+    await waitFor(() => {
+      expect(requests.map(({ body }) => body)).toEqual([
+        {
+          action: 'edit',
+          version: 2,
+          acknowledge_flags: false,
+          edits: {
+            cover_letter_paragraphs: [`${PARAGRAPHS[0]} More.`, 'At Example Labs I led a team.'],
+          },
+        },
+      ])
+    })
+  })
+
   test('keeps the text when it was changed elsewhere before (409)', async () => {
     const { area, change, requests } = await edit()
     await userEvent.type(area, ' More.')

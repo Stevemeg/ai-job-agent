@@ -1,6 +1,7 @@
 /** Edits of an application that are not saved yet (src/lib/kept.ts). */
 import type { ApplicationDetail, Edits, FlaggedText } from '@/api/applications'
 import { keptStore } from '@/lib/kept'
+import { align, whose, type Run } from '@/lib/merge'
 import { occurrences } from './marks'
 
 /** One text area: a paragraph of the letter, or a project with its points. */
@@ -11,6 +12,9 @@ export interface Field {
   /** What the server refused in it, and whether the author says it is true. */
   flags: string[]
   kept: boolean
+  /** The text of a newer version, which changed this one too. The author has
+   * to choose. Empty: it was taken out there. */
+  theirs?: string
 }
 
 export interface Draft {
@@ -19,6 +23,8 @@ export interface Draft {
   fields: Field[]
   /** The fields' texts at the start. */
   original: string[]
+  /** What the last merge took from the newer version, by label. */
+  taken?: string[]
 }
 
 const store = keptStore<number, Draft>()
@@ -46,11 +52,101 @@ export function startDraft(application: ApplicationDetail): Draft {
   }
 }
 
-/** The same edits, on the version that is there now. */
-export const moveDraft = (draft: Draft, latest: ApplicationDetail): Draft => ({
+/** Whether two texts are the same to the server. */
+const sameText = (kind: Field['kind'], a: string, b: string): boolean =>
+  JSON.stringify(piecesOf({ kind }, a)) === JSON.stringify(piecesOf({ kind }, b))
+
+/** Texts as one: paragraphs have an empty line between them. */
+const joined = (fields: Pick<Field, 'text'>[]): string => fields.map(({ text }) => text).join('\n\n')
+
+interface Moved {
+  field: Field
+  original: string
+  taken: boolean
+}
+
+/** Fields that belong together: mine, what they said at the start, and what
+ * the newer version has in their place. Usually one of each. */
+function moveFields(mine: Field[], base: string[], theirs: Field[]): Moved[] {
+  const [first] = mine
+  const [latest] = theirs
+  const take = theirs.map((field) => ({ field, original: field.text, taken: true }))
+  if (!first) return take
+  const same = (a: string, b: string) => sameText(first.kind, a, b)
+  const [text, before, after] = [joined(mine), base.join('\n\n'), joined(theirs)]
+  // One that was never answered is still a question.
+  const open = mine.some((field) => field.theirs !== undefined) && !same(text, after)
+  const answer = open ? 'ask' : whose(before, text, after, same)
+  if (answer === 'theirs') return take.map((it) => ({ ...it, taken: !same(before, after) }))
+  const field = { ...first, text, label: latest?.label ?? first.label, theirs: undefined }
+  return [{ field: answer === 'ask' ? { ...field, theirs: after } : field, original: after, taken: false }]
+}
+
+/** One paragraph in the place of one other is that one, rewritten. */
+const inPairs = (run: Run): Run[] =>
+  run.base.length === run.latest.length
+    ? run.base.map((at, i) => ({ base: [at], latest: run.latest.slice(i, i + 1) }))
+    : [run]
+
+/**
+ * The same edits, on the version that is there now: what I did not change has
+ * its text, what only I changed keeps mine, and what both changed asks.
+ * Paragraphs have no names, and one can be split or taken out, so they are
+ * lined up by their texts first. A project is found by its title.
+ */
+export function moveDraft(draft: Draft, latest: ApplicationDetail): Draft {
+  const next = startDraft(latest)
+  const only = (fields: Field[], kind: Field['kind']) => fields.filter((field) => field.kind === kind)
+  const mine = draft.fields.map((field, i) => ({ field, base: draft.original[i] ?? '' }))
+  const move = (from: typeof mine, to: Field[]) =>
+    moveFields(
+      from.map(({ field }) => field),
+      from.map(({ base }) => base),
+      to,
+    )
+
+  const letter = mine.filter(({ field }) => field.kind === 'paragraph')
+  const newLetter = only(next.fields, 'paragraph')
+  const paragraphs = align(
+    letter.map(({ base }) => base),
+    newLetter.map(({ text }) => text),
+    (a, b) => sameText('paragraph', a, b),
+  )
+    .flatMap(inPairs)
+    .flatMap(({ base, latest: at }) =>
+      move(letter.filter((_, i) => base.includes(i)), newLetter.filter((_, i) => at.includes(i))),
+    )
+  const projects = only(next.fields, 'project').flatMap((project) =>
+    move(
+      mine.filter(({ field }) => field.kind === 'project' && field.label === project.label),
+      [project],
+    ),
+  )
+
+  const moved = [
+    ...paragraphs.map((it, i) => ({ ...it, field: { ...it.field, label: `Paragraph ${i + 1}` } })),
+    ...projects,
+  ]
+  return {
+    version: latest.version,
+    fields: moved.map(({ field }) => field),
+    original: moved.map(({ original }) => original),
+    taken: moved.filter(({ taken }) => taken).map(({ field }) => field.label),
+  }
+}
+
+/** The first field that has two texts. -1: none does. */
+export const openQuestion = (draft: Draft): number =>
+  draft.fields.findIndex((field) => field.theirs !== undefined)
+
+/** The answer to a field that both changed. It can be edited after that. */
+export const chooseField = (draft: Draft, at: number, answer: 'mine' | 'theirs'): Draft => ({
   ...draft,
-  version: latest.version,
-  original: startDraft(latest).original,
+  fields: draft.fields.map((field, i) => {
+    if (i !== at || field.theirs === undefined) return field
+    const { theirs, ...rest } = field
+    return answer === 'mine' ? rest : { ...rest, text: theirs, flags: [], kept: false }
+  }),
 })
 
 /** A flag goes away with the word it is about. */
@@ -128,6 +224,8 @@ const MAX_CHARS = 2000
 
 /** What the server would refuse for its form, said about the field it is in. */
 export function problemOf(draft: Draft): string | undefined {
+  const open = draft.fields[openQuestion(draft)]
+  if (open) return `${open.label} has two texts. Choose one of them first.`
   const { paragraphs } = letterOf(draft)
   if (paragraphs.length === 0) return 'The letter needs at least one paragraph.'
   if (paragraphs.length > MAX_PARAGRAPHS) return `A letter has at most ${MAX_PARAGRAPHS} paragraphs.`

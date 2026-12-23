@@ -4,13 +4,25 @@ import { flagsOf, useSaveEdits, type ApplicationDetail } from '@/api/application
 import { LeaveDialog, LeaveGuard } from '@/components/leave-guard'
 import { Actions, Bar, Failure, Panel } from '@/components/panel'
 import { Note } from '@/components/note'
+import { TwoTexts, type Answer } from '@/components/two-texts'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { inList } from '@/lib/words'
-import { editField, editsOf, keepField, keepsAll, moveDraft, problemOf, refuse, setDraft } from './drafts'
+import {
+  chooseField,
+  editField,
+  editsOf,
+  keepField,
+  keepsAll,
+  moveDraft,
+  openQuestion,
+  problemOf,
+  refuse,
+  setDraft,
+} from './drafts'
 import type { Draft, Field } from './drafts'
 import { stageOf } from './stage'
 import { tabPath, type Tab } from './tabs'
@@ -47,23 +59,50 @@ export function Editor({ application, draft, tab, children, onClose }: EditorPro
   const flagged = draft.fields.filter((field) => field.flags.length > 0)
 
   // The field to go to once it is drawn: it can be on the other tab.
-  const target = useRef<number>(undefined)
+  const target = useRef<string>(undefined)
   useEffect(() => {
     if (target.current === undefined) return
-    const field = document.getElementById(fieldId(target.current))
+    const field = document.getElementById(target.current)
     if (!field) return
     target.current = undefined
     field.focus()
   })
+  const goTo = (fields: Field[], at: number) => {
+    target.current = fieldId(at)
+    const where = tabOf(fields[at])
+    if (where !== tab) void navigate(tabPath(id, where))
+  }
 
   const close = () => {
     setDraft(id, undefined)
     onClose()
   }
 
+  const move = () => {
+    save.reset()
+    const moved = moveDraft(draft, application)
+    setDraft(id, moved)
+    const open = openQuestion(moved)
+    if (open < 0) target.current = MERGED
+    else goTo(moved.fields, open)
+  }
+
+  const choose = (at: number, answer: Answer) => {
+    setProblem(undefined)
+    const chosen = chooseField(draft, at, answer)
+    setDraft(id, chosen)
+    const open = openQuestion(chosen)
+    if (open < 0) target.current = MERGED
+    else goTo(chosen.fields, open)
+  }
+
   const submit = () => {
     const found = problemOf(draft)
     setProblem(found)
+    if (found) {
+      const open = openQuestion(draft)
+      if (open >= 0) goTo(draft.fields, open)
+    }
     if (found || !edits) return
     save.run(
       { version: draft.version, edits, keeps: (flags) => keepsAll(draft, flags) },
@@ -75,10 +114,7 @@ export function Editor({ application, draft, tab, children, onClose }: EditorPro
           const refused = refuse(draft, flags)
           setDraft(id, refused)
           const first = refused.fields.findIndex((field) => field.flags.length > 0 && !field.kept)
-          if (first < 0) return
-          target.current = first
-          const where = tabOf(refused.fields[first])
-          if (where !== tab) void navigate(tabPath(id, where))
+          if (first >= 0) goTo(refused.fields, first)
         },
       },
     )
@@ -94,6 +130,7 @@ export function Editor({ application, draft, tab, children, onClose }: EditorPro
         }}
       />
       <div className="flex max-w-page flex-col gap-5.5 px-5 py-6 md:px-8">
+        {draft.taken && !changed && <Merged draft={draft} />}
         {flagged.length > 0 && !flagged.every((field) => field.kept) && (
           <p role="alert" className="rounded-md bg-mark-unsupported px-4 py-3.5">
             <strong className="font-semibold">Not saved yet.</strong>{' '}
@@ -105,7 +142,21 @@ export function Editor({ application, draft, tab, children, onClose }: EditorPro
           ? children
           : draft.fields.map(
               (field, i) =>
-                tabOf(field) === tab && (
+                tabOf(field) === tab &&
+                (field.theirs !== undefined ? (
+                  <TwoTexts
+                    key={i}
+                    id={fieldId(i)}
+                    label={field.label}
+                    mine={field.text}
+                    theirs={field.theirs}
+                    saved={`Version ${draft.version}`}
+                    onChoose={(answer) => {
+                      choose(i, answer)
+                    }}
+                    className="font-letter text-lg leading-letter"
+                  />
+                ) : (
                   <EditField
                     key={i}
                     at={i}
@@ -119,7 +170,7 @@ export function Editor({ application, draft, tab, children, onClose }: EditorPro
                       setDraft(id, keepField(draft, i, kept))
                     }}
                   />
-                ),
+                )),
             )}
       </div>
       <Bar>
@@ -127,10 +178,7 @@ export function Editor({ application, draft, tab, children, onClose }: EditorPro
           <Changed
             application={application}
             decided={changed === 'decided'}
-            onMove={() => {
-              save.reset()
-              setDraft(id, moveDraft(draft, application))
-            }}
+            onMove={move}
             onShow={() => {
               if (edits) setLeaving(true)
               else close()
@@ -170,6 +218,22 @@ export function Editor({ application, draft, tab, children, onClose }: EditorPro
 }
 
 const fieldId = (at: number) => `field-${at}`
+const MERGED = 'merged'
+
+/** What going on with my text took from the version that was saved since. */
+function Merged({ draft: { version, taken = [], fields } }: { draft: Draft }) {
+  const open = fields.filter((field) => field.theirs !== undefined).map(({ label }) => label)
+  return (
+    <p id={MERGED} tabIndex={-1} role="status" className="max-w-prose">
+      <strong className="font-semibold">Your text and version {version} are together now.</strong>{' '}
+      {taken.length > 0 &&
+        `You had not changed ${inList(taken)}, so version ${version}’s text is there. `}
+      {open.length > 0
+        ? `${inList(open)} ${open.length === 1 ? 'was' : 'were'} changed in both, so you choose.`
+        : 'Nothing is saved yet.'}
+    </p>
+  )
+}
 
 interface EditFieldProps {
   at: number
@@ -268,7 +332,8 @@ function Changed({ application, decided, onMove, onShow }: ChangedProps) {
     >
       <p>
         Version {version} was saved in another tab. Your text is still here, and not saved. If you go
-        on with it, it replaces version {version}.
+        on with it, what you did not change is taken from version {version}. Where both changed, you
+        choose.
       </p>
     </Panel>
   )
