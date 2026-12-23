@@ -3,11 +3,35 @@ dict shapes so engines can evolve without breaking clients."""
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Literal, Optional
+from typing import Annotated, Any, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import (BaseModel, BeforeValidator, ConfigDict, Field, SecretStr, WithJsonSchema,
+                      model_serializer)
 
 from .links import HttpLink
+
+
+class Stored(BaseModel):
+    """Something the agent stored as JSON, returned as it was stored: a key
+    that isn't there stays absent instead of becoming null, and one that this
+    file doesn't know is passed on. The spec lists the known ones."""
+    model_config = ConfigDict(
+        extra="allow", json_schema_extra=lambda schema: schema.pop("additionalProperties", None))
+
+    @model_serializer(mode="wrap")
+    def _as_stored(self, handler):
+        return {k: v for k, v in handler(self).items() if k in self.model_fields_set}
+
+
+def _to_text(value: Any) -> str:
+    return value if isinstance(value, str) else str(value)
+
+
+# What the language model wrote into the job's requirements. It is asked for
+# strings, and nearly always complies.
+ModelText = Annotated[str, BeforeValidator(_to_text)]
+ModelTexts = Annotated[list[ModelText],
+                       BeforeValidator(lambda v: v if isinstance(v, list) else [v])]
 
 
 # ---- meta --------------------------------------------------------------------
@@ -90,9 +114,19 @@ class Profile(BaseModel):
     experience: list[Experience] = Field(default_factory=list)       # Phase 8
 
 
+class SectionConfidence(BaseModel):
+    confidence: float              # percent: how sure the parser is of this section
+    warnings: list[str]            # what to check, for a person to read
+
+
+class ParseConfidence(BaseModel):
+    overall: float
+    sections: dict[str, SectionConfidence]  # Contact, Skills, Projects, Education
+
+
 class ParseResult(BaseModel):
     profile: Profile
-    parse_confidence: dict[str, Any]
+    parse_confidence: ParseConfidence
 
 
 # ---- analysis ----------------------------------------------------------------
@@ -148,7 +182,7 @@ class RankedJob(BaseModel):
     match_score: float
     score_breakdown: dict[str, float]
     strong_matches: list[str] = Field(default_factory=list)
-    likely_matches: list[Any] = Field(default_factory=list)
+    likely_matches: list[str] = Field(default_factory=list)
     missing_skills: list[str] = Field(default_factory=list)
     apply_link: HttpLink = None    # http(s) only, here and everywhere (api/links.py)
 
@@ -179,9 +213,14 @@ class JobSummary(BaseModel):
     last_seen_at: Optional[datetime] = None
     location_eligible: bool        # AGENT_LOCATIONS accepts it (or a posting of it)
     match_score: float
+    # Each part from 0 to 1. The score is their weighted sum: 40 for
+    # skill_overlap, 30 semantic, 20 role, 10 seniority (config.WEIGHTS).
     score_breakdown: dict[str, float]
+    # The profile's skills: named in the posting, covered by something broader
+    # in it, and not in it at all. Skills that only the posting names are not
+    # listed anywhere.
     strong_matches: list[str] = Field(default_factory=list)
-    likely_matches: list[Any] = Field(default_factory=list)
+    likely_matches: list[str] = Field(default_factory=list)
     missing_skills: list[str] = Field(default_factory=list)
     application_id: Optional[int] = None    # None: no application for it
     application_status: Optional[ApplicationStatus] = None
@@ -316,6 +355,63 @@ class AgentRunStatus(BaseModel):
     result: Optional[AgentRunResult] = None  # set once state is done
 
 
+# -- what the validators say about the documents, as stored with the files --
+
+class Claim(Stored):
+    """One factual claim of a document, checked against the profile."""
+    id: str                        # where: "p2", a paragraph; "r1.3", a project's bullet
+    claim: str                     # in the verifier's words, not a quote from the document
+    category: str                  # skill | tool | metric | degree | employer | ...
+    label: Literal["SUPPORTED", "UNSUPPORTED"]
+    model_label: str               # what the model said before the guard checked it
+    evidence_quote: str            # from the profile; "" without support
+    reason: str
+
+
+class ProjectReview(Stored):
+    """The validator's verdict on one project's rewritten bullets. Not ok and
+    not edited: the rewrite was dropped, and the resume has the original ones."""
+    project: str
+    ok: bool
+    flagged: list[str]             # the words and numbers the profile doesn't have
+    edited: bool = False           # the bullets are yours; flagged ones were kept
+
+
+class ResumeReport(Stored):
+    ok: bool
+    projects: list[ProjectReview]
+    claims: list[Claim] = Field(default_factory=list)       # absent before v2.0
+
+
+class ParagraphReview(Stored):
+    """A letter paragraph with words or numbers the profile doesn't have."""
+    paragraph: int                 # 1 for the first
+    flags: list[str]               # exact strings from the paragraph
+    # jd_term: the job posting names it. Absent in reports from before v2.0.
+    categories: dict[str, Literal["jd_term", "unverified", "number"]] = Field(
+        default_factory=dict)
+
+
+class LetterReport(Stored):
+    ok: bool
+    paragraphs: list[ParagraphReview]       # only those with flags
+    claims: list[Claim] = Field(default_factory=list)       # absent before v2.0
+
+
+class ValidatorReports(Stored):
+    """Absent until the document exists."""
+    resume: Optional[ResumeReport] = None
+    cover_letter: Optional[LetterReport] = None
+
+
+class FlaggedText(Stored):
+    """The flags in one edited paragraph or in one project's edited bullets."""
+    document: Literal["cover_letter", "resume"]
+    paragraph: Optional[int] = None         # cover_letter
+    project: Optional[str] = None           # resume
+    flags: list[str]
+
+
 class ApplicationSummary(BaseModel):
     id: int
     job_id: int
@@ -343,7 +439,8 @@ class ApplicationArtifactInfo(BaseModel):
     size_bytes: Optional[int] = None        # None: the file is gone from disk
     created_at: datetime
     download_url: str
-    report: Optional[Any] = None   # the validator's report for this file
+    # The validator's report for this file; None for the other kinds.
+    report: ResumeReport | LetterReport | None = None
 
 
 class ApplicationTask(BaseModel):
@@ -363,50 +460,145 @@ class ApplicationActionInfo(BaseModel):
     updated_at: datetime
 
 
+class StoredEdits(Stored):
+    """What an edit changed, and the flags its author chose to keep."""
+    cover_letter_paragraphs: Optional[list[str]] = None     # the whole letter
+    resume_bullets: Optional[dict[str, list[str]]] = None   # by project title
+    acknowledged_flags: list[FlaggedText] = Field(default_factory=list)
+
+
 class ApprovalRecord(BaseModel):
     id: int
     decision: str                  # approve | decline | edit | expire
     source: str                    # user | expiry
     application_version: int
     reason: Optional[str] = None
-    edits: Optional[dict[str, Any]] = None
+    edits: Optional[StoredEdits] = None
     decided_at: datetime
+
+
+class ResumeProject(BaseModel):
+    title: str
+    bullets: list[str]
+
+
+class DocumentClaims(BaseModel):
+    resume: list[Claim] = Field(default_factory=list)
+    cover_letter: list[Claim] = Field(default_factory=list)
 
 
 class ApplicationDocuments(BaseModel):
     """The reviewable text of the current version (from its checkpoint)."""
     cover_letter_paragraphs: list[str] = Field(default_factory=list)
-    resume_projects: list[dict[str, Any]] = Field(default_factory=list)  # {title, bullets}
+    resume_projects: list[ResumeProject] = Field(default_factory=list)
     skills: list[str] = Field(default_factory=list)
-    edit_flags: list[dict[str, Any]] = Field(default_factory=list)       # acknowledged
-    # Phase 7: the claim verifier's claims, {"resume": [...], "cover_letter": [...]},
-    # each {id, claim, category, label, model_label, evidence_quote, reason}.
-    claims: dict[str, list[dict[str, Any]]] = Field(default_factory=dict)
+    edit_flags: list[FlaggedText] = Field(default_factory=list)          # acknowledged
+    claims: DocumentClaims = Field(default_factory=DocumentClaims)
+
+
+class MatchExplanation(Stored):
+    """The profile's skills, by what the posting says about them (JobSummary)."""
+    strong_matches: list[str]
+    likely_matches: list[str]
+    missing_skills: list[str]
+
+
+class ApplicationMatch(BaseModel):
+    """Why the job matched, from the score the application was started with."""
+    score_breakdown: Optional[dict[str, float]] = None      # as in JobSummary
+    explanation: Optional[MatchExplanation] = None
+
+
+class AppliedMemory(Stored):
+    id: int
+    kind: str
+    value: str
+    provenance: str
+    weight: float
+
+
+class MemoryEffects(Stored):
+    boost: float                   # added to the triage order, never to the score
+    memories: list[AppliedMemory]
+
+
+# -- packet.json: what applying needs, written on approval --
+
+class PacketJob(Stored):
+    job_id: int
+    title: str
+    company: str                   # the name to show
+    company_slug: Optional[str] = None      # absent before v2.0
+    location: Optional[str] = None
+    apply_link: Optional[str] = None        # http(s) only (api/links.py)
+    match_score: Optional[float] = None
+    summary: ModelText
+    must_have_skills: ModelTexts
+
+
+class PacketMatch(Stored):
+    strong_matches: list[str]
+    likely_matches: list[str]
+
+
+class PacketFile(Stored):
+    path: str                      # on the worker's disk
+    sha256: str
+
+
+class PacketReview(Stored):
+    needs_review: bool
+    resume: Optional[ResumeReport] = None
+    cover_letter: Optional[LetterReport] = None
+
+
+class ApplicationPacket(Stored):
+    application_id: int
+    version: int                   # the version that was approved
+    approval_id: int
+    approved_at: str
+    job: PacketJob
+    why_match: PacketMatch
+    gaps: list[str]
+    documents: dict[str, PacketFile]        # by artifact kind
+    validator: PacketReview
+    contact_email: Optional[str] = None
+    next_step: str
 
 
 class ApplicationDetail(ApplicationSummary):
     profile_hash: str
     cache_key: str
     thread_id: str
-    validator: dict[str, Any] = Field(default_factory=dict)  # {"resume": ..., "cover_letter": ...}
+    validator: ValidatorReports = Field(default_factory=ValidatorReports)
     artifacts: list[ApplicationArtifactInfo] = Field(default_factory=list)
     task: Optional[ApplicationTask] = None
     # Phase 5 (approval gate)
-    match: Optional[dict[str, Any]] = None  # {score_breakdown, explanation: why-match, gaps}
+    match: Optional[ApplicationMatch] = None
     documents: Optional[ApplicationDocuments] = None
-    packet: Optional[dict[str, Any]] = None  # packet.json, once approved
+    packet: Optional[ApplicationPacket] = None  # once approved
     actions: list[ApplicationActionInfo] = Field(default_factory=list)
     approvals: list[ApprovalRecord] = Field(default_factory=list)
     # Phase 6: the memories that moved it up the triage order (None: none)
-    memory_effects: Optional[dict[str, Any]] = None
+    memory_effects: Optional[MemoryEffects] = None
 
 
 class DecisionRequest(BaseModel):
     action: Literal["approve", "decline", "edit"]
     version: int = Field(ge=1)     # the version you reviewed (optimistic concurrency)
     reason: Optional[str] = Field(None, max_length=2000)
-    # action "edit": {"cover_letter_paragraphs": [...], "resume_bullets": {title: [...]}}
-    edits: Optional[dict[str, Any]] = None
+    # For action "edit". agent/edits.py checks it, so that a wrong one gets a
+    # sentence about the edit; the spec only says what it looks like.
+    edits: Annotated[Optional[dict[str, Any]], WithJsonSchema({
+        "anyOf": [{"type": "object", "properties": {
+            "cover_letter_paragraphs": {
+                "type": "array", "items": {"type": "string"},
+                "description": "The whole letter, changed and unchanged paragraphs."},
+            "resume_bullets": {
+                "type": "object",
+                "additionalProperties": {"type": "array", "items": {"type": "string"}},
+                "description": "All bullets of each changed project, by its title."}}},
+            {"type": "null"}], "title": "Edits"})] = None
     acknowledge_flags: bool = False  # keep an edit the validator flags
 
 

@@ -39,7 +39,7 @@ from ...services import ranking
 from ..deps import needs_database
 from ..links import with_safe_links
 from ..problems import ProblemError, problems
-from ..schemas import (AgentRunStatus, ApplicationDetail, ApplicationRetried,
+from ..schemas import (AgentRunStatus, ApplicationDetail, ApplicationPacket, ApplicationRetried,
                        ApplicationSummary, DecisionAccepted, DecisionRequest,
                        FailedDecision, FollowUpDue)
 
@@ -138,10 +138,10 @@ def _detail(app: dict) -> dict:
     packet_artifact = next((a for a in rows if a["kind"] == "packet"), None)
     if packet_artifact is not None:
         try:
-            packet = with_safe_links(json.loads(
-                Path(packet_artifact["path"]).read_text(encoding="utf-8")))
-        except (OSError, ValueError):
-            packet = None                  # the file is gone; the artifact row says so
+            packet = ApplicationPacket.model_validate(with_safe_links(json.loads(
+                Path(packet_artifact["path"]).read_text(encoding="utf-8"))))
+        except (OSError, ValueError):      # (a ValidationError is a ValueError)
+            packet = None                  # the file is gone or isn't a packet
     return {**app, "artifacts": artifacts, "validator": validator, "task": task_info,
             "match": decisions.explanation(app) or None,
             "documents": _documents(app["id"]), "packet": packet,

@@ -311,7 +311,12 @@
           },
           "report": {
             "anyOf": [
-              {},
+              {
+                "$ref": "#/components/schemas/ResumeReport"
+              },
+              {
+                "$ref": "#/components/schemas/LetterReport"
+              },
               {
                 "type": "null"
               }
@@ -449,14 +454,12 @@
           "match": {
             "anyOf": [
               {
-                "additionalProperties": true,
-                "type": "object"
+                "$ref": "#/components/schemas/ApplicationMatch"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Match"
+            ]
           },
           "match_score": {
             "anyOf": [
@@ -472,14 +475,12 @@
           "memory_effects": {
             "anyOf": [
               {
-                "additionalProperties": true,
-                "type": "object"
+                "$ref": "#/components/schemas/MemoryEffects"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Memory Effects"
+            ]
           },
           "needs_review": {
             "default": false,
@@ -489,14 +490,12 @@
           "packet": {
             "anyOf": [
               {
-                "additionalProperties": true,
-                "type": "object"
+                "$ref": "#/components/schemas/ApplicationPacket"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Packet"
+            ]
           },
           "profile_hash": {
             "title": "Profile Hash",
@@ -530,9 +529,7 @@
             "type": "string"
           },
           "validator": {
-            "additionalProperties": true,
-            "title": "Validator",
-            "type": "object"
+            "$ref": "#/components/schemas/ValidatorReports"
           },
           "version": {
             "default": 0,
@@ -559,15 +556,7 @@
         "description": "The reviewable text of the current version (from its checkpoint).",
         "properties": {
           "claims": {
-            "additionalProperties": {
-              "items": {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              "type": "array"
-            },
-            "title": "Claims",
-            "type": "object"
+            "$ref": "#/components/schemas/DocumentClaims"
           },
           "cover_letter_paragraphs": {
             "items": {
@@ -578,16 +567,14 @@
           },
           "edit_flags": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/FlaggedText"
             },
             "title": "Edit Flags",
             "type": "array"
           },
           "resume_projects": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/ResumeProject"
             },
             "title": "Resume Projects",
             "type": "array"
@@ -601,6 +588,109 @@
           }
         },
         "title": "ApplicationDocuments",
+        "type": "object"
+      },
+      "ApplicationMatch": {
+        "description": "Why the job matched, from the score the application was started with.",
+        "properties": {
+          "explanation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MatchExplanation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "score_breakdown": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score Breakdown"
+          }
+        },
+        "title": "ApplicationMatch",
+        "type": "object"
+      },
+      "ApplicationPacket": {
+        "properties": {
+          "application_id": {
+            "title": "Application Id",
+            "type": "integer"
+          },
+          "approval_id": {
+            "title": "Approval Id",
+            "type": "integer"
+          },
+          "approved_at": {
+            "title": "Approved At",
+            "type": "string"
+          },
+          "contact_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Email"
+          },
+          "documents": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PacketFile"
+            },
+            "title": "Documents",
+            "type": "object"
+          },
+          "gaps": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Gaps",
+            "type": "array"
+          },
+          "job": {
+            "$ref": "#/components/schemas/PacketJob"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "validator": {
+            "$ref": "#/components/schemas/PacketReview"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "why_match": {
+            "$ref": "#/components/schemas/PacketMatch"
+          }
+        },
+        "required": [
+          "application_id",
+          "version",
+          "approval_id",
+          "approved_at",
+          "job",
+          "why_match",
+          "gaps",
+          "documents",
+          "validator",
+          "next_step"
+        ],
+        "title": "ApplicationPacket",
         "type": "object"
       },
       "ApplicationRetried": {
@@ -802,6 +892,39 @@
         "title": "ApplicationTask",
         "type": "object"
       },
+      "AppliedMemory": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "provenance": {
+            "title": "Provenance",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          },
+          "weight": {
+            "title": "Weight",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "value",
+          "provenance",
+          "weight"
+        ],
+        "title": "AppliedMemory",
+        "type": "object"
+      },
       "ApprovalRecord": {
         "properties": {
           "application_version": {
@@ -820,14 +943,12 @@
           "edits": {
             "anyOf": [
               {
-                "additionalProperties": true,
-                "type": "object"
+                "$ref": "#/components/schemas/StoredEdits"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Edits"
+            ]
           },
           "id": {
             "title": "Id",
@@ -937,6 +1058,54 @@
         "title": "ChangeEvent",
         "type": "object"
       },
+      "Claim": {
+        "description": "One factual claim of a document, checked against the profile.",
+        "properties": {
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "claim": {
+            "title": "Claim",
+            "type": "string"
+          },
+          "evidence_quote": {
+            "title": "Evidence Quote",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "enum": [
+              "SUPPORTED",
+              "UNSUPPORTED"
+            ],
+            "title": "Label",
+            "type": "string"
+          },
+          "model_label": {
+            "title": "Model Label",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "claim",
+          "category",
+          "label",
+          "model_label",
+          "evidence_quote",
+          "reason"
+        ],
+        "title": "Claim",
+        "type": "object"
+      },
       "DecisionAccepted": {
         "properties": {
           "application_id": {
@@ -1005,7 +1174,25 @@
           "edits": {
             "anyOf": [
               {
-                "additionalProperties": true,
+                "properties": {
+                  "cover_letter_paragraphs": {
+                    "description": "The whole letter, changed and unchanged paragraphs.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "resume_bullets": {
+                    "additionalProperties": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "description": "All bullets of each changed project, by its title.",
+                    "type": "object"
+                  }
+                },
                 "type": "object"
               },
               {
@@ -1110,6 +1297,26 @@
           "match_score"
         ],
         "title": "DispatchedApplication",
+        "type": "object"
+      },
+      "DocumentClaims": {
+        "properties": {
+          "cover_letter": {
+            "items": {
+              "$ref": "#/components/schemas/Claim"
+            },
+            "title": "Cover Letter",
+            "type": "array"
+          },
+          "resume": {
+            "items": {
+              "$ref": "#/components/schemas/Claim"
+            },
+            "title": "Resume",
+            "type": "array"
+          }
+        },
+        "title": "DocumentClaims",
         "type": "object"
       },
       "Education": {
@@ -1345,6 +1552,56 @@
           "type"
         ],
         "title": "FieldError",
+        "type": "object"
+      },
+      "FlaggedText": {
+        "description": "The flags in one edited paragraph or in one project's edited bullets.",
+        "properties": {
+          "document": {
+            "enum": [
+              "cover_letter",
+              "resume"
+            ],
+            "title": "Document",
+            "type": "string"
+          },
+          "flags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Flags",
+            "type": "array"
+          },
+          "paragraph": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Paragraph"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Project"
+          }
+        },
+        "required": [
+          "document",
+          "flags"
+        ],
+        "title": "FlaggedText",
         "type": "object"
       },
       "FollowUpDraft": {
@@ -1679,7 +1936,9 @@
             "title": "Last Seen At"
           },
           "likely_matches": {
-            "items": {},
+            "items": {
+              "type": "string"
+            },
             "title": "Likely Matches",
             "type": "array"
           },
@@ -1964,7 +2223,9 @@
             "title": "Last Seen At"
           },
           "likely_matches": {
-            "items": {},
+            "items": {
+              "type": "string"
+            },
             "title": "Likely Matches",
             "type": "array"
           },
@@ -2036,6 +2297,34 @@
         "title": "JobSummary",
         "type": "object"
       },
+      "LetterReport": {
+        "properties": {
+          "claims": {
+            "items": {
+              "$ref": "#/components/schemas/Claim"
+            },
+            "title": "Claims",
+            "type": "array"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "paragraphs": {
+            "items": {
+              "$ref": "#/components/schemas/ParagraphReview"
+            },
+            "title": "Paragraphs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ok",
+          "paragraphs"
+        ],
+        "title": "LetterReport",
+        "type": "object"
+      },
       "Liveness": {
         "properties": {
           "formula_version": {
@@ -2074,6 +2363,39 @@
           "password"
         ],
         "title": "LoginRequest",
+        "type": "object"
+      },
+      "MatchExplanation": {
+        "description": "The profile's skills, by what the posting says about them (JobSummary).",
+        "properties": {
+          "likely_matches": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Likely Matches",
+            "type": "array"
+          },
+          "missing_skills": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Skills",
+            "type": "array"
+          },
+          "strong_matches": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Strong Matches",
+            "type": "array"
+          }
+        },
+        "required": [
+          "strong_matches",
+          "likely_matches",
+          "missing_skills"
+        ],
+        "title": "MatchExplanation",
         "type": "object"
       },
       "MemoryCreate": {
@@ -2115,6 +2437,27 @@
           "value"
         ],
         "title": "MemoryCreate",
+        "type": "object"
+      },
+      "MemoryEffects": {
+        "properties": {
+          "boost": {
+            "title": "Boost",
+            "type": "number"
+          },
+          "memories": {
+            "items": {
+              "$ref": "#/components/schemas/AppliedMemory"
+            },
+            "title": "Memories",
+            "type": "array"
+          }
+        },
+        "required": [
+          "boost",
+          "memories"
+        ],
+        "title": "MemoryEffects",
         "type": "object"
       },
       "MemoryRecord": {
@@ -2277,12 +2620,220 @@
         "title": "Overview",
         "type": "object"
       },
+      "PacketFile": {
+        "properties": {
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "sha256"
+        ],
+        "title": "PacketFile",
+        "type": "object"
+      },
+      "PacketJob": {
+        "properties": {
+          "apply_link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apply Link"
+          },
+          "company": {
+            "title": "Company",
+            "type": "string"
+          },
+          "company_slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Company Slug"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "integer"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location"
+          },
+          "match_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Match Score"
+          },
+          "must_have_skills": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Must Have Skills",
+            "type": "array"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "title",
+          "company",
+          "summary",
+          "must_have_skills"
+        ],
+        "title": "PacketJob",
+        "type": "object"
+      },
+      "PacketMatch": {
+        "properties": {
+          "likely_matches": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Likely Matches",
+            "type": "array"
+          },
+          "strong_matches": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Strong Matches",
+            "type": "array"
+          }
+        },
+        "required": [
+          "strong_matches",
+          "likely_matches"
+        ],
+        "title": "PacketMatch",
+        "type": "object"
+      },
+      "PacketReview": {
+        "properties": {
+          "cover_letter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LetterReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "needs_review": {
+            "title": "Needs Review",
+            "type": "boolean"
+          },
+          "resume": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResumeReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "needs_review"
+        ],
+        "title": "PacketReview",
+        "type": "object"
+      },
+      "ParagraphReview": {
+        "description": "A letter paragraph with words or numbers the profile doesn't have.",
+        "properties": {
+          "categories": {
+            "additionalProperties": {
+              "enum": [
+                "jd_term",
+                "unverified",
+                "number"
+              ],
+              "type": "string"
+            },
+            "title": "Categories",
+            "type": "object"
+          },
+          "flags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Flags",
+            "type": "array"
+          },
+          "paragraph": {
+            "title": "Paragraph",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "paragraph",
+          "flags"
+        ],
+        "title": "ParagraphReview",
+        "type": "object"
+      },
+      "ParseConfidence": {
+        "properties": {
+          "overall": {
+            "title": "Overall",
+            "type": "number"
+          },
+          "sections": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SectionConfidence"
+            },
+            "title": "Sections",
+            "type": "object"
+          }
+        },
+        "required": [
+          "overall",
+          "sections"
+        ],
+        "title": "ParseConfidence",
+        "type": "object"
+      },
       "ParseResult": {
         "properties": {
           "parse_confidence": {
-            "additionalProperties": true,
-            "title": "Parse Confidence",
-            "type": "object"
+            "$ref": "#/components/schemas/ParseConfidence"
           },
           "profile": {
             "$ref": "#/components/schemas/Profile"
@@ -2329,8 +2880,7 @@
           "flags": {
             "description": "A flagged edit: the claims the validators could not verify, per paragraph or project. Resend with acknowledge_flags to keep them.",
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/FlaggedText"
             },
             "title": "Flags",
             "type": "array"
@@ -2452,6 +3002,38 @@
         "title": "Project",
         "type": "object"
       },
+      "ProjectReview": {
+        "description": "The validator's verdict on one project's rewritten bullets. Not ok and\nnot edited: the rewrite was dropped, and the resume has the original ones.",
+        "properties": {
+          "edited": {
+            "default": false,
+            "title": "Edited",
+            "type": "boolean"
+          },
+          "flagged": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Flagged",
+            "type": "array"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "project": {
+            "title": "Project",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project",
+          "ok",
+          "flagged"
+        ],
+        "title": "ProjectReview",
+        "type": "object"
+      },
       "QueueHealth": {
         "properties": {
           "deferred": {
@@ -2556,7 +3138,9 @@
             "title": "Company"
           },
           "likely_matches": {
-            "items": {},
+            "items": {
+              "type": "string"
+            },
             "title": "Likely Matches",
             "type": "array"
           },
@@ -2696,6 +3280,55 @@
           "checks"
         ],
         "title": "Readiness",
+        "type": "object"
+      },
+      "ResumeProject": {
+        "properties": {
+          "bullets": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Bullets",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "bullets"
+        ],
+        "title": "ResumeProject",
+        "type": "object"
+      },
+      "ResumeReport": {
+        "properties": {
+          "claims": {
+            "items": {
+              "$ref": "#/components/schemas/Claim"
+            },
+            "title": "Claims",
+            "type": "array"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectReview"
+            },
+            "title": "Projects",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ok",
+          "projects"
+        ],
+        "title": "ResumeReport",
         "type": "object"
       },
       "ScanResult": {
@@ -3001,6 +3634,27 @@
         "title": "SchedulerHealth",
         "type": "object"
       },
+      "SectionConfidence": {
+        "properties": {
+          "confidence": {
+            "title": "Confidence",
+            "type": "number"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "confidence",
+          "warnings"
+        ],
+        "title": "SectionConfidence",
+        "type": "object"
+      },
       "SessionInfo": {
         "properties": {
           "created_at": {
@@ -3096,6 +3750,51 @@
           "priority"
         ],
         "title": "SkillGap",
+        "type": "object"
+      },
+      "StoredEdits": {
+        "description": "What an edit changed, and the flags its author chose to keep.",
+        "properties": {
+          "acknowledged_flags": {
+            "items": {
+              "$ref": "#/components/schemas/FlaggedText"
+            },
+            "title": "Acknowledged Flags",
+            "type": "array"
+          },
+          "cover_letter_paragraphs": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Letter Paragraphs"
+          },
+          "resume_bullets": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resume Bullets"
+          }
+        },
+        "title": "StoredEdits",
         "type": "object"
       },
       "Suggestion": {
@@ -3323,6 +4022,33 @@
           "history"
         ],
         "title": "TrackedJob",
+        "type": "object"
+      },
+      "ValidatorReports": {
+        "description": "Absent until the document exists.",
+        "properties": {
+          "cover_letter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LetterReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resume": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResumeReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "ValidatorReports",
         "type": "object"
       },
       "WorkerHealth": {

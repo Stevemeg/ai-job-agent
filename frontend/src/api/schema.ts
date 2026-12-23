@@ -857,7 +857,7 @@ export interface components {
             /** Kind */
             kind: string;
             /** Report */
-            report?: unknown | null;
+            report?: components["schemas"]["ResumeReport"] | components["schemas"]["LetterReport"] | null;
             /** Sha256 */
             sha256: string;
             /** Size Bytes */
@@ -898,25 +898,16 @@ export interface components {
             job_id: number;
             /** Location */
             location?: string | null;
-            /** Match */
-            match?: {
-                [key: string]: unknown;
-            } | null;
+            match?: components["schemas"]["ApplicationMatch"] | null;
             /** Match Score */
             match_score?: number | null;
-            /** Memory Effects */
-            memory_effects?: {
-                [key: string]: unknown;
-            } | null;
+            memory_effects?: components["schemas"]["MemoryEffects"] | null;
             /**
              * Needs Review
              * @default false
              */
             needs_review: boolean;
-            /** Packet */
-            packet?: {
-                [key: string]: unknown;
-            } | null;
+            packet?: components["schemas"]["ApplicationPacket"] | null;
             /** Profile Hash */
             profile_hash: string;
             /** Status */
@@ -931,10 +922,7 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
-            /** Validator */
-            validator?: {
-                [key: string]: unknown;
-            };
+            validator?: components["schemas"]["ValidatorReports"];
             /**
              * Version
              * @default 0
@@ -946,24 +934,50 @@ export interface components {
          * @description The reviewable text of the current version (from its checkpoint).
          */
         ApplicationDocuments: {
-            /** Claims */
-            claims?: {
-                [key: string]: {
-                    [key: string]: unknown;
-                }[];
-            };
+            claims?: components["schemas"]["DocumentClaims"];
             /** Cover Letter Paragraphs */
             cover_letter_paragraphs?: string[];
             /** Edit Flags */
-            edit_flags?: {
-                [key: string]: unknown;
-            }[];
+            edit_flags?: components["schemas"]["FlaggedText"][];
             /** Resume Projects */
-            resume_projects?: {
-                [key: string]: unknown;
-            }[];
+            resume_projects?: components["schemas"]["ResumeProject"][];
             /** Skills */
             skills?: string[];
+        };
+        /**
+         * ApplicationMatch
+         * @description Why the job matched, from the score the application was started with.
+         */
+        ApplicationMatch: {
+            explanation?: components["schemas"]["MatchExplanation"] | null;
+            /** Score Breakdown */
+            score_breakdown?: {
+                [key: string]: number;
+            } | null;
+        };
+        /** ApplicationPacket */
+        ApplicationPacket: {
+            /** Application Id */
+            application_id: number;
+            /** Approval Id */
+            approval_id: number;
+            /** Approved At */
+            approved_at: string;
+            /** Contact Email */
+            contact_email?: string | null;
+            /** Documents */
+            documents: {
+                [key: string]: components["schemas"]["PacketFile"];
+            };
+            /** Gaps */
+            gaps: string[];
+            job: components["schemas"]["PacketJob"];
+            /** Next Step */
+            next_step: string;
+            validator: components["schemas"]["PacketReview"];
+            /** Version */
+            version: number;
+            why_match: components["schemas"]["PacketMatch"];
         };
         /** ApplicationRetried */
         ApplicationRetried: {
@@ -1049,6 +1063,19 @@ export interface components {
             /** Task Id */
             task_id: number;
         };
+        /** AppliedMemory */
+        AppliedMemory: {
+            /** Id */
+            id: number;
+            /** Kind */
+            kind: string;
+            /** Provenance */
+            provenance: string;
+            /** Value */
+            value: string;
+            /** Weight */
+            weight: number;
+        };
         /** ApprovalRecord */
         ApprovalRecord: {
             /** Application Version */
@@ -1060,10 +1087,7 @@ export interface components {
             decided_at: string;
             /** Decision */
             decision: string;
-            /** Edits */
-            edits?: {
-                [key: string]: unknown;
-            } | null;
+            edits?: components["schemas"]["StoredEdits"] | null;
             /** Id */
             id: number;
             /** Reason */
@@ -1100,6 +1124,29 @@ export interface components {
              */
             type: "task" | "application" | "resync";
         };
+        /**
+         * Claim
+         * @description One factual claim of a document, checked against the profile.
+         */
+        Claim: {
+            /** Category */
+            category: string;
+            /** Claim */
+            claim: string;
+            /** Evidence Quote */
+            evidence_quote: string;
+            /** Id */
+            id: string;
+            /**
+             * Label
+             * @enum {string}
+             */
+            label: "SUPPORTED" | "UNSUPPORTED";
+            /** Model Label */
+            model_label: string;
+            /** Reason */
+            reason: string;
+        };
         /** DecisionAccepted */
         DecisionAccepted: {
             /** Application Id */
@@ -1131,7 +1178,12 @@ export interface components {
             action: "approve" | "decline" | "edit";
             /** Edits */
             edits?: {
-                [key: string]: unknown;
+                /** @description The whole letter, changed and unchanged paragraphs. */
+                cover_letter_paragraphs?: string[];
+                /** @description All bullets of each changed project, by its title. */
+                resume_bullets?: {
+                    [key: string]: string[];
+                };
             } | null;
             /** Reason */
             reason?: string | null;
@@ -1158,6 +1210,13 @@ export interface components {
             task_id: number;
             /** Title */
             title?: string | null;
+        };
+        /** DocumentClaims */
+        DocumentClaims: {
+            /** Cover Letter */
+            cover_letter?: components["schemas"]["Claim"][];
+            /** Resume */
+            resume?: components["schemas"]["Claim"][];
         };
         /** Education */
         Education: {
@@ -1273,6 +1332,29 @@ export interface components {
             /** Type */
             type: string;
         };
+        /**
+         * FlaggedText
+         * @description The flags in one edited paragraph or in one project's edited bullets.
+         */
+        FlaggedText: {
+            /**
+             * Document
+             * @enum {string}
+             */
+            document: "cover_letter" | "resume";
+            /** Flags */
+            flags: string[];
+            /**
+             * Paragraph
+             * @default null
+             */
+            paragraph: number | null;
+            /**
+             * Project
+             * @default null
+             */
+            project: string | null;
+        };
         /** FollowUpDraft */
         FollowUpDraft: {
             /** External Id */
@@ -1384,7 +1466,7 @@ export interface components {
             /** Last Seen At */
             last_seen_at?: string | null;
             /** Likely Matches */
-            likely_matches?: unknown[];
+            likely_matches?: string[];
             /** Location */
             location?: string | null;
             /** Location Eligible */
@@ -1456,7 +1538,7 @@ export interface components {
             /** Last Seen At */
             last_seen_at?: string | null;
             /** Likely Matches */
-            likely_matches?: unknown[];
+            likely_matches?: string[];
             /** Location */
             location?: string | null;
             /** Location Eligible */
@@ -1476,6 +1558,15 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** LetterReport */
+        LetterReport: {
+            /** Claims */
+            claims?: components["schemas"]["Claim"][];
+            /** Ok */
+            ok: boolean;
+            /** Paragraphs */
+            paragraphs: components["schemas"]["ParagraphReview"][];
+        };
         /** Liveness */
         Liveness: {
             /** Formula Version */
@@ -1493,6 +1584,18 @@ export interface components {
              */
             password: string;
         };
+        /**
+         * MatchExplanation
+         * @description The profile's skills, by what the posting says about them (JobSummary).
+         */
+        MatchExplanation: {
+            /** Likely Matches */
+            likely_matches: string[];
+            /** Missing Skills */
+            missing_skills: string[];
+            /** Strong Matches */
+            strong_matches: string[];
+        };
         /** MemoryCreate */
         MemoryCreate: {
             /**
@@ -1504,6 +1607,13 @@ export interface components {
             value: string;
             /** Weight */
             weight?: number | null;
+        };
+        /** MemoryEffects */
+        MemoryEffects: {
+            /** Boost */
+            boost: number;
+            /** Memories */
+            memories: components["schemas"]["AppliedMemory"][];
         };
         /** MemoryRecord */
         MemoryRecord: {
@@ -1559,12 +1669,74 @@ export interface components {
             token_budget: components["schemas"]["TokenBudget"];
             worker: components["schemas"]["WorkerHealth"];
         };
+        /** PacketFile */
+        PacketFile: {
+            /** Path */
+            path: string;
+            /** Sha256 */
+            sha256: string;
+        };
+        /** PacketJob */
+        PacketJob: {
+            /** Apply Link */
+            apply_link?: string | null;
+            /** Company */
+            company: string;
+            /** Company Slug */
+            company_slug?: string | null;
+            /** Job Id */
+            job_id: number;
+            /** Location */
+            location?: string | null;
+            /** Match Score */
+            match_score?: number | null;
+            /** Must Have Skills */
+            must_have_skills: string[];
+            /** Summary */
+            summary: string;
+            /** Title */
+            title: string;
+        };
+        /** PacketMatch */
+        PacketMatch: {
+            /** Likely Matches */
+            likely_matches: string[];
+            /** Strong Matches */
+            strong_matches: string[];
+        };
+        /** PacketReview */
+        PacketReview: {
+            cover_letter?: components["schemas"]["LetterReport"] | null;
+            /** Needs Review */
+            needs_review: boolean;
+            resume?: components["schemas"]["ResumeReport"] | null;
+        };
+        /**
+         * ParagraphReview
+         * @description A letter paragraph with words or numbers the profile doesn't have.
+         */
+        ParagraphReview: {
+            /** Categories */
+            categories?: {
+                [key: string]: "jd_term" | "unverified" | "number";
+            };
+            /** Flags */
+            flags: string[];
+            /** Paragraph */
+            paragraph: number;
+        };
+        /** ParseConfidence */
+        ParseConfidence: {
+            /** Overall */
+            overall: number;
+            /** Sections */
+            sections: {
+                [key: string]: components["schemas"]["SectionConfidence"];
+            };
+        };
         /** ParseResult */
         ParseResult: {
-            /** Parse Confidence */
-            parse_confidence: {
-                [key: string]: unknown;
-            };
+            parse_confidence: components["schemas"]["ParseConfidence"];
             profile: components["schemas"]["Profile"];
         };
         /**
@@ -1597,9 +1769,7 @@ export interface components {
              * Flags
              * @description A flagged edit: the claims the validators could not verify, per paragraph or project. Resend with acknowledge_flags to keep them.
              */
-            flags?: {
-                [key: string]: unknown;
-            }[];
+            flags?: components["schemas"]["FlaggedText"][];
             /** Status */
             status: number;
             /**
@@ -1657,6 +1827,24 @@ export interface components {
             /** Title */
             title: string;
         };
+        /**
+         * ProjectReview
+         * @description The validator's verdict on one project's rewritten bullets. Not ok and
+         *     not edited: the rewrite was dropped, and the resume has the original ones.
+         */
+        ProjectReview: {
+            /**
+             * Edited
+             * @default false
+             */
+            edited: boolean;
+            /** Flagged */
+            flagged: string[];
+            /** Ok */
+            ok: boolean;
+            /** Project */
+            project: string;
+        };
         /** QueueHealth */
         QueueHealth: {
             /** Deferred */
@@ -1681,7 +1869,7 @@ export interface components {
             /** Company */
             company: string | null;
             /** Likely Matches */
-            likely_matches?: unknown[];
+            likely_matches?: string[];
             /** Location */
             location?: string | null;
             /** Match Score */
@@ -1730,6 +1918,22 @@ export interface components {
             };
             /** Ready */
             ready: boolean;
+        };
+        /** ResumeProject */
+        ResumeProject: {
+            /** Bullets */
+            bullets: string[];
+            /** Title */
+            title: string;
+        };
+        /** ResumeReport */
+        ResumeReport: {
+            /** Claims */
+            claims?: components["schemas"]["Claim"][];
+            /** Ok */
+            ok: boolean;
+            /** Projects */
+            projects: components["schemas"]["ProjectReview"][];
         };
         /** ScanResult */
         ScanResult: {
@@ -1814,6 +2018,13 @@ export interface components {
             /** Ok */
             ok: boolean;
         };
+        /** SectionConfidence */
+        SectionConfidence: {
+            /** Confidence */
+            confidence: number;
+            /** Warnings */
+            warnings: string[];
+        };
         /** SessionInfo */
         SessionInfo: {
             /**
@@ -1865,6 +2076,20 @@ export interface components {
             role_weighted: boolean;
             /** Skill */
             skill: string;
+        };
+        /**
+         * StoredEdits
+         * @description What an edit changed, and the flags its author chose to keep.
+         */
+        StoredEdits: {
+            /** Acknowledged Flags */
+            acknowledged_flags?: components["schemas"]["FlaggedText"][];
+            /** Cover Letter Paragraphs */
+            cover_letter_paragraphs?: string[] | null;
+            /** Resume Bullets */
+            resume_bullets?: {
+                [key: string]: string[];
+            } | null;
         };
         /** Suggestion */
         Suggestion: {
@@ -1925,6 +2150,14 @@ export interface components {
             status: string;
             /** Title */
             title: string;
+        };
+        /**
+         * ValidatorReports
+         * @description Absent until the document exists.
+         */
+        ValidatorReports: {
+            cover_letter?: components["schemas"]["LetterReport"] | null;
+            resume?: components["schemas"]["ResumeReport"] | null;
         };
         /** WorkerHealth */
         WorkerHealth: {

@@ -50,6 +50,9 @@ def test_an_unsupported_claim_means_needs_review_and_is_stored(agent_env, monkey
     assert detail["needs_review"] is True
     assert detail["validator"]["cover_letter"]["claims"] == letter["claims"]
     assert detail["documents"]["claims"]["cover_letter"] == letter["claims"]
+    # The response models drop and rename nothing: every report is as stored.
+    assert {a["kind"]: a["report"] for a in detail["artifacts"]} == {
+        kind: a["report"] for kind, a in artifacts.items()}
 
 
 def test_the_guard_turns_a_fake_quote_into_unsupported(agent_env, monkeypatch):

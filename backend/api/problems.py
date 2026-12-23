@@ -37,6 +37,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic.json_schema import SkipJsonSchema
 from starlette.exceptions import HTTPException
 
+from .schemas import FlaggedText
+
 PROBLEM_JSON = "application/problem+json"
 INTERNAL_ERROR = "Internal server error. The server's log has the details."
 MAX_ERRORS_IN_DETAIL = 3
@@ -69,7 +71,7 @@ class Problem(BaseModel):
                           "the CSRF token is missing or not this session's.")
     errors: list[FieldError] | SkipJsonSchema[None] = Field(
         None, description="A request that failed validation: what was invalid.")
-    flags: list[dict[str, Any]] | SkipJsonSchema[None] = Field(
+    flags: list[FlaggedText] | SkipJsonSchema[None] = Field(
         None, description="A flagged edit: the claims the validators could not verify, per "
                           "paragraph or project. Resend with acknowledge_flags to keep them.")
     application_id: int | SkipJsonSchema[None] = Field(
