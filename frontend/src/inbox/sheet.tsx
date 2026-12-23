@@ -11,6 +11,7 @@ import { formatScore, ScoreExplanation } from '@/components/score'
 import {
   ARRIVED,
   BackLink,
+  PostingLink,
   Sheet,
   SheetHeader,
   useFocusOnArrival,
@@ -122,11 +123,18 @@ function OpenApplication({ latest, tab }: { latest: ApplicationDetail; tab: Tab 
 
   const where = [companyOf(shown), shown.location].filter(Boolean).join(', ')
   const match = (
-    <ScoreExplanation
-      score={shown.match_score}
-      breakdown={shown.match?.score_breakdown}
-      skills={shown.match?.explanation}
-    />
+    <>
+      <ScoreExplanation
+        score={shown.match_score}
+        breakdown={shown.match?.score_breakdown}
+        skills={shown.match?.explanation}
+      />
+      {phone && shown.apply_link && (
+        <p>
+          <PostingLink href={shown.apply_link} look="link" />
+        </p>
+      )}
+    </>
   )
   return (
     <Sheet>
@@ -134,8 +142,8 @@ function OpenApplication({ latest, tab }: { latest: ApplicationDetail; tab: Tab 
         back={BACK}
         title={shown.title}
         titleRef={title}
-        about={`${where}.${phone ? '' : ` Match score ${formatScore(shown.match_score)}.`}`}
-        posting={shown.apply_link}
+        about={phone ? where : `${where}. Match score ${formatScore(shown.match_score)}.`}
+        posting={phone ? undefined : shown.apply_link}
       >
         <nav aria-label="Application" className="mt-2 md:mt-4">
           <ul className="flex flex-wrap gap-x-6">

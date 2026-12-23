@@ -148,6 +148,19 @@ describe('the letter', () => {
     expect(letter()).toHaveTextContent('Three points need your eye.')
   })
 
+  test('on a phone starts with how much there is to look at, and leads to it', async () => {
+    stubSystemTheme('light', { phone: true })
+    playApplications(detail())
+    renderApp('/inbox/1')
+    await title('Machine Learning Engineer', 1)
+    expect(screen.getByText(/need your eye/)).toHaveTextContent(/^3 points need your eye$/)
+    expect(screen.queryByRole('link', { name: 'Open the job posting' })).not.toBeInTheDocument()
+    await userEvent.click(await button('Go to the first'))
+    expect(document.activeElement).toHaveTextContent('Kubernetes is not in your profile')
+    await userEvent.click(screen.getByRole('link', { name: 'Match' }))
+    expect(screen.getByRole('link', { name: 'Open the job posting' })).toBeVisible()
+  })
+
   test('a claim that fits no sentence marks nothing, and is still said', async () => {
     playApplications(
       detail({ points: [point({ kind: 'claim', text: 'Has a doctorate in physics' })] }),

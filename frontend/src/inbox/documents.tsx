@@ -4,6 +4,7 @@ import { Link } from 'react-router'
 import type { ApplicationDetail, OpenPoint } from '@/api/applications'
 import { Note } from '@/components/note'
 import { Button } from '@/components/ui/button'
+import { useIsPhone } from '@/lib/hooks'
 import { capitalize, inList, inWords, quoted } from '@/lib/words'
 import { MarkedText } from './marked-text'
 import { describePoints, Margin } from './notes'
@@ -36,7 +37,9 @@ interface SummaryProps {
 }
 
 function Summary({ open, passed, others, othersAt, onFirst }: SummaryProps) {
+  const phone = useIsPhone()
   const count = open.length
+  const need = count === 1 ? 'needs your eye' : 'need your eye'
   const rest =
     passed === 1
       ? `${count > 0 ? 'The other' : 'The only'} claim matches`
@@ -44,13 +47,26 @@ function Summary({ open, passed, others, othersAt, onFirst }: SummaryProps) {
   return (
     <div className="flex max-w-prose flex-wrap items-center justify-between gap-x-4">
       <p>
-        <strong className="font-semibold">
-          {count === 0
-            ? 'Nothing here needs your eye.'
-            : `${capitalize(points(count))} ${count === 1 ? 'needs' : 'need'} your eye.`}
-        </strong>
-        {count > 0 && ` ${capitalize(describePoints(open))}.`}
-        {passed > 0 && ` ${rest} your profile.`}
+        {phone && count > 0 ? (
+          // The notes are right under their paragraphs there: the number will do.
+          <>
+            <strong className="font-semibold">
+              {count} {count === 1 ? 'point' : 'points'}
+            </strong>{' '}
+            {need}
+            {others > 0 && '.'}
+          </>
+        ) : (
+          <>
+            <strong className="font-semibold">
+              {count === 0
+                ? 'Nothing here needs your eye.'
+                : `${capitalize(points(count))} ${need}.`}
+            </strong>
+            {count > 0 && ` ${capitalize(describePoints(open))}.`}
+            {passed > 0 && ` ${rest} your profile.`}
+          </>
+        )}
         {others > 0 && (
           <>
             {` ${capitalize(points(others))} ${others === 1 ? 'is' : 'are'} in the `}
@@ -61,8 +77,8 @@ function Summary({ open, passed, others, othersAt, onFirst }: SummaryProps) {
           </>
         )}
       </p>
-      {count > 0 && (
-        <Button variant="link" size="inline" className="md:hidden" onClick={onFirst}>
+      {phone && count > 0 && (
+        <Button variant="link" size="inline" onClick={onFirst}>
           Go to the first
         </Button>
       )}
