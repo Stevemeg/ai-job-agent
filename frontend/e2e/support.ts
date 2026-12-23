@@ -7,17 +7,31 @@ if (!E2E_PASSWORD) throw new Error('E2E_PASSWORD is not set')
 export const PASSWORD: string = E2E_PASSWORD
 export type SessionInfo = components['schemas']['SessionInfo']
 
-/**
- * A browser writes every failed request to the console. One is expected: the
- * app asks for the session, and a 401 is how the API says there is none.
- */
-const isExpected = (text: string, url: string) =>
-  url.endsWith('/api/v1/auth/session') && /\b401\b/.test(text)
+interface Refusal {
+  status: number
+  /** The end of the address. */
+  path: RegExp
+}
+
+interface Fixtures {
+  problems: string[]
+  /** What the server refuses in this test because the test asks for it. */
+  refusals: Refusal[]
+}
 
 /** Every test fails on a console error or a CSP violation, in any of its tabs. */
-export const test = base.extend<{ problems: string[] }>({
+export const test = base.extend<Fixtures>({
+  // A browser writes every failed request to the console. One is always
+  // expected: the app asks for the session, and a 401 is how the API says that
+  // there is none.
+  // eslint-disable-next-line no-empty-pattern -- Playwright wants a pattern here
+  refusals: async ({}, use) => {
+    await use([{ status: 401, path: /\/api\/v1\/auth\/session$/ }])
+  },
   problems: [
-    async ({ context }, use) => {
+    async ({ context, refusals }, use) => {
+      const isExpected = (text: string, url: string) =>
+        refusals.some(({ status, path }) => path.test(url) && text.includes(String(status)))
       const problems: string[] = []
       await context.addInitScript(() => {
         document.addEventListener('securitypolicyviolation', (event) => {
@@ -44,6 +58,14 @@ export async function logIn(page: Page): Promise<void> {
   await page.getByLabel('Password').fill(PASSWORD)
   await page.getByRole('button', { name: 'Log in' }).click()
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
+}
+
+/** Fails if the page was loaded again since. */
+export async function markDocument(page: Page): Promise<() => Promise<void>> {
+  await page.evaluate(() => {
+    document.body.dataset.sameDocument = 'yes'
+  })
+  return () => expect(page.locator('body')).toHaveAttribute('data-same-document', 'yes')
 }
 
 /** As another program with this login would do it, not through the page. */

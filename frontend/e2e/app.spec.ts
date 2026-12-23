@@ -1,4 +1,4 @@
-import { expect, logIn, requestScan, test } from './support'
+import { expect, logIn, markDocument, requestScan, test } from './support'
 
 test('log in, watch the status change, log out everywhere', async ({ context, page }) => {
   // Asked for a page, sent to the login, and back.
@@ -21,14 +21,12 @@ test('log in, watch the status change, log out everywhere', async ({ context, pa
 
   // A change arrives without a reload.
   const lastScan = page.locator('section', { has: page.getByRole('heading', { name: 'Last scan' }) })
-  await page.evaluate(() => {
-    document.body.dataset.sameDocument = 'yes'
-  })
+  const sameDocument = await markDocument(page)
   await expect(lastScan.getByText('Done')).toBeVisible()
   await requestScan(context.request)
   await expect(lastScan.getByText(/waiting for a worker/)).toBeVisible()
   await expect(lastScan.getByText('Running')).toBeVisible()
-  await expect(page.locator('body')).toHaveAttribute('data-same-document', 'yes')
+  await sameDocument()
 
   // A reload keeps the login: the CSRF token comes from the session again.
   await page.reload()
