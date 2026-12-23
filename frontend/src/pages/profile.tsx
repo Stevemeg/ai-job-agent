@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
-import { profileQuery, useSaveProfile, useUploadResume, type Profile } from '@/api/profile'
+import { profileQuery, useSaveProfile, useUploadResume, type StoredProfile } from '@/api/profile'
 import { overviewQuery } from '@/api/queries'
 import { LeaveGuard } from '@/components/leave-guard'
 import { PageTitle } from '@/components/page'
@@ -10,22 +10,29 @@ import { ErrorState, LoadingState } from '@/components/states'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { useDocumentTitle, useFocusLater, useIsDesk, useIsPhone } from '@/lib/hooks'
+import { inList } from '@/lib/words'
+import type { Answer } from '@/components/two-texts'
 import {
   isChanged,
   keepProfile,
   problemOf,
-  sameSections,
+  sameProfile,
   startForm,
-  toSections,
+  toProfile,
   useUnsavedProfile,
   type Form,
   type Problem,
+  type Question,
+  type Unsaved,
 } from '@/profile/form'
+import { answerQuestion, mergeProfile } from '@/profile/merge'
 import { SecondLook, YourResume } from '@/profile/resume'
 import {
+  ContactSection,
   EducationSection,
   ExperienceSection,
   ProjectsSection,
+  Questions,
   SkillsSection,
 } from '@/profile/sections'
 
@@ -68,7 +75,7 @@ export function ProfilePage() {
 }
 
 /** `latest` is undefined until there is a first resume. */
-function OpenProfile({ latest }: { latest: Profile | undefined }) {
+function OpenProfile({ latest }: { latest: StoredProfile | undefined }) {
   const phone = useIsPhone()
   const desk = useIsDesk()
   const kept = useUnsavedProfile()
@@ -81,16 +88,37 @@ function OpenProfile({ latest }: { latest: Profile | undefined }) {
   const [round, setRound] = useState(0)
   const focusLater = useFocusLater()
 
-  const start = useMemo(() => latest && startForm(latest), [latest])
+  const start = useMemo(() => latest && startForm(latest.profile), [latest])
   const form = kept?.form ?? start
-  const changed = kept !== undefined && isChanged(kept.form, kept.base)
-  const elsewhere = changed && latest !== undefined && !sameSections(kept.base, latest)
+  const questions = kept?.questions ?? []
+  const changed =
+    kept !== undefined && (questions.length > 0 || isChanged(kept.form, kept.base.profile))
+  const elsewhere =
+    changed && latest !== undefined && !sameProfile(kept.base.profile, latest.profile)
 
   const edit = (next: Form) => {
     if (!latest) return
     setProblem(undefined)
     setSaved(false)
-    keepProfile({ base: kept?.base ?? latest, form: next })
+    keepProfile({ ...kept, base: kept?.base ?? latest, form: next })
+  }
+  const goTo = (next: Unsaved) => {
+    focusLater(next.questions?.[0]?.id ?? MERGED)
+  }
+  const merge = () => {
+    if (!latest || !kept) return
+    save.reset()
+    const merged = mergeProfile(kept, latest)
+    keepProfile(merged)
+    setRound((last) => last + 1)
+    goTo(merged)
+  }
+  const answer = (id: string, chosen: Answer) => {
+    if (!kept) return
+    setProblem(undefined)
+    const answered = answerQuestion(kept, id, chosen)
+    keepProfile(answered)
+    goTo(answered)
   }
   const discard = () => {
     setProblem(undefined)
@@ -99,15 +127,17 @@ function OpenProfile({ latest }: { latest: Profile | undefined }) {
   }
   const submit = () => {
     if (!form || !latest) return
-    const found = problemOf(form)
+    const [open] = questions
+    const found = open
+      ? { id: open.id, text: `${open.label} has two texts. Choose one of them first.` }
+      : problemOf(form, latest.profile)
     setProblem(found)
     if (found) {
-      focusLater(`${found.section}-${found.key}`)
+      focusLater(found.id)
       return
     }
     save.run(
-      // Name and contact as they are now: this page doesn't change them.
-      { ...latest, ...toSections(form) },
+      { ...latest, profile: { ...latest.profile, ...toProfile(form) } },
       {
         onSuccess: () => {
           discard()
@@ -150,10 +180,14 @@ function OpenProfile({ latest }: { latest: Profile | undefined }) {
             disabled={busy}
             className="flex min-w-0 max-w-page flex-1 flex-col gap-10">
             <legend className="sr-only">Your profile</legend>
-            <EducationSection form={form} onChange={edit} problem={problem} />
-            <ExperienceSection form={form} onChange={edit} problem={problem} />
-            <ProjectsSection form={form} onChange={edit} problem={problem} />
-            <SkillsSection form={form} onChange={edit} problem={problem} />
+            {kept?.taken && !elsewhere && <Merged questions={questions} taken={kept.taken} changed={changed} />}
+            <Questions value={{ questions, onAnswer: answer }}>
+              <ContactSection form={form} onChange={edit} problem={problem} />
+              <EducationSection form={form} onChange={edit} problem={problem} />
+              <ExperienceSection form={form} onChange={edit} problem={problem} />
+              <ProjectsSection form={form} onChange={edit} problem={problem} />
+              <SkillsSection form={form} onChange={edit} problem={problem} />
+            </Questions>
           </fieldset>
         )}
         {desk && resume}
@@ -165,19 +199,14 @@ function OpenProfile({ latest }: { latest: Profile | undefined }) {
               <p>{problem.text}</p>
             </Alert>
           )}
-          {save.isError && <Failure error={save.error} />}
+          {save.isError && !elsewhere && <Failure error={save.error} />}
           {elsewhere ? (
             <Panel
               title="Your profile has changed"
               actions={
                 <>
                   <Button onClick={discard}>Show the new one</Button>
-                  <Button
-                    variant="outline"
-                    onClick={() => {
-                      keepProfile({ base: latest, form: kept.form })
-                    }}
-                  >
+                  <Button variant="outline" onClick={merge}>
                     Go on with my changes
                   </Button>
                 </>
@@ -185,7 +214,8 @@ function OpenProfile({ latest }: { latest: Profile | undefined }) {
             >
               <p>
                 It was saved somewhere else in the meantime. Your changes are still here, and not
-                saved. If you go on with them, they replace what was saved.
+                saved. If you go on with them, what you did not change is taken from the new one.
+                Where both changed, you choose.
               </p>
             </Panel>
           ) : (
@@ -212,5 +242,29 @@ function OpenProfile({ latest }: { latest: Profile | undefined }) {
         </Bar>
       )}
     </>
+  )
+}
+
+const MERGED = 'merged'
+
+/** What going on with my changes took from the profile that was saved since. */
+interface MergedProps {
+  questions: Question[]
+  taken: string[]
+  changed: boolean
+}
+
+function Merged({ questions, taken, changed }: MergedProps) {
+  const open = questions.map(({ label }) => label)
+  return (
+    <p id={MERGED} tabIndex={-1} role="status" className="max-w-prose">
+      <strong className="font-semibold">Your changes and the newer profile are together now.</strong>{' '}
+      {taken.length > 0 && `Changed there: ${inList(taken)}. `}
+      {open.length > 0
+        ? `Changed in both, so you choose: ${inList(open)}.`
+        : changed
+          ? 'Nothing is saved yet.'
+          : 'Nothing of yours is left to save.'}
+    </p>
   )
 }

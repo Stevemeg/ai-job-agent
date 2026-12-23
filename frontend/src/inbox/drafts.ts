@@ -77,7 +77,10 @@ function moveFields(mine: Field[], base: string[], theirs: Field[]): Moved[] {
   // One that was never answered is still a question.
   const open = mine.some((field) => field.theirs !== undefined) && !same(text, after)
   const answer = open ? 'ask' : whose(before, text, after, same)
-  if (answer === 'theirs') return take.map((it) => ({ ...it, taken: !same(before, after) }))
+  if (answer === 'theirs') {
+    const taken = same(before, text) && !same(before, after)
+    return take.map((it) => ({ ...it, taken }))
+  }
   const field = { ...first, text, label: latest?.label ?? first.label, theirs: undefined }
   return [{ field: answer === 'ask' ? { ...field, theirs: after } : field, original: after, taken: false }]
 }

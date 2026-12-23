@@ -88,13 +88,12 @@ export function sendForm(
         if (lengthComputable && total > 0) onSent(loaded / total)
       }
       request.onload = () => {
-        const type = request.getResponseHeader('Content-Type')
-        resolve(
-          new Response(request.responseText, {
-            status: request.status,
-            ...(type && { headers: { 'Content-Type': type } }),
-          }),
-        )
+        const headers = new Headers()
+        for (const name of ['Content-Type', 'ETag']) {
+          const value = request.getResponseHeader(name)
+          if (value !== null) headers.set(name, value)
+        }
+        resolve(new Response(request.responseText, { status: request.status, headers }))
       }
       request.onerror = () => {
         reject(ApiError.unreachable())

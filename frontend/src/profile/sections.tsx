@@ -1,7 +1,8 @@
 /** The parts of the profile that can be edited. */
 import { cn } from 'cn'
 import { X } from 'lucide-react'
-import { useId, useState, type ReactNode } from 'react'
+import { createContext, useContext, useState, type ComponentProps, type ReactNode } from 'react'
+import { TwoTexts, type Answer } from '@/components/two-texts'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -9,12 +10,41 @@ import { Textarea } from '@/components/ui/textarea'
 import { useFocusLater } from '@/lib/hooks'
 import {
   addSkills,
+  contactId,
+  entryId,
+  fieldId,
+  firstField,
   nextKey,
+  type Contact,
   type EducationEntry,
   type Form,
   type Problem,
+  type Question,
   type Section as SectionName,
 } from './form'
+import { CONTACT } from './merge'
+
+interface Asked {
+  questions: Question[]
+  onAnswer: (id: string, answer: Answer) => void
+}
+
+/** What was changed here and in a newer profile (merge.ts). */
+export const Questions = createContext<Asked>({ questions: [], onAnswer: () => undefined })
+
+/** In the place of what it is about, until it is answered. */
+function Asks({ question }: { question: Question }) {
+  const { onAnswer } = useContext(Questions)
+  return (
+    <TwoTexts
+      {...question}
+      saved="Saved in the meantime"
+      onChoose={(answer) => {
+        onAnswer(question.id, answer)
+      }}
+    />
+  )
+}
 
 interface SectionProps {
   title: string
@@ -33,22 +63,29 @@ function Section({ title, id, children }: SectionProps) {
   )
 }
 
-interface FieldProps {
-  id?: string
+interface FieldProps extends Pick<ComponentProps<'input'>, 'type' | 'inputMode' | 'autoComplete'> {
+  id: string
   label: string
   value: string
   onChange: (value: string) => void
   /** Several lines, one for each point. */
   lines?: boolean
-  invalid?: boolean
+  problem?: Problem | undefined
 }
 
-function Field({ id, label, value, onChange, lines = false, invalid = false }: FieldProps) {
-  const own = useId()
+function Field({ id, label, value, onChange, lines = false, problem, ...input }: FieldProps) {
+  const question = useContext(Questions).questions.find((it) => it.id === id)
+  if (question) {
+    return (
+      <div className="sm:col-span-2">
+        <Asks question={question} />
+      </div>
+    )
+  }
   const field = {
-    id: id ?? own,
+    id,
     value,
-    'aria-invalid': invalid,
+    'aria-invalid': problem?.id === id,
     onChange: (event: { target: { value: string } }) => {
       onChange(event.target.value)
     },
@@ -64,7 +101,7 @@ function Field({ id, label, value, onChange, lines = false, invalid = false }: F
           <Textarea {...field} rows={4} aria-describedby={`${field.id}-hint`} />
         </>
       ) : (
-        <Input {...field} className="scroll-mb-40" />
+        <Input {...field} {...input} className="scroll-mb-40" />
       )}
     </div>
   )
@@ -79,8 +116,41 @@ export interface EditorProps {
   problem: Problem | undefined
 }
 
+const CONTACT_INPUTS: Record<keyof Contact, Partial<FieldProps>> = {
+  name: { autoComplete: 'name' },
+  // Not type="email": the browser would take a space out of what is typed.
+  email: { inputMode: 'email', autoComplete: 'email' },
+  phone: { type: 'tel', autoComplete: 'tel' },
+  linkedin: { inputMode: 'url' },
+  github: { inputMode: 'url' },
+}
+
+export function ContactSection({ form, onChange, problem }: EditorProps) {
+  const { contact } = form
+  return (
+    <Section title="Contact" id="contact">
+      <div className={FIELDS}>
+        {(Object.keys(CONTACT) as (keyof Contact)[]).map((name) => (
+          <Field
+            key={name}
+            id={contactId(name)}
+            label={CONTACT[name]}
+            value={contact[name]}
+            problem={problem}
+            {...CONTACT_INPUTS[name]}
+            onChange={(value) => {
+              onChange({ ...form, contact: { ...contact, [name]: value } })
+            }}
+          />
+        ))}
+      </div>
+    </Section>
+  )
+}
+
 export function EducationSection({ form, onChange }: EditorProps) {
   const { education } = form
+  const { questions } = useContext(Questions)
   const focusLater = useFocusLater()
   const set = (entries: EducationEntry[]) => {
     onChange({ ...form, education: entries })
@@ -91,12 +161,14 @@ export function EducationSection({ form, onChange }: EditorProps) {
         const change = (changes: Partial<EducationEntry>) => {
           set(education.map((it) => (it.key === entry.key ? { ...it, ...changes } : it)))
         }
+        const question = questions.find(({ id }) => id === entryId('education', entry.key))
+        if (question) return <Asks key={entry.key} question={question} />
         return (
           <fieldset key={entry.key} className="flex w-full flex-col items-start gap-2">
             <legend className="sr-only">Education {i + 1}</legend>
             <div className={FIELDS}>
               <Field
-                id={`education-${entry.key}`}
+                id={fieldId('education', entry.key, 'degree')}
                 label="Degree"
                 value={entry.degree}
                 onChange={(degree) => {
@@ -104,6 +176,7 @@ export function EducationSection({ form, onChange }: EditorProps) {
                 }}
               />
               <Field
+                id={fieldId('education', entry.key, 'college')}
                 label="College"
                 value={entry.college}
                 onChange={(college) => {
@@ -111,6 +184,7 @@ export function EducationSection({ form, onChange }: EditorProps) {
                 }}
               />
               <Field
+                id={fieldId('education', entry.key, 'years')}
                 label="Years"
                 value={entry.years}
                 onChange={(years) => {
@@ -118,6 +192,7 @@ export function EducationSection({ form, onChange }: EditorProps) {
                 }}
               />
               <Field
+                id={fieldId('education', entry.key, 'cgpa')}
                 label="Grade"
                 value={entry.cgpa}
                 onChange={(cgpa) => {
@@ -146,7 +221,7 @@ export function EducationSection({ form, onChange }: EditorProps) {
         onClick={() => {
           const key = nextKey(education)
           set([...education, { key, degree: '', college: '', years: '', cgpa: '' }])
-          focusLater(`education-${key}`)
+          focusLater(firstField('education', key))
         }}
       >
         {education.length > 0 ? 'Add another degree' : 'Add a degree'}
@@ -171,12 +246,11 @@ interface EntryListProps {
   problem: Problem | undefined
   add: string
   onAdd: (key: number) => void
-  /** The fields of the open one. The first has this id. */
-  fields: (key: number, firstField: string) => ReactNode
+  /** The fields of the open one. */
+  fields: (key: number) => ReactNode
   onRemove: (key: number) => void
 }
 
-const fieldId = (section: SectionName, key: number) => `${section}-${key}`
 const editId = (section: SectionName, key: number) => `${section}-${key}-edit`
 
 /** Jobs or projects: a line for each, with its fields when it is being
@@ -184,24 +258,35 @@ const editId = (section: SectionName, key: number) => `${section}-${key}-edit`
 function EntryList(props: EntryListProps) {
   const { section, noun, entries, problem, add, onAdd, fields, onRemove } = props
   const [open, setOpen] = useState<number[]>([])
+  const { questions } = useContext(Questions)
   const focusLater = useFocusLater()
   return (
     <>
     <ul className="w-full divide-y border-t empty:hidden">
       {entries.map(({ key, title, dates, text }) => {
-        const refused = problem?.section === section && problem.key === key
-        const editing = open.includes(key) || refused
+        const own = entryId(section, key)
+        const refused = problem?.id.startsWith(`${own}-`)
+        const asked = questions.some(({ id }) => id.startsWith(`${own}-`))
+        const editing = open.includes(key) || refused === true || asked
         const name = title || `this ${noun}`
+        const question = questions.find(({ id }) => id === own)
+        if (question) {
+          return (
+            <li key={key} className="py-4">
+              <Asks question={question} />
+            </li>
+          )
+        }
         return (
           <li key={key} className="py-4">
             {editing ? (
               <div role="group" aria-label={name} className="flex flex-col gap-4">
-                <div className={FIELDS}>{fields(key, fieldId(section, key))}</div>
+                <div className={FIELDS}>{fields(key)}</div>
                 <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
                   <Button
                     variant="outline"
                     size="sm"
-                    disabled={!title}
+                    disabled={!title || asked}
                     onClick={() => {
                       setOpen(open.filter((it) => it !== key))
                       focusLater(editId(section, key))
@@ -234,7 +319,7 @@ function EntryList(props: EntryListProps) {
                   size="sm"
                   onClick={() => {
                     setOpen([...open, key])
-                    focusLater(fieldId(section, key))
+                    focusLater(firstField(section, key))
                   }}
                 >
                   Edit <span className="sr-only">{name}</span>
@@ -251,7 +336,7 @@ function EntryList(props: EntryListProps) {
         const key = nextKey(entries)
         onAdd(key)
         setOpen([...open, key])
-        focusLater(fieldId(section, key))
+        focusLater(firstField(section, key))
       }}
     >
       {add}
@@ -297,7 +382,7 @@ export function ExperienceSection({ form, onChange, problem }: EditorProps) {
         onRemove={(key) => {
           onChange({ ...form, experience: experience.filter((it) => it.key !== key) })
         }}
-        fields={(key, firstField) => {
+        fields={(key) => {
           const entry = experience.find((it) => it.key === key)
           if (!entry) return null
           const set = (changes: Partial<typeof entry>) => {
@@ -309,15 +394,16 @@ export function ExperienceSection({ form, onChange, problem }: EditorProps) {
           return (
             <>
               <Field
-                id={firstField}
+                id={fieldId('experience', key, 'title')}
                 label="Title"
                 value={entry.title}
-                invalid={problem?.section === 'experience' && problem.key === key}
+                problem={problem}
                 onChange={(title) => {
                   set({ title })
                 }}
               />
               <Field
+                id={fieldId('experience', key, 'company')}
                 label="Company"
                 value={entry.company}
                 onChange={(company) => {
@@ -325,6 +411,7 @@ export function ExperienceSection({ form, onChange, problem }: EditorProps) {
                 }}
               />
               <Field
+                id={fieldId('experience', key, 'dates')}
                 label="Dates"
                 value={entry.dates}
                 onChange={(dates) => {
@@ -332,6 +419,7 @@ export function ExperienceSection({ form, onChange, problem }: EditorProps) {
                 }}
               />
               <Field
+                id={fieldId('experience', key, 'location')}
                 label="Place"
                 value={entry.location}
                 onChange={(location) => {
@@ -340,6 +428,7 @@ export function ExperienceSection({ form, onChange, problem }: EditorProps) {
               />
               <Field
                 lines
+                id={fieldId('experience', key, 'points')}
                 label="What you did"
                 value={entry.points}
                 onChange={(points) => {
@@ -375,7 +464,7 @@ export function ProjectsSection({ form, onChange, problem }: EditorProps) {
         onRemove={(key) => {
           onChange({ ...form, projects: projects.filter((it) => it.key !== key) })
         }}
-        fields={(key, firstField) => {
+        fields={(key) => {
           const entry = projects.find((it) => it.key === key)
           if (!entry) return null
           const set = (changes: Partial<typeof entry>) => {
@@ -387,15 +476,16 @@ export function ProjectsSection({ form, onChange, problem }: EditorProps) {
           return (
             <>
               <Field
-                id={firstField}
+                id={fieldId('projects', key, 'title')}
                 label="Title"
                 value={entry.title}
-                invalid={problem?.section === 'projects' && problem.key === key}
+                problem={problem}
                 onChange={(title) => {
                   set({ title })
                 }}
               />
               <Field
+                id={fieldId('projects', key, 'duration')}
                 label="Dates"
                 value={entry.duration}
                 onChange={(duration) => {
@@ -404,6 +494,7 @@ export function ProjectsSection({ form, onChange, problem }: EditorProps) {
               />
               <Field
                 lines
+                id={fieldId('projects', key, 'points')}
                 label="What you did"
                 value={entry.points}
                 onChange={(points) => {

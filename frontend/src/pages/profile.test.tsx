@@ -143,19 +143,108 @@ describe('editing', () => {
     expect(degree.selectionStart).toBe(3)
   })
 
-  test('that meets a newer profile asks which one to keep', async () => {
+  test('that meets a newer profile keeps what each of them changed', async () => {
     const played = playProfile()
     renderApp('/profile')
     await userEvent.type(await ready(), '!')
-    played.set(asha({ phone: '1', skills: [{ skill: 'Go', category: 'Other', domain: 'General' }] }))
+    const go = [{ skill: 'Go', category: 'Other', domain: 'General' }]
+    played.set(asha({ phone: '1', skills: go }))
     await act(() => queryClient.refetchQueries({ queryKey: ['profile'] }))
     expect(await screen.findByRole('heading', { name: 'Your profile has changed' })).toBeVisible()
     expect(screen.getByLabelText('Degree')).toHaveValue('B.E. Computer Science!')
     await userEvent.click(await button('Go on with my changes'))
+    const together = screen.getByText(/are together now/).parentElement
+    expect(together).toHaveTextContent('Changed there: Phone and Skills. Nothing is saved yet.')
+    expect(together).toHaveFocus()
     await userEvent.click(save())
     await screen.findByText('Saved.')
-    // What this page doesn't show is the newer one's.
-    expect(played.saved[0]).toMatchObject({ phone: '1', skills: asha().skills })
+    const [education] = asha().education ?? []
+    expect(played.saved).toEqual([
+      asha({ phone: '1', skills: go, education: [{ ...education, degree: 'B.E. Computer Science!' } as never] }),
+    ])
+  })
+
+  test('is refused when another tab saved first, and then asks about what both changed', async () => {
+    const played = playProfile()
+    renderApp('/profile')
+    const first = await screen.findByLabelText('Email')
+    await userEvent.type(first, '.in')
+    await userEvent.type(screen.getByLabelText('Phone'), '123')
+    // This page doesn't know of it yet.
+    played.set(asha({ email: 'other@example.com', github: 'https://github.com/asha' }))
+    await userEvent.click(save())
+    expect(await screen.findByRole('heading', { name: 'Your profile has changed' })).toBeVisible()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(played.saved).toEqual([])
+    expect(screen.getByLabelText('Phone')).toHaveValue('123')
+
+    await userEvent.click(await button('Go on with my changes'))
+    const question = screen.getByRole('group', { name: 'Email' })
+    expect(question).toHaveFocus()
+    expect(question).toHaveTextContent('asha@example.com.in')
+    expect(question).toHaveTextContent('other@example.com')
+    expect(screen.getByLabelText('GitHub')).toHaveValue('https://github.com/asha')
+    await userEvent.click(save())
+    expect(await screen.findByRole('alert')).toHaveTextContent('Email has two texts. Choose one of them first.')
+    expect(question).toHaveFocus()
+    expect(played.saved).toEqual([])
+
+    await userEvent.click(await button('Keep my text for Email'))
+    expect(screen.getByLabelText('Email')).toHaveValue('asha@example.com.in')
+    await userEvent.click(save())
+    await screen.findByText('Saved.')
+    expect(played.saved).toEqual([
+      asha({ email: 'asha@example.com.in', phone: '123', github: 'https://github.com/asha' }),
+    ])
+    expect(new Set(played.versions).size).toBe(2)
+    expect(played.versions).not.toContain(null)
+  })
+
+  test('opens the project that a question is about', async () => {
+    const played = playProfile()
+    renderApp('/profile')
+    await userEvent.click(await button('Edit Clinic Notes'))
+    await userEvent.type(section('Projects').getByLabelText('What you did'), '{Enter}Mine')
+    await userEvent.click(await button('Done with Clinic Notes'))
+    played.set(asha({ projects: [{ title: 'Clinic Notes', duration: '2026', description: ' • Theirs' }] }))
+    await act(() => queryClient.refetchQueries({ queryKey: ['profile'] }))
+    await userEvent.click(await button('Go on with my changes'))
+    expect(screen.getByRole('group', { name: 'Clinic Notes: What you did' })).toHaveFocus()
+    await userEvent.click(await button('Take this one for Clinic Notes: What you did'))
+    expect(screen.getByText(/are together now/).parentElement).toHaveTextContent('Nothing of yours is left to save.')
+    expect(save()).toBeDisabled()
+  })
+})
+
+describe('the contact', () => {
+  test('comes first, and is saved', async () => {
+    const { saved } = playProfile()
+    renderApp('/profile')
+    await ready()
+    expect(screen.getAllByRole('heading', { level: 2 })[0]).toHaveTextContent('Contact')
+    const contact = section('Contact')
+    expect(contact.getByLabelText('Name')).toHaveValue('Asha Example')
+    await userEvent.type(contact.getByLabelText('LinkedIn'), 'https://linkedin.com/in/asha')
+    await userEvent.type(contact.getByLabelText('Phone'), '+49 30 123')
+    await userEvent.click(save())
+    await screen.findByText('Saved.')
+    expect(saved).toEqual([asha({ linkedin: 'https://linkedin.com/in/asha', phone: '+49 30 123' })])
+  })
+
+  test.each([
+    ['Email', 'asha at example', 'This is not an email address.'],
+    ['GitHub', 'javascript:alert(1)', 'The GitHub link is not a web address.'],
+  ])('%s: what can not be right is not sent', async (label, typed, message) => {
+    const { saved } = playProfile()
+    renderApp('/profile')
+    const field = await screen.findByLabelText(label)
+    await userEvent.clear(field)
+    await userEvent.type(field, typed)
+    await userEvent.click(save())
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    expect(field).toHaveFocus()
+    expect(field).toBeInvalid()
+    expect(saved).toEqual([])
   })
 })
 

@@ -16,15 +16,36 @@ export type Project = Schemas['Project']
 export type Skill = Schemas['Skill']
 export type ParseConfidence = Schemas['ParseConfidence']
 
+/** With the version that a save of it names (If-Match). */
+export interface StoredProfile {
+  profile: Profile
+  version: string | undefined
+}
+
+const versionOf = ({ headers }: Response) => headers.get('ETag') ?? undefined
+
+async function withVersion(
+  call: Promise<{ data?: Profile; response: Response }>,
+): Promise<StoredProfile> {
+  let version: string | undefined
+  const profile = await unwrap(
+    call.then((answer) => {
+      version = versionOf(answer.response)
+      return answer
+    }),
+  )
+  return { profile, version }
+}
+
 export const profileQuery = queryOptions({
   queryKey: ['profile'],
-  queryFn: (context) => unwrap(client.GET('/v1/profile', requestFor(context))),
+  queryFn: (context) => withVersion(client.GET('/v1/profile', requestFor(context))),
 })
 
 /** The scores may be for the old one now. That is all: ranking again is up to
  * the user (RankingBar). */
-function profileChanged(queries: QueryClient, profile: Profile) {
-  queries.setQueryData(profileQuery.queryKey, profile)
+function profileChanged(queries: QueryClient, stored: StoredProfile) {
+  queries.setQueryData(profileQuery.queryKey, stored)
   for (const queryKey of [['jobs'], overviewQuery.queryKey, rankingStatusQuery.queryKey]) {
     void queries.invalidateQueries({ queryKey })
   }
@@ -35,15 +56,25 @@ export function useSaveProfile() {
   const mutationKey = ['save-profile']
   const mutation = useMutation({
     mutationKey,
-    mutationFn: (profile: Profile) => unwrap(client.PUT('/v1/profile', { body: profile })),
-    onSuccess: (profile) => {
-      profileChanged(queries, profile)
+    mutationFn: ({ profile, version }: StoredProfile) =>
+      withVersion(
+        client.PUT('/v1/profile', {
+          body: profile,
+          params: { header: { 'if-match': version } },
+        }),
+      ),
+    onSuccess: (stored) => {
+      profileChanged(queries, stored)
     },
+    // 412: somebody else saved it. The page shows what is there now, together
+    // with the end of this save.
+    onError: (error) =>
+      error.status === 412 ? queries.invalidateQueries({ queryKey: profileQuery.queryKey }) : undefined,
   })
   return {
     ...mutation,
-    run: (profile: Profile, options?: Parameters<typeof mutation.mutate>[1]) => {
-      if (queries.isMutating({ mutationKey }) === 0) mutation.mutate(profile, options)
+    run: (stored: StoredProfile, options?: Parameters<typeof mutation.mutate>[1]) => {
+      if (queries.isMutating({ mutationKey }) === 0) mutation.mutate(stored, options)
     },
   }
 }
@@ -78,10 +109,11 @@ export function useUploadResume() {
       const form = new FormData()
       form.set('file', file)
       const response = await sendForm('/v1/resumes', form, setSent)
-      return (await response.json()) as Schemas['ParseResult']
+      const parsed = (await response.json()) as Schemas['ParseResult']
+      return { ...parsed, version: versionOf(response) }
     },
-    onSuccess: ({ profile }) => {
-      profileChanged(queries, profile)
+    onSuccess: ({ profile, version }) => {
+      profileChanged(queries, { profile, version })
     },
   })
   return { ...mutation, sent }
