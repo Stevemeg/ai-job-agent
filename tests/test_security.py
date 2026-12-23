@@ -236,6 +236,18 @@ def test_compose_requires_the_token_and_binds_loopback():
             assert port.startswith("127.0.0.1:"), (name, port)
 
 
+def test_compose_gives_the_api_and_the_worker_the_same_shared_settings():
+    """The API shows what the worker acts on (locations, the token budget),
+    and the worker deletes the sessions the API considers expired."""
+    yaml = pytest.importorskip("yaml")
+    compose = Path(__file__).resolve().parents[1] / "docker-compose.yml"
+    services = yaml.safe_load(compose.read_text(encoding="utf-8"))["services"]
+    api, worker = services["api"]["environment"], services["worker"]["environment"]
+    for name in ("AGENT_LOCATIONS", "AGENT_ACCEPT_GLOBAL_REMOTE", "AGENT_DAILY_TOKEN_BUDGET",
+                 "AGENT_FOLLOW_UP_DAYS", "SESSION_IDLE_HOURS", "SESSION_MAX_DAYS"):
+        assert api[name] == worker[name], name
+
+
 # ---- the login ----------------------------------------------------------------------------
 def test_session_ids_csrf_tokens_password_hashes_and_password_fields_are_masked():
     from backend.auth import sessions

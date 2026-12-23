@@ -140,6 +140,9 @@ services:
       AGENT_LEARN_PREFER_APPROVALS: ${AGENT_LEARN_PREFER_APPROVALS:-2}
       AGENT_FOLLOW_UP_DAYS: ${AGENT_FOLLOW_UP_DAYS:-7}
       AGENT_DAILY_TOKEN_BUDGET: ${AGENT_DAILY_TOKEN_BUDGET:-0}  # tokens per day; 0: no budget
+      # The daily maintenance deletes expired login sessions: the API's limits.
+      SESSION_IDLE_HOURS: ${SESSION_IDLE_HOURS:-12}
+      SESSION_MAX_DAYS: ${SESSION_MAX_DAYS:-7}
       # Gmail drafts (optional): e.g. /app/data/secrets/gmail_client.json,
       # after `python -m backend.integrations.gmail_auth` on the host.
       GMAIL_CREDENTIALS_FILE: ${GMAIL_CREDENTIALS_FILE:-}
