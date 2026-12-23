@@ -284,19 +284,22 @@ def test_a_stream_needs_credentials_and_a_reachable_database(server, monkeypatch
     from backend.api.routers import events
     server.feed.stop()
     server.feed.open()
-    real, calls = checkpoint.conninfo, []
+    real, down, calls = checkpoint.conninfo, [True], []
 
-    def down_twice():
+    def conninfo():
         calls.append(1)
-        return real() if len(calls) > 2 else "postgresql://nobody@127.0.0.1:1/x?connect_timeout=2"
-    monkeypatch.setattr(checkpoint, "conninfo", down_twice)
+        return "postgresql://nobody@127.0.0.1:1/x?connect_timeout=2" if down else real()
+    monkeypatch.setattr(checkpoint, "conninfo", conninfo)
     monkeypatch.setattr(events, "LISTEN_TIMEOUT_S", 0.2)
-    refused = server.stream()
-    assert refused.status == 503 and refused.response.getheader("Retry-After")
+    for _ in range(2):
+        refused = server.stream()
+        assert refused.status == 503 and refused.response.getheader("Retry-After")
     assert not server.feed._subscribers
+    _until(lambda: len(calls) > 1, 15)                     # it keeps trying
+    down.clear()
     monkeypatch.setattr(events, "LISTEN_TIMEOUT_S", 15.0)
-    assert server.stream().status == 200                   # it came back by itself
-    assert len(calls) > 2 and caplog.text.count("no connection to listen on") == 1
+    assert server.stream().status == 200                   # and comes back by itself
+    assert caplog.text.count("no connection to listen on") == 1        # said once
 
 
 def test_sigterm_ends_open_streams_and_the_process(agent_db, tmp_path):

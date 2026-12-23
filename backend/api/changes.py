@@ -158,13 +158,15 @@ class ChangeFeed:
         with self._lock:
             if self._closing:
                 return False
-            if self._thread is None or not self._thread.is_alive():
+            if self._thread is not None and self._thread.is_alive():
+                if not self._listening.is_set():
+                    self._retry_now.set()                   # someone is waiting for it
+            else:
+                self._retry_now.clear()
                 self._stop = threading.Event()
                 self._thread = threading.Thread(target=self._listen, args=(self._stop,),
                                                 name="change-listener", daemon=True)
                 self._thread.start()
-        if not self._listening.is_set():
-            self._retry_now.set()
         return self._listening.wait(timeout)
 
     def _listen(self, stop: threading.Event) -> None:
