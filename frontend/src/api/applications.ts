@@ -12,6 +12,7 @@ export type OpenPoint = Schemas['OpenPoint']
 export type Claim = Schemas['Claim']
 export type FlaggedText = Schemas['FlaggedText']
 export type LastDecision = Schemas['LastDecision']
+export type FailedDecision = Schemas['FailedDecision']
 export type DecisionRequest = Schemas['DecisionRequest']
 type DecisionAccepted = Schemas['DecisionAccepted']
 
@@ -37,6 +38,14 @@ export const followUpsQuery = queryOptions({
   queryKey: [APPLICATIONS, 'follow-ups'],
   queryFn: (context) => unwrap(client.GET('/v1/follow-ups/due', requestFor(context))),
   meta: { refreshOn: ['application'] },
+})
+
+/** Decisions that stopped halfway, whatever became of their application: a
+ * declined one is not open any more, and so not in the list above. */
+export const failedDecisionsQuery = queryOptions({
+  queryKey: [APPLICATIONS, 'failed-decisions'],
+  queryFn: (context) => unwrap(client.GET('/v1/decisions/failed', requestFor(context))),
+  meta: { refreshOn: ['task', 'application'] },
 })
 
 export const applicationQuery = (id: number) =>

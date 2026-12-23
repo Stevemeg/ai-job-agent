@@ -162,6 +162,7 @@ def scan_status(task: dict | None) -> dict:
     """The ScanStatus payload for a scan task (None: no scan yet): state
     and detail as for rankings (task_status.describe), who triggered it,
     and -- once done -- the scan's stats."""
+    from ..job_scraper.company_names import display_name
     from .task_status import describe
     if task is None:
         return {"state": "idle", "detail": "No scan has run yet.",
@@ -170,6 +171,12 @@ def scan_status(task: dict | None) -> dict:
                 "started_at": None, "finished_at": None, "result": None}
     state, detail = describe(task)
     payload = task.get("payload") or {}
+    result = task.get("result") if state == "done" else None
+    if result:
+        # The stored result has only the board's slug.
+        result = {**result, "sources_failed": [
+            {**failure, "company": display_name(failure["slug"])}
+            for failure in result.get("sources_failed") or []]}
     return {"state": state, "detail": detail, "task_id": task["id"],
             "trigger": payload.get("trigger"),
             "scheduled_for": payload.get("scheduled_for"),
@@ -177,4 +184,4 @@ def scan_status(task: dict | None) -> dict:
             "created_at": task.get("created_at"),
             "started_at": task.get("started_at"),
             "finished_at": task.get("finished_at"),
-            "result": task.get("result") if state == "done" else None}
+            "result": result}

@@ -3727,6 +3727,17 @@
       },
       "ScanSourceFailure": {
         "properties": {
+          "company": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Company"
+          },
           "error": {
             "title": "Error",
             "type": "string"

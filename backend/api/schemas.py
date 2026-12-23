@@ -284,6 +284,7 @@ class ApplicationStarted(BaseModel):
 class ScanSourceFailure(BaseModel):
     source: str                    # greenhouse | lever | ashby
     slug: str
+    company: Optional[str] = None  # the name to show
     error: str
 
 

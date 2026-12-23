@@ -2,7 +2,12 @@
 import { cn } from 'cn'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { NavLink } from 'react-router'
-import { useRetryDecision, useRetryDraft, type Application } from '@/api/applications'
+import {
+  useRetryDecision,
+  useRetryDraft,
+  type Application,
+  type FailedDecision,
+} from '@/api/applications'
 import { PageTitle } from '@/components/page'
 import { formatScore } from '@/components/score'
 import { LIST, LIST_ITEM, LIST_ROW, ListChanged } from '@/components/split'
@@ -14,7 +19,7 @@ import { explainError } from '@/lib/words'
 import { TRACKER } from '@/tracker/jobs'
 import { companyOf } from './decision'
 import { NothingWaiting } from './empty'
-import { GROUPS, groupQueue, type Group } from './groups'
+import { GROUPS, groupQueue, stoppedOnly, type Group } from './groups'
 import { stageOf } from './stage'
 import { tabPath } from './tabs'
 
@@ -23,13 +28,17 @@ const ORDER: Group[] = ['waiting', 'ready', 'followUp', 'drafting', 'unfinished'
 export interface Inbox {
   applications: Application[]
   followUps: Application[]
+  failed: FailedDecision[]
 }
 
 /** Which rows there are and where. A row's own text may change under the
  * pointer; the row may not move. */
-function layoutOf({ applications, followUps }: Inbox): string {
+function layoutOf({ applications, followUps, failed }: Inbox): string {
   const queue = groupQueue(applications, followUps)
-  return JSON.stringify(ORDER.map((group) => queue[group].map(({ id }) => id)))
+  return JSON.stringify([
+    ...ORDER.map((group) => queue[group].map(({ id }) => id)),
+    stoppedOnly(failed, applications).map(({ approval_id }) => approval_id),
+  ])
 }
 
 interface QueueListProps {
@@ -43,14 +52,15 @@ export function QueueList({ inbox, children }: QueueListProps) {
   const desk = useIsDesk()
   const list = useRef<HTMLDivElement>(null)
   const { shown, changed, letGo } = useSteady(inbox, layoutOf, useInUse(list))
-  const queue = groupQueue(shown?.applications ?? [], shown?.followUps)
-  const groups = ORDER.filter((group) => queue[group].length > 0)
+  const { applications = [], followUps, failed = [] } = shown ?? {}
+  const queue = groupQueue(applications, followUps)
+  const stopped = stoppedOnly(failed, applications)
+  const groups = ORDER.filter(
+    (group) => queue[group].length > 0 || (group === 'unfinished' && stopped.length > 0),
+  )
   const waiting = queue.waiting.length > 0
   return (
-    <div
-      ref={list}
-      className="flex flex-col gap-6"
-    >
+    <div ref={list} className="flex flex-col gap-6">
       <div className="px-3">
         <PageTitle>{waiting ? GROUPS.waiting : 'Inbox'}</PageTitle>
       </div>
@@ -72,7 +82,11 @@ export function QueueList({ inbox, children }: QueueListProps) {
                 {group === 'waiting' ? (
                   <WaitingRow application={application} />
                 ) : group === 'unfinished' ? (
-                  <UnfinishedRow application={application} onRetried={letGo} />
+                  <UnfinishedRow
+                    application={application}
+                    failed={failed.find((it) => it.application_id === application.id)}
+                    onRetried={letGo}
+                  />
                 ) : group === 'followUp' ? (
                   <Row application={application} to={`${TRACKER}/${application.job_id}`}>
                     <FollowUpLine application={application} />
@@ -88,6 +102,12 @@ export function QueueList({ inbox, children }: QueueListProps) {
                 )}
               </li>
             ))}
+            {group === 'unfinished' &&
+              stopped.map((it) => (
+                <li key={it.approval_id} className={LIST_ITEM}>
+                  <StoppedRow failed={it} onRetried={letGo} />
+                </li>
+              ))}
           </ul>
         </section>
       ))}
@@ -130,11 +150,17 @@ interface RowProps {
 /** The other groups: the title and the company in one line, and what is up. */
 function Row({ application, to = tabPath(application.id, 'letter'), children }: RowProps) {
   return (
+    <TextRow to={to} name={`${application.title}, ${companyOf(application)}`}>
+      {children}
+    </TextRow>
+  )
+}
+
+function TextRow({ to, name, children }: { to: string; name: string; children: ReactNode }) {
+  return (
     <NavLink to={to} className={cn(LIST_ROW, 'block py-1.5')}>
-      <span className="block font-medium">
-        {application.title}, {companyOf(application)}
-      </span>
-      <span className="block text-muted-foreground">{children}</span>
+      <span className="block font-medium">{name}</span>
+      <span className="block break-words text-muted-foreground">{children}</span>
     </NavLink>
   )
 }
@@ -168,24 +194,71 @@ function DraftingLine({ application }: { application: Application }) {
 
 interface UnfinishedRowProps {
   application: Application
+  /** The decision that stopped halfway, if that is what did not finish. */
+  failed: FailedDecision | undefined
   onRetried: () => void
 }
 
-function UnfinishedRow({ application, onRetried }: UnfinishedRowProps) {
-  const drafted = stageOf(application) === 'halfway'
+function UnfinishedRow({ application, failed, onRetried }: UnfinishedRowProps) {
   const retryDraft = useRetryDraft(application.id)
   const retryDecision = useRetryDecision(application.id)
-  const retry = drafted ? retryDecision : retryDraft
+  const decided = stageOf(application) === 'halfway'
+  return (
+    <Unfinished
+      id={application.id}
+      name={`${application.title}, ${companyOf(application)}`}
+      retry={decided ? retryDecision : retryDraft}
+      onRetried={onRetried}
+    >
+      {decided && failed ? <Halfway failed={failed} /> : explainError(application.error)} Finished
+      steps are kept.
+    </Unfinished>
+  )
+}
+
+function StoppedRow({ failed, onRetried }: { failed: FailedDecision; onRetried: () => void }) {
+  return (
+    <Unfinished
+      id={failed.application_id}
+      name={`${failed.title}, ${failed.company}`}
+      retry={useRetryDecision(failed.application_id)}
+      onRetried={onRetried}
+    >
+      <Halfway failed={failed} />
+    </Unfinished>
+  )
+}
+
+const DECISIONS: Record<string, string> = {
+  approve: 'Approving it',
+  decline: 'Declining it',
+  edit: 'Saving your changes',
+  expire: 'Letting it expire',
+}
+
+function Halfway({ failed: { decision, error } }: { failed: FailedDecision }) {
+  return `${DECISIONS[decision] ?? 'Your decision'} did not finish. ${explainError(error)}`
+}
+
+interface UnfinishedProps {
+  id: number
+  name: string
+  retry: ReturnType<typeof useRetryDecision | typeof useRetryDraft>
+  onRetried: () => void
+  children: ReactNode
+}
+
+function Unfinished({ id, name, retry, onRetried, children }: UnfinishedProps) {
   return (
     <div className="pb-2">
-      <Row application={application}>
-        {explainError(application.error)} Finished steps are kept.
-      </Row>
+      <TextRow to={tabPath(id, 'letter')} name={name}>
+        {children}
+      </TextRow>
       <div className="mt-1 px-3">
         <Button
           variant="outline"
           size="sm"
-          aria-label={`Try again: ${application.title}, ${companyOf(application)}`}
+          aria-label={`Try again: ${name}`}
           disabled={retry.isPending}
           onClick={() => {
             retry.run(undefined, { onSuccess: onRetried })

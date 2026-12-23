@@ -12,10 +12,11 @@ export const formatNumber = (value: number): string => number.format(value)
 const DAY_MS = 24 * 60 * 60 * 1000
 const midnight = (time: number) => new Date(time).setHours(0, 0, 0, 0)
 
-/** "today", "yesterday", "Dec 21", and with the year if it is another one. */
+/** "tomorrow", "today", "yesterday", "Dec 21", and with the year if it is another one. */
 export function formatDay(value: string, now = Date.now()): string {
   const date = new Date(value)
   const days = Math.round((midnight(now) - midnight(date.getTime())) / DAY_MS)
+  if (days === -1) return 'tomorrow'
   if (days === 0) return 'today'
   if (days === 1) return 'yesterday'
   const sameYear = date.getFullYear() === new Date(now).getFullYear()
@@ -30,6 +31,10 @@ export function formatDaysAgo(value: string, now = Date.now()): string {
 }
 
 const time = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' })
+
+/** "today at 4:20 PM", for the middle of a sentence. */
+export const formatDayTime = (value: string): string =>
+  `${formatDay(value)} at ${time.format(new Date(value))}`
 
 /** "Today, 4:20 PM", "Dec 15, 4:20 PM", or only the day. */
 export function formatMoment(value: string, what: 'day' | 'minute' = 'minute'): string {

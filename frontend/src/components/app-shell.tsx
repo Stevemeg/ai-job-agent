@@ -5,6 +5,7 @@ import { useEffect } from 'react'
 import { NavLink, Outlet, useMatches } from 'react-router'
 import { live } from '@/api/live'
 import { overviewQuery } from '@/api/queries'
+import { AGENT } from '@/agent/tabs'
 import { INBOX } from '@/inbox/tabs'
 import { JOBS } from '@/jobs/filters'
 import { useIsPhone } from '@/lib/hooks'
@@ -24,7 +25,7 @@ const PAGES: NavPage[] = [
   { to: JOBS, label: 'Jobs', icon: BriefcaseBusiness },
   { to: TRACKER, label: 'Tracker', icon: Flag },
   { to: '/profile', label: 'Profile', icon: UserRound },
-  { to: '/status', label: 'Status', icon: Activity },
+  { to: AGENT, label: 'Agent', icon: Activity },
 ]
 
 /** A route's `handle`, for the shell around it. */

@@ -8,7 +8,7 @@ import { LeaveDialog } from './leave-guard'
 import { ThemeSwitch } from './theme-switch'
 
 /** The theme and the logout: at the foot of the side menu, and on a phone,
- * where the menu is a bar with no room for them, on the Status page. */
+ * where the menu is a bar with no room for them, on the Agent page. */
 export function Account() {
   const logout = useMutation({ mutationFn: logOut })
   const unsaved = useHasUnsaved()

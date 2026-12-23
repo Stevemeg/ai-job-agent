@@ -17,7 +17,7 @@ const emit = (type: Parameters<FakeEventSource['emit']>[0]) => {
     FakeEventSource.last.emit(type)
   })
 }
-const statusPage = () => screen.findByRole('heading', { name: 'Status', level: 1 })
+const agentPage = () => screen.findByRole('heading', { name: 'Agent', level: 1 })
 const inboxPage = () => screen.findByRole('heading', { name: 'Inbox', level: 1 })
 const loginPage = () => screen.findByLabelText('Password')
 
@@ -34,15 +34,21 @@ describe('the shell', () => {
     }
   })
 
-  test('on a phone has the theme and the logout on the Status page', async () => {
+  test('on a phone has the theme and the logout on the Agent page', async () => {
     stubSystemTheme('light', { phone: true })
-    renderApp('/status')
-    await statusPage()
+    renderApp('/agent')
+    await agentPage()
     expect(screen.getAllByRole('status').filter((it) => it.textContent === 'Connecting…')).toHaveLength(1)
     const main = within(screen.getByRole('main'))
     expect(main.getByLabelText('Theme')).toBeVisible()
     expect(main.getByRole('button', { name: 'Log out' })).toBeVisible()
-    expect(screen.getByRole('navigation')).toBeVisible()
+    expect(screen.getByRole('navigation', { name: 'Main' })).toBeVisible()
+  })
+
+  test('the old address of the Status page leads to the Agent page', async () => {
+    const app = renderApp('/status')
+    await agentPage()
+    expect(app.location()).toBe('/agent')
   })
 
   test('says when there is no such page', async () => {
@@ -63,11 +69,11 @@ describe('the shell', () => {
 
   test('shows that it has no server, and tries again', async () => {
     server.use(http.get(api('/v1/auth/session'), () => HttpResponse.error()))
-    renderApp('/status')
+    renderApp('/agent')
     expect(await screen.findByRole('alert')).toHaveTextContent('Server unreachable')
     server.resetHandlers()
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
-    expect(await statusPage()).toBeVisible()
+    expect(await agentPage()).toBeVisible()
   })
 })
 
@@ -83,30 +89,30 @@ describe('logging out', () => {
   })
 
   test('that does not reach the server says that one is still logged in', async () => {
-    renderApp('/status')
-    await statusPage()
+    renderApp('/agent')
+    await agentPage()
     server.use(http.post(api('/v1/auth/logout'), () => HttpResponse.error()))
     await userEvent.click(screen.getByRole('button', { name: 'Log out' }))
     expect(await screen.findByText('You are still logged in')).toBeVisible()
-    expect(await statusPage()).toBeVisible()
+    expect(await agentPage()).toBeVisible()
   })
 })
 
 describe('a session that ends', () => {
   test('is noticed by any request, which leads to the login and back', async () => {
-    const app = renderApp('/status?from=mail')
-    await screen.findByText('Applications')
+    const app = renderApp('/agent?from=mail')
+    await screen.findByText('Right now')
     server.use(http.get(api('/v1/overview'), notLoggedIn))
     await userEvent.click(screen.getByRole('button', { name: 'Refresh' }))
     await loginPage()
     expect(screen.getByRole('status')).toHaveTextContent('Your session has ended.')
-    expect(app.location()).toBe('/login?next=%2Fstatus%3Ffrom%3Dmail')
+    expect(app.location()).toBe('/login?next=%2Fagent%3Ffrom%3Dmail')
     expect(queryClient.getQueryCache().getAll()).toEqual([])
   })
 
   test('is noticed when the stream closes', async () => {
-    renderApp('/status')
-    await statusPage()
+    renderApp('/agent')
+    await agentPage()
     emit('open')
     server.use(http.get(api('/v1/auth/session'), notLoggedIn))
     emit('error')
@@ -117,7 +123,7 @@ describe('a session that ends', () => {
 
 describe('live updates', () => {
   test('the page changes without a reload', async () => {
-    renderApp('/status')
+    renderApp('/agent')
     expect(await screen.findByText('2 waiting for you')).toBeVisible()
     emit('open')
     for (const [event, count] of [
@@ -153,7 +159,7 @@ describe('live updates', () => {
       })
       marked.length = 0
     }
-    renderApp('/status')
+    renderApp('/agent')
     await screen.findByText('2 waiting for you')
     expect(marked).toEqual([
       ['/auth/session', false],
@@ -190,7 +196,7 @@ describe('live updates', () => {
 
   test('the connection is shown', async () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.99)
-    renderApp('/status')
+    renderApp('/agent')
     expect(await screen.findByText('Connecting…')).toBeVisible()
     emit('open')
     expect(screen.getByText('Live')).toBeVisible()

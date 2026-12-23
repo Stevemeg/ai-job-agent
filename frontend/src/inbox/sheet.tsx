@@ -1,7 +1,6 @@
 /** One application: its letter, its resume and why it matched, and the
  * decision about it. */
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { cn } from 'cn'
 import { useEffect, useRef, useState } from 'react'
 import { NavLink, useNavigate, useParams } from 'react-router'
 import { applicationQuery, inboxQuery, useDecide, type ApplicationDetail } from '@/api/applications'
@@ -17,6 +16,7 @@ import {
   useFocusOnArrival,
   type Back,
 } from '@/components/split'
+import { tabClass } from '@/components/page-header'
 import { ErrorState, LoadingState, NotFoundState } from '@/components/states'
 import { Button } from '@/components/ui/button'
 import { useDocumentTitle, useIsPhone } from '@/lib/hooks'
@@ -152,14 +152,7 @@ function OpenApplication({ latest, tab }: { latest: ApplicationDetail; tab: Tab 
                 <NavLink
                   end
                   to={tabPath(id, other)}
-                  className={({ isActive }) =>
-                    cn(
-                      'inline-flex min-h-11 items-center border-b-3',
-                      isActive
-                        ? 'border-foreground font-semibold'
-                        : 'border-transparent font-medium text-muted-foreground hover:text-foreground',
-                    )
-                  }
+                  className={tabClass}
                 >
                   {phone ? short : label}
                 </NavLink>

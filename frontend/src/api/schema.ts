@@ -2089,6 +2089,8 @@ export interface components {
         };
         /** ScanSourceFailure */
         ScanSourceFailure: {
+            /** Company */
+            company?: string | null;
             /** Error */
             error: string;
             /** Slug */

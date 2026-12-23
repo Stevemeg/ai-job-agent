@@ -1,6 +1,7 @@
-/** The inbox's groups, and which application is in which. The follow-ups come
- * from a list of their own: those are applied for, so not open any more. */
-import type { Application, LastDecision } from '@/api/applications'
+/** The inbox's groups, and which application is in which. The follow-ups and the
+ * decisions that stopped halfway come from lists of their own: what those are
+ * about may not be open any more. */
+import type { Application, FailedDecision, LastDecision } from '@/api/applications'
 
 export type Group = 'waiting' | 'ready' | 'followUp' | 'drafting' | 'unfinished'
 
@@ -53,6 +54,10 @@ const latest =
     Date.parse(when(b)) - Date.parse(when(a))
 
 /** Waiting: best score first, as the API sorts them. The others: latest first. */
+/** A decision that stopped halfway, about an application that isn't open. */
+export const stoppedOnly = (failed: FailedDecision[], applications: Application[]) =>
+  failed.filter(({ application_id }) => !applications.some(({ id }) => id === application_id))
+
 export function groupQueue(applications: Application[], followUps: Application[] = []): Queue {
   const queue: Queue = {
     waiting: [],

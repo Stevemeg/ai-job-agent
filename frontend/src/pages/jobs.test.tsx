@@ -92,7 +92,7 @@ describe('the filters', () => {
 
   test('typing waits for a pause, and is one step back', async () => {
     const { lists } = playJobs(...manyJobs(20))
-    const app = renderApp('/status')
+    const app = renderApp('/agent')
     await userEvent.click(await screen.findByRole('link', { name: 'Jobs' }))
     await screen.findByText('1 to 8 of 20')
     const search = screen.getByLabelText('Search title, company or place')
@@ -105,7 +105,7 @@ describe('the filters', () => {
     expect(search).toHaveFocus()
     expect(search).toHaveValue('job 1')
     await app.back()
-    expect(app.location()).toBe('/status')
+    expect(app.location()).toBe('/agent')
   })
 
   test('typing goes on while the address changes', async () => {

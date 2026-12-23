@@ -21,15 +21,6 @@ export function LoadingState({ label = 'Loading' }: { label?: string }) {
   )
 }
 
-export function EmptyState({ title, children }: { title: string; children?: ReactNode }) {
-  return (
-    <div className="flex flex-col gap-1">
-      <p className="font-medium">{title}</p>
-      {children !== undefined && <p className="text-muted-foreground">{children}</p>}
-    </div>
-  )
-}
-
 interface ErrorStateProps {
   error: ApiError
   onRetry: () => void

@@ -74,9 +74,83 @@ describe('the queue', () => {
     expect(screen.getByRole('link', { name: 'Inbox 1 waiting for you' })).toBeVisible()
   })
 
-  test('shows the rest when the follow-ups are not there', async () => {
+  test('has every decision that stopped halfway, also of what is not open any more', async () => {
+    const failed = {
+      application_id: 9,
+      title: 'Data Engineer',
+      company: 'Civic Grid',
+      status: 'declined',
+      error: 'LLMUnavailableError: no answer',
+      version: 1,
+      approval_id: 90,
+      decision: 'decline',
+      application_version: 1,
+      task_id: 900,
+    }
     playApplications(detail())
-    server.use(http.get(api('/v1/follow-ups/due'), () => problem(422, 'no')))
+    let list = [failed]
+    const retried: unknown[] = []
+    server.use(
+      http.get(api('/v1/decisions/failed'), () => HttpResponse.json(list)),
+      http.post(api('/v1/applications/:id/decision/retry'), ({ params }) => {
+        retried.push(params.id)
+        list = []
+        return HttpResponse.json({}, { status: 202 })
+      }),
+    )
+    renderApp('/inbox')
+    const group = await screen.findByRole('region', { name: 'Did not finish' })
+    expect(group).toHaveTextContent(
+      'Data Engineer, Civic GridDeclining it did not finish. The language model could not be reached.',
+    )
+    expect(within(group).getByRole('link')).toHaveAttribute('href', '/inbox/9')
+    await userEvent.click(
+      within(group).getByRole('button', { name: 'Try again: Data Engineer, Civic Grid' }),
+    )
+    await waitFor(() => {
+      expect(screen.queryByRole('region', { name: 'Did not finish' })).not.toBeInTheDocument()
+    })
+    expect(retried).toEqual(['9'])
+  })
+
+  test('says once what did not finish, with the reason of the decision', async () => {
+    const application = detail({
+      error: null,
+      last_decision: decision({ decision: 'edit', state: 'failed' }),
+    })
+    playApplications(application)
+    server.use(
+      http.get(api('/v1/decisions/failed'), () =>
+        HttpResponse.json([
+          {
+            application_id: application.id,
+            title: application.title,
+            company: 'Northwind',
+            status: 'awaiting_approval',
+            error: 'OSError: the disk is full',
+            version: 1,
+            approval_id: 1,
+            decision: 'edit',
+            application_version: 1,
+            task_id: 1,
+          },
+        ]),
+      ),
+    )
+    renderApp('/inbox')
+    const group = await screen.findByRole('region', { name: 'Did not finish' })
+    expect(within(group).getAllByRole('listitem')).toHaveLength(1)
+    await waitFor(() => {
+      expect(group).toHaveTextContent('Saving your changes did not finish. OSError: the disk is full')
+    })
+  })
+
+  test('shows the rest when the other two lists are not there', async () => {
+    playApplications(detail())
+    server.use(
+      http.get(api('/v1/follow-ups/due'), () => problem(422, 'no')),
+      http.get(api('/v1/decisions/failed'), () => problem(422, 'no')),
+    )
     renderApp('/inbox')
     expect(await screen.findByRole('region', { name: 'Waiting for you' })).toBeVisible()
   })

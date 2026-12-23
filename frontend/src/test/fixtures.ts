@@ -32,3 +32,35 @@ export function overview(changes: Partial<Overview> = {}): Overview {
     ...changes,
   }
 }
+
+type RunResult = NonNullable<Overview['last_agent_run']['result']>
+
+export const dispatched = (count: number): NonNullable<RunResult['dispatched']> =>
+  Array.from({ length: count }, (_, i) => ({
+    application_id: i + 1,
+    job_id: i + 101,
+    task_id: i + 201,
+    match_score: 40 - i,
+    title: 'Data Analyst',
+    company: 'northwind',
+  }))
+
+/** From 937 jobs to 5 drafts. */
+export function agentResult(changes: Partial<RunResult> = {}): RunResult {
+  return {
+    formula_version: 'v2',
+    trigger: 'scan',
+    triaged: 5,
+    considered: 937,
+    over_cap: 13,
+    excluded: { location: 911, title: 6, memory: 2 },
+    settings: {
+      min_score: 20,
+      max_drafts_per_run: 5,
+      exclude_title_words: ['senior', 'staff'],
+    },
+    dispatched: dispatched(5),
+    skipped_existing: 0,
+    ...changes,
+  }
+}

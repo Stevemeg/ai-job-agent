@@ -23,6 +23,7 @@ const ERRORS: [RegExp, string][] = [
   [/^LLMBudgetExceededError\b/, 'Today’s budget for the language model is used up.'],
   [/^VerifierOutputError\b/, 'The checker’s answer could not be read.'],
   [/\bGmail\b/, 'Gmail did not answer.'],
+  [/^AllSourcesFailed\b/, 'No job board answered. Is there an internet connection?'],
 ]
 
 export function explainError(error: string | null | undefined): string {

@@ -65,6 +65,7 @@ def test_post_queues_a_scan_and_latest_reports_its_stats(api, rank_files):
     assert (stats["inserted"], stats["scored"], stats["skipped_unchanged"]) == (3, 3, 0)
     assert stats["sources_ok"] == 1
     assert stats["sources_failed"] == [{"source": "ashby", "slug": "gone",
+                                        "company": "gone",      # no name is known
                                         "error": "HTTP 404 (board not found)"}]
     assert stats["formula_version"] == FORMULA_VERSION
     assert stats["ranked_count"] == 3 and rank_files[1].exists()
