@@ -273,6 +273,17 @@ def test_an_expired_sessions_stream_ends_and_an_idle_one_is_kept_open(server, mo
         assert conn.execute(text(seen), {"h": alive_hash}).scalar() == before
 
 
+def test_opening_a_stream_is_not_activity_either(server):
+    headers = _log_in(server.port)
+    with server.pg.begin() as conn:
+        aged = conn.execute(text("UPDATE auth_sessions SET last_seen_at = now() - "
+                                 "interval '2 hours' RETURNING last_seen_at")).scalar()
+    stream = server.stream({"Cookie": headers["Cookie"]})
+    assert stream.status == 200
+    with server.pg.connect() as conn:
+        assert conn.execute(text("SELECT last_seen_at FROM auth_sessions")).scalar() == aged
+
+
 def test_a_client_that_leaves_is_forgotten(server):
     s = server.stream()
     assert len(server.feed._subscribers) == 1

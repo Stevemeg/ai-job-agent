@@ -10,6 +10,11 @@ sessions.py -- server-side login sessions (table auth_sessions).
   SESSION_MAX_DAYS (7) after the login whatever happens. Both are checked
   when a session is read, so a changed setting applies to open sessions
   too. The daily maintenance task deletes expired rows.
+- A request the page made by itself, because a live update told it to, says
+  so with X-Background-Refresh: 1 and doesn't count as activity. Otherwise a
+  tab left open would keep its session alive for as long as tasks change.
+  Leaving the header out is what every other request does, so it can shorten
+  a session and never extend one.
 - last_seen_at is written at most once a minute, so idle expiry can come up
   to a minute early.
 
@@ -28,6 +33,7 @@ from datetime import datetime, timedelta
 
 COOKIE = "aja_session"
 CSRF_HEADER = "X-CSRF-Token"
+BACKGROUND_HEADER = "X-Background-Refresh"
 ID_PREFIX, CSRF_PREFIX = "ajs_", "ajc_"
 TOUCH_INTERVAL_S = 60
 MIN_IDLE_S = 5 * 60                    # well above TOUCH_INTERVAL_S
@@ -114,8 +120,9 @@ def create(verified_hash: str, replaces: str | None = None) -> tuple[str, Sessio
     return session_id, _session(session_id, row)
 
 
-def lookup(session_id: str) -> Session | None:
-    """The live session with this id, or None. Counts as activity."""
+def lookup(session_id: str, *, activity: bool = True) -> Session | None:
+    """The live session with this id, or None. Counts as activity in it,
+    unless the caller says otherwise."""
     from sqlalchemy import text
     from ..database.db import get_engine, init_db
     init_db()
@@ -128,7 +135,7 @@ def lookup(session_id: str) -> Session | None:
             {"h": h, "touch": TOUCH_INTERVAL_S, **_limits()}).mappings().first()
         if row is None:
             return None
-        if row["stale"]:
+        if activity and row["stale"]:
             # Checked again in the UPDATE: of many requests at once, one writes.
             touched = conn.execute(text(
                 "UPDATE auth_sessions SET last_seen_at = now() WHERE id_hash = :h "

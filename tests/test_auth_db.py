@@ -146,6 +146,38 @@ def test_last_seen_is_written_at_most_once_a_minute(browser, pg):
     assert not _refused(c) and last_seen() == after
 
 
+def test_what_a_page_fetches_by_itself_never_extends_the_session(browser, pg):
+    c = browser()
+    log_in(c)
+    by_itself = {"X-Background-Refresh": "1"}
+
+    def last_seen():
+        return _sql(pg, "SELECT last_seen_at FROM auth_sessions")[0][0]
+
+    _age(pg, last_seen_at="11 hours 58 minutes")
+    aged = last_seen()
+    marked = c.get("/v1/auth/session", headers=by_itself)
+    assert marked.status_code == 200 and last_seen() == aged     # it works, and leaves no trace
+    ends = marked.json()["idle_expires_at"]
+    for headers in ({"X-Background-Refresh": "0"}, {"x-background-refresh": ""}):
+        assert c.get("/v1/overview", headers=headers).status_code == 200
+    assert last_seen() == aged                                   # whatever its value
+
+    # The same request without the header, and one that changes something.
+    seen = c.get("/v1/auth/session")
+    assert seen.json()["idle_expires_at"] > ends and last_seen() > aged
+    _age(pg, last_seen_at="11 hours")
+    aged = last_seen()
+    assert c.delete("/v1/memories/1").status_code == 404 and last_seen() > aged
+
+    # Marked requests alone don't keep it alive, and can't bring it back.
+    _age(pg, last_seen_at="11 hours 59 minutes")
+    assert c.get("/v1/auth/session", headers=by_itself).status_code == 200
+    _age(pg, last_seen_at="2 minutes")
+    assert c.get("/v1/auth/session", headers=by_itself).status_code == 401
+    assert _refused(c)
+
+
 # ---- CSRF and the bearer token -----------------------------------------------------------
 def test_a_change_needs_the_sessions_own_csrf_token(browser):
     c, other = browser(), browser()

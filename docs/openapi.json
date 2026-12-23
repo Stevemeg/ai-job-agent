@@ -3396,7 +3396,7 @@
         "type": "apiKey"
       },
       "sessionCookie": {
-        "description": "The web app's session, set by POST /v1/auth/login.",
+        "description": "The web app's session, set by POST /v1/auth/login. Every request with it counts as activity, except one with X-Background-Refresh: 1, for what a page fetches by itself after a live update.",
         "in": "cookie",
         "name": "aja_session",
         "type": "apiKey"

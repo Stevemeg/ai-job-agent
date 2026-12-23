@@ -14,6 +14,8 @@ A request passes with either of:
   header by themselves. With API_TOKEN unset no token is valid.
 - the session cookie from POST /v1/auth/login. A request that changes
   something also needs the session's CSRF token in X-CSRF-Token, else 403.
+  It counts as activity in the session, except when the page made it by
+  itself (X-Background-Refresh) or it opens the event stream.
 
 Nothing configured means nothing passes: without a token and a password
 every protected route is a 401, on localhost too.
@@ -34,6 +36,8 @@ log = logging.getLogger(__name__)
 
 PUBLIC = frozenset({("GET", "/healthz"), ("POST", "/v1/auth/login")})
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+# A page opens it by itself too, and an EventSource can't send headers.
+EVENT_STREAM = "/v1/events"
 
 
 def api_token() -> str:
@@ -80,14 +84,14 @@ def database_or_503(what: str):
         raise HTTPException(503, f"Database unavailable: {what}. Try again shortly.") from None
 
 
-def live_session(session_id: str) -> sessions.Session | None:
+def live_session(session_id: str, *, activity: bool = True) -> sessions.Session | None:
     """The session, None if it isn't valid, or a 503 when the configured
     database can't say."""
     from ..database.corpus import db_configured
     if not db_configured():
         return None
     with database_or_503("the session can't be checked"):
-        return sessions.lookup(session_id)
+        return sessions.lookup(session_id, activity=activity)
 
 
 def require_auth(request: Request) -> None:
@@ -100,7 +104,9 @@ def require_auth(request: Request) -> None:
     if header is not None:
         return _check_bearer(header)
     session_id = request.cookies.get(sessions.COOKIE)
-    session = live_session(session_id) if session_id else None
+    by_itself = (sessions.BACKGROUND_HEADER in request.headers
+                 or request.scope["path"] == EVENT_STREAM)
+    session = live_session(session_id, activity=not by_itself) if session_id else None
     if session is None:
         raise unauthorized("The session has expired; log in again." if session_id else
                            "Log in, or send API_TOKEN as a bearer token.")

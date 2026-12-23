@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from ..auth.sessions import COOKIE, CSRF_HEADER
+from ..auth.sessions import BACKGROUND_HEADER, COOKIE, CSRF_HEADER
 from .auth import PUBLIC, SAFE_METHODS
 
 SPEC_FILE = Path(__file__).resolve().parents[2] / "docs" / "openapi.json"
@@ -29,7 +29,9 @@ METHODS = ("get", "put", "post", "delete", "patch")
 SECURITY_SCHEMES = {
     "sessionCookie": {
         "type": "apiKey", "in": "cookie", "name": COOKIE,
-        "description": "The web app's session, set by POST /v1/auth/login."},
+        "description": "The web app's session, set by POST /v1/auth/login. Every request "
+                       f"with it counts as activity, except one with {BACKGROUND_HEADER}: 1, "
+                       "for what a page fetches by itself after a live update."},
     "csrfToken": {
         "type": "apiKey", "in": "header", "name": CSRF_HEADER,
         "description": "The session's csrf_token. Requests that change something need it "
