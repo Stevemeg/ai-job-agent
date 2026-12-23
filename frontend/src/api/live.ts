@@ -12,11 +12,12 @@
  */
 import type { QueryClient } from '@tanstack/react-query'
 import { queryClient, type ChangeType } from './query-client'
+import type { paths } from './schema'
 import { checkSession, type SessionState } from './session'
 
 export type LiveState = 'connecting' | 'live' | 'reconnecting'
 
-const EVENTS_URL = '/api/v1/events'
+const EVENTS = '/v1/events' satisfies keyof paths
 const CHANGES: readonly ChangeType[] = ['task', 'application']
 /** One statement can change hundreds of rows: collect before refetching. */
 const COLLECT_MS = 250
@@ -78,7 +79,7 @@ export class LiveUpdates {
 
   private connect(): void {
     this.reconnectTimer = undefined
-    const source = new EventSource(EVENTS_URL)
+    const source = new EventSource(`/api${EVENTS}`)
     this.source = source
     source.addEventListener('open', () => {
       this.openedAt = Date.now()

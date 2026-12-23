@@ -1,9 +1,11 @@
 import process from 'node:process'
+import type { components } from '../src/api/schema'
 import { test as base, expect, type APIRequestContext, type Page } from '@playwright/test'
 
 const { E2E_PASSWORD } = process.env
 if (!E2E_PASSWORD) throw new Error('E2E_PASSWORD is not set')
 export const PASSWORD: string = E2E_PASSWORD
+export type SessionInfo = components['schemas']['SessionInfo']
 
 /**
  * A browser writes every failed request to the console. One is expected: the
@@ -46,9 +48,7 @@ export async function logIn(page: Page): Promise<void> {
 
 /** As another program with this login would do it, not through the page. */
 export async function requestScan(request: APIRequestContext): Promise<void> {
-  const session = (await (await request.get('/api/v1/auth/session')).json()) as {
-    csrf_token: string
-  }
+  const session = (await (await request.get('/api/v1/auth/session')).json()) as SessionInfo
   const response = await request.post('/api/v1/scans', {
     headers: { 'X-CSRF-Token': session.csrf_token },
   })

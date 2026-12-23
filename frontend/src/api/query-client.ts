@@ -1,8 +1,9 @@
 import { QueryClient } from '@tanstack/react-query'
-import { ApiError } from './errors'
+import type { ApiError } from './errors'
+import type { components } from './schema'
 
 /** What a stream event can be about (docs/API.md, "Live updates"). */
-export type ChangeType = 'task' | 'application'
+export type ChangeType = Exclude<components['schemas']['ChangeEvent']['type'], 'resync'>
 
 declare module '@tanstack/react-query' {
   interface Register {

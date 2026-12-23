@@ -1,6 +1,6 @@
 import { request as playwright, type APIResponse } from '@playwright/test'
 import { openStream, rawGet } from './raw'
-import { expect, PASSWORD, test } from './support'
+import { expect, PASSWORD, test, type SessionInfo } from './support'
 
 const policy = (response: APIResponse) =>
   new Map(
@@ -98,7 +98,7 @@ test('the event stream is neither buffered nor compressed', async ({ baseURL }) 
     headers: { Origin: new URL(baseURL ?? '').origin },
   })
   expect(login.ok(), await login.text()).toBe(true)
-  const { csrf_token } = (await login.json()) as { csrf_token: string }
+  const { csrf_token } = (await login.json()) as SessionInfo
   const cookies = (await api.storageState()).cookies.map(({ name, value }) => `${name}=${value}`)
   const stream = await openStream(new URL('/api/v1/events', baseURL), cookies.join('; '))
   expect(stream.headers['content-type']).toContain('text/event-stream')
