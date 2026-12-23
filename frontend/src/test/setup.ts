@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, vi } from 'vitest'
 import { live } from '@/api/live'
 import { queryClient } from '@/api/query-client'
 import { resetSession } from '@/api/session'
-import { forgetDrafts } from '@/inbox/drafts'
+import { forgetKept } from '@/lib/kept'
 import { FakeEventSource } from './event-source'
 import { stubSystemTheme } from './system-theme'
 import { server } from './server'
@@ -36,7 +36,7 @@ afterEach(() => {
   vi.useRealTimers()
   server.resetHandlers()
   resetSession()
-  forgetDrafts()
+  forgetKept()
   queryClient.clear()
   localStorage.clear()
 })

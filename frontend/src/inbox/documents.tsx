@@ -2,10 +2,11 @@
 import { useRef, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import type { ApplicationDetail, OpenPoint } from '@/api/applications'
+import { Note } from '@/components/note'
 import { Button } from '@/components/ui/button'
 import { capitalize, inList, inWords, quoted } from '@/lib/words'
 import { MarkedText } from './marked-text'
-import { describePoints, Margin, Note } from './notes'
+import { describePoints, Margin } from './notes'
 import { stageOf } from './stage'
 
 /** The bar at the bottom covers a part of the page: whatever gets the focus

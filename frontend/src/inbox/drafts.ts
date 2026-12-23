@@ -1,12 +1,6 @@
-/**
- * Edits that are not saved yet, one per application. Kept outside React: a
- * live update, a lost connection or a session that ends must not take away
- * what someone wrote. A session that ends leads to the login and back here,
- * without a reload, and the text is still there. A logout forgets it.
- */
-import { useSyncExternalStore } from 'react'
+/** Edits of an application that are not saved yet (src/lib/kept.ts). */
 import type { ApplicationDetail, Edits, FlaggedText } from '@/api/applications'
-import { getSession, subscribeToSession } from '@/api/session'
+import { keptStore } from '@/lib/kept'
 import { occurrences } from './marks'
 
 /** One text area: a paragraph of the letter, or a project with its points. */
@@ -27,32 +21,9 @@ export interface Draft {
   original: string[]
 }
 
-const drafts = new Map<number, Draft>()
-const listeners = new Set<() => void>()
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener)
-  return () => listeners.delete(listener)
-}
-
-export const useDraft = (id: number): Draft | undefined =>
-  useSyncExternalStore(subscribe, () => drafts.get(id))
-
-export function setDraft(id: number, draft: Draft | undefined): void {
-  if (draft) drafts.set(id, draft)
-  else drafts.delete(id)
-  for (const listener of listeners) listener()
-}
-
-export function forgetDrafts(): void {
-  drafts.clear()
-  for (const listener of listeners) listener()
-}
-
-subscribeToSession(() => {
-  const session = getSession()
-  if (session.status === 'none' && session.reason === 'logout') forgetDrafts()
-})
+const store = keptStore<number, Draft>()
+export const useDraft = store.useKept
+export const setDraft = store.keep
 
 export function startDraft(application: ApplicationDetail): Draft {
   const { documents } = application

@@ -1,30 +1,8 @@
-/** What the checker wrote in the margin. Each kind has a shape of its own, so
- * that the color is never the only difference. */
-import { Check, CircleQuestionMark, FileText, type LucideIcon } from 'lucide-react'
+/** What the checker wrote in the margin. */
 import type { ReactNode } from 'react'
 import type { Claim, OpenPoint } from '@/api/applications'
+import { LOOKS, Note } from '@/components/note'
 import { inList, inWords, quoted } from '@/lib/words'
-
-type Look = 'unsupported' | 'posting' | 'supported'
-
-const LOOKS: Record<Look, { icon: LucideIcon; color: string }> = {
-  unsupported: { icon: CircleQuestionMark, color: 'text-destructive' },
-  posting: { icon: FileText, color: 'text-warning' },
-  supported: { icon: Check, color: 'text-success' },
-}
-
-export function Note({ look, title, children }: { look: Look; title: string; children?: ReactNode }) {
-  const { icon: Icon, color } = LOOKS[look]
-  return (
-    <div className="flex items-start gap-2.5">
-      <Icon aria-hidden className={`size-5.5 shrink-0 ${color}`} />
-      <div className="min-w-0 text-sm break-words">
-        <p className={`text-base font-semibold ${color}`}>{title}</p>
-        {children}
-      </div>
-    </div>
-  )
-}
 
 export function PointNote({ point }: { point: OpenPoint }) {
   if (point.kind === 'claim') {
