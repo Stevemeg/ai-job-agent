@@ -110,17 +110,21 @@ def log_outcome(user_id, company, title, event_type, match_score=None,
     init_db()
     with get_session() as session:
         canonical = _get_or_create_job(session, {"company": company, "title": title})
-        event = Event(
-            user_id=user_id,
-            job_id=canonical.id,
-            event_type=event_type,
-            match_score=match_score,
-            score_breakdown=score_breakdown,
-            note=note,
-        )
-        session.add(event)
-        session.flush()
-        from ..agent.followups import on_event_logged
-        on_event_logged(session.connection(), user_id=user_id, job_id=canonical.id,
-                        event_id=event.id, event_type=event_type)
-        return event.id
+        return add_outcome(session, user_id=user_id, job_id=canonical.id,
+                           event_type=event_type, match_score=match_score,
+                           score_breakdown=score_breakdown, note=note).id
+
+
+def add_outcome(session, *, user_id, job_id, event_type, match_score=None,
+                score_breakdown=None, note=None):
+    """An outcome event for a known job, with what follows from it (an
+    'applied' queues the follow-up), in the caller's transaction. Returns the
+    Event."""
+    from ..agent.followups import on_event_logged
+    event = Event(user_id=user_id, job_id=job_id, event_type=event_type,
+                  match_score=match_score, score_breakdown=score_breakdown, note=note)
+    session.add(event)
+    session.flush()
+    on_event_logged(session.connection(), user_id=user_id, job_id=job_id,
+                    event_id=event.id, event_type=event_type)
+    return event

@@ -611,6 +611,7 @@ class ApplicationDetail(ApplicationSummary):
     documents: Optional[ApplicationDocuments] = None
     packet: Optional[ApplicationPacket] = None  # once approved
     actions: list[ApplicationActionInfo] = Field(default_factory=list)
+    follow_up_days: int            # AGENT_FOLLOW_UP_DAYS: the reminder, after applied_at
     approvals: list[ApprovalRecord] = Field(default_factory=list)
     # Phase 6: the memories that moved it up the triage order (None: none)
     memory_effects: Optional[MemoryEffects] = None
@@ -649,6 +650,13 @@ class ApplicationRetried(BaseModel):
     application_id: int
     task_id: int                   # the "application" task drafting it again
     retry: int                     # 1 for the first retry
+
+
+class ApplicationApplied(BaseModel):
+    application_id: int
+    event_id: int                  # the 'applied' event in the tracker
+    applied_at: datetime
+    follow_up_at: Optional[datetime] = None # the reminder, unless an outcome is logged first
 
 
 class FailedDecision(BaseModel):

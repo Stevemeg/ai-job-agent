@@ -3,9 +3,10 @@ followups.py -- follow up on an application you said you submitted
 (Phase 6). Nothing here sends anything; the most it does is ONE Gmail
 draft, which you send yourself if you want to.
 
-  'applied' event logged (Tracker, POST /v1/tracker/events, the CLI) for a
-  job the agent has an application for
-      events.log_outcome() enqueues a "follow_up" task in the SAME
+  'applied' event logged (Tracker, POST /v1/tracker/events, the CLI, or
+  mark_applied() for one application by its id) for a job the agent has an
+  application for
+      events.add_outcome() enqueues a "follow_up" task in the SAME
       transaction: run_after = the event's time + AGENT_FOLLOW_UP_DAYS (7),
       idempotency key "follow_up:<application_id>" (once per application,
       however often 'applied' is logged).
@@ -65,7 +66,7 @@ def _follow_up_days() -> int:
 
 
 # --------------------------------------------------------------------------
-# scheduling: called by events.log_outcome() inside its transaction
+# scheduling: called by events.add_outcome() inside its transaction
 # --------------------------------------------------------------------------
 def on_event_logged(conn: Any, *, user_id: int, job_id: int, event_id: int,
                     event_type: str) -> list[int]:
@@ -97,6 +98,55 @@ def on_event_logged(conn: Any, *, user_id: int, job_id: int, event_id: int,
             max_attempts=FOLLOW_UP_MAX_ATTEMPTS, conn=conn))
     log.info("follow-up for application(s) %s queued for %s", application_ids, due)
     return task_ids
+
+
+# --------------------------------------------------------------------------
+# "I have applied", for one application
+# --------------------------------------------------------------------------
+# Its files exist, so there is something to have applied with.
+APPLICABLE = ("approved", "ready_to_apply", "email_drafted")
+
+
+class NotApplicable(RuntimeError):
+    """mark_applied() on an application that was not approved."""
+
+
+def mark_applied(application_id: int) -> dict:
+    """Log 'applied' for the application's job and user, as the tracker does
+    (events.add_outcome: the same event, the same follow-up), with the score
+    it was started with. Saying it again changes nothing: the first event
+    counts. Returns {"application_id", "event_id", "applied_at",
+    "follow_up_at"}. Raises store.ApplicationNotFound or NotApplicable."""
+    from ..database.db import get_session
+    from ..database.events import add_outcome
+    init_db()
+    with get_session() as session:
+        conn = session.connection()
+        app = conn.execute(store._LOCK_APPLICATION, {"id": application_id}).mappings().first()
+        if app is None:
+            raise store.ApplicationNotFound(f"No application {application_id}.")
+        who = {"user_id": app["user_id"], "job_id": app["job_id"]}
+        event = conn.execute(text(
+            f"SELECT e.id, e.created_at FROM applications a JOIN events e ON {store._APPLIED} "
+            "WHERE a.id = :id ORDER BY e.id LIMIT 1"), {"id": application_id}).mappings().first()
+        if event is not None:
+            event_id, applied_at = event["id"], event["created_at"]
+        elif app["status"] not in APPLICABLE:
+            raise NotApplicable(f"Application {application_id} is {app['status']}; approve it "
+                                "first, so that its files are the ones you applied with.")
+        else:
+            breakdown = conn.execute(store._SCORE_BREAKDOWN, {
+                "job_id": app["job_id"], "profile_hash": app["profile_hash"],
+                "cache_key": app["cache_key"]}).scalar()
+            made = add_outcome(session, **who, event_type="applied",
+                               match_score=app["match_score"], score_breakdown=breakdown,
+                               note=f"Applied with application #{application_id} "
+                                    f"(version {app['version']}).")
+            event_id, applied_at = made.id, made.created_at
+        due = conn.execute(text("SELECT run_after FROM tasks WHERE idempotency_key = :k"),
+                           {"k": follow_up_idempotency_key(application_id)}).scalar()
+    return {"application_id": application_id, "event_id": event_id,
+            "applied_at": applied_at, "follow_up_at": due}
 
 
 # --------------------------------------------------------------------------

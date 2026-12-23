@@ -107,6 +107,79 @@ def test_a_malformed_follow_up_setting_never_blocks_logging(agent_env, profile, 
     assert [t.delay_s for t in _follow_up_tasks(agent_env.pg)] == [7 * 86400]
 
 
+# ---- "I have applied", for one application -----------------------------------------------
+
+def _events(pg):
+    with pg.connect() as conn:
+        return conn.execute(text(
+            "SELECT id, user_id, job_id, event_type, match_score, score_breakdown, source, note "
+            "FROM events ORDER BY id")).mappings().all()
+
+
+def test_i_have_applied_schedules_what_the_tracker_schedules(agent_env, profile, api_client,
+                                                             monkeypatch):
+    from backend.api import deps
+    pg, c = agent_env.pg, api_client()
+    monkeypatch.setattr(deps, "PROFILE_FILE", agent_env.profile_file)   # whose tracker
+    monkeypatch.setenv("AGENT_FOLLOW_UP_DAYS", "5")
+    user, by_tracker = _application(pg, title="ML Engineer", profile=profile)
+    log_outcome(user, "TestCo", "ML Engineer", "applied")
+    _, app_id = _application(pg, profile=profile)
+    before = c.get(f"/v1/applications/{app_id}").json()
+    assert before["applied_at"] is None and before["follow_up_days"] == 5
+
+    r = c.post(f"/v1/applications/{app_id}/applied")
+    assert r.status_code == 200, r.text
+    # The same task as the tracker's, but for the ids.
+    first, second = _follow_up_tasks(pg)
+    assert first.payload["application_id"] == by_tracker
+    assert second.payload == {"application_id": app_id, "applied_event_id": r.json()["event_id"]}
+    assert (second.idempotency_key, second.status, second.delay_s) == (
+        f"follow_up:{app_id}", first.status, first.delay_s) and first.delay_s == 5 * 86400
+    tracked, event = _events(pg)
+    assert (event["user_id"], event["event_type"], event["source"]) == (
+        tracked["user_id"], "applied", tracked["source"])
+    assert float(event["match_score"]) == 30 and f"#{app_id}" in event["note"]
+    detail = c.get(f"/v1/applications/{app_id}").json()
+    assert detail["applied_at"] == r.json()["applied_at"] and detail["status"] == "ready_to_apply"
+    assert {j["title"]: j["status"] for j in c.get("/v1/tracker").json()} == {
+        "ML Engineer": "applied", "AI Engineer": "applied"}
+    assert c.get("/v1/applications?open=true").json() == []          # nothing left to do
+
+    # Pressed again, or logged in the tracker as well: one event, one follow-up.
+    again = c.post(f"/v1/applications/{app_id}/applied")
+    assert again.status_code == 200 and again.json() == r.json()
+    assert len(_events(pg)) == 2 and len(_follow_up_tasks(pg)) == 2
+    assert _run(pg)["follow_up_due"] is True
+
+
+def test_i_have_applied_twice_at_once_is_one_event(agent_env, profile):
+    from concurrent.futures import ThreadPoolExecutor
+    _, app_id = _application(agent_env.pg, profile=profile)
+    with ThreadPoolExecutor(4) as pool:
+        made = list(pool.map(followups.mark_applied, [app_id] * 4))
+    assert len({m["event_id"] for m in made}) == 1 and len(_events(agent_env.pg)) == 1
+
+
+def test_i_have_applied_needs_an_approved_application(agent_env, profile, api_client):
+    pg, c = agent_env.pg, api_client()
+    user, app_id = _application(pg, status="awaiting_approval", profile=profile)
+    refused = c.post(f"/v1/applications/{app_id}/applied")
+    assert refused.status_code == 409 and "approve it first" in refused.json()["detail"]
+    assert c.post("/v1/applications/999/applied").status_code == 404
+    assert _events(pg) == [] and _follow_up_tasks(pg) == []
+
+
+def test_an_older_applied_event_is_not_about_the_new_application(agent_env, profile, api_client):
+    pg, c = agent_env.pg, api_client()
+    user = store.user_for_profile(profile)
+    old = log_outcome(user, "TestCo", "AI Engineer", "applied")      # before the agent's draft
+    _, app_id = _application(pg, profile=profile)
+    assert [a["applied_at"] for a in c.get("/v1/applications?open=true").json()] == [None]
+    made = c.post(f"/v1/applications/{app_id}/applied").json()
+    assert made["event_id"] != old and made["follow_up_at"]
+
+
 # ---- when it is due --------------------------------------------------------------------
 
 def test_a_due_follow_up_with_no_reply_sets_the_flag(agent_env, profile):

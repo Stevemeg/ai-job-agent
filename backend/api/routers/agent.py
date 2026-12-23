@@ -22,6 +22,8 @@ for the person to apply with.
   (or that version was already decided); 422 for an edit the validator
   flags unless acknowledge_flags=true. Applied by the worker.
 
+- POST /v1/applications/{id}/applied: you applied yourself. Logged as the
+  tracker does, with the same follow-up.
 - POST /v1/applications/{id}/decision/retry (202, Phase 8): re-drive the
   latest decision when its task died after the decision was applied (the
   error is on the application); it resumes where it stopped, exactly once.
@@ -40,7 +42,8 @@ from ...services import ranking
 from ..deps import needs_database
 from ..links import with_safe_links
 from ..problems import ProblemError, problems
-from ..schemas import (AgentRunStatus, ApplicationDetail, ApplicationPacket, ApplicationRetried,
+from ..schemas import (AgentRunStatus, ApplicationApplied, ApplicationDetail,
+                       ApplicationPacket, ApplicationRetried,
                        ApplicationSummary, DecisionAccepted, DecisionRequest,
                        FailedDecision, FollowUpDue)
 
@@ -135,7 +138,7 @@ def _detail(app: dict) -> dict:
     if "cover_letter_txt" in reports or "cover_letter_docx" in reports:
         validator["cover_letter"] = reports.get("cover_letter_docx",
                                                 reports.get("cover_letter_txt"))
-    from ...agent import decisions
+    from ...agent import decisions, followups
     packet = None
     packet_artifact = next((a for a in rows if a["kind"] == "packet"), None)
     if packet_artifact is not None:
@@ -155,6 +158,7 @@ def _detail(app: dict) -> dict:
             "match": decisions.explanation(app) or None,
             "documents": documents, "packet": packet,
             "actions": decisions.list_actions(app["id"]),
+            "follow_up_days": followups._follow_up_days(),
             "approvals": decisions.list_approvals(app["id"])}
 
 
@@ -306,6 +310,23 @@ def decide_application(application_id: int, body: DecisionRequest):
         raise HTTPException(exc.status_code, str(exc))
     except (CorpusUnavailable, SQLAlchemyError) as exc:
         raise _db_unavailable(exc)
+
+
+@router.post("/applications/{application_id}/applied", response_model=ApplicationApplied,
+             responses=problems(404, 409, 503))
+def mark_applied(application_id: int):
+    """You applied for this job yourself, with these files. Logged as the
+    tracker logs it (POST /v1/tracker/events with `applied`), so the same
+    follow-up is due AGENT_FOLLOW_UP_DAYS later. Saying it again changes
+    nothing. 409 unless the application was approved."""
+    from ...agent import followups, store
+    with needs_database("Applications are kept in the database"):
+        try:
+            return followups.mark_applied(application_id)
+        except store.ApplicationNotFound as exc:
+            raise HTTPException(404, str(exc)) from None
+        except followups.NotApplicable as exc:
+            raise HTTPException(409, str(exc)) from None
 
 
 @router.post("/applications/{application_id}/decision/retry",
