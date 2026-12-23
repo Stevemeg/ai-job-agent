@@ -200,13 +200,24 @@ jobs:
           printf '%s' "$E2E_PASSWORD" | docker compose run --rm -T api python -m backend.api.set_password --stdin
           docker compose up --detach --wait --wait-timeout 120 db api web
 
+      # LLM_PROVIDER is fake, and nothing here scans or ranks: no language model
+      # and no embedding model is used.
       - name: Browser tests (Chromium, Firefox, WebKit), then the proxy's
         working-directory: frontend
         run: |
           failed=0
-          for project in chromium firefox webkit screenshots proxy; do
-            docker compose run --rm --no-deps -T worker python - < e2e/seed.py
-            npx playwright test --project="$project" --output="test-results/$project" || failed=1
+          seed() { docker compose run --rm --no-deps -T worker python - < e2e/seed.py; }
+          run() {
+            seed
+            npx playwright test --project="$1" --output="test-results/$1" || failed=1
+          }
+          for project in chromium firefox webkit; do run "$project"; done
+          # They leave a scan in the queue. The seed takes it out, so the worker
+          # never sees it.
+          seed
+          docker compose up --detach --wait --wait-timeout 120 worker
+          for project in work-chromium work-firefox work-webkit screens upload proxy; do
+            run "$project"
           done
           exit "$failed"
 
