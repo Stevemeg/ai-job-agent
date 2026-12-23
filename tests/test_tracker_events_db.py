@@ -181,6 +181,30 @@ def test_there_is_nothing_to_follow_up_on_without_applying(c, agent_env, profile
         assert conn.execute(text("SELECT count(*) FROM canonical_jobs")).scalar() == 1
 
 
+@pytest.mark.parametrize("company", ["TestCo", "testco", " TESTCO "])
+def test_a_job_added_by_hand_is_the_one_the_agent_knows(c, agent_env, profile, company):
+    """People type the company's name, not its board's. Another row would
+    leave the job on the agent's list, to be drafted after they applied."""
+    job_id, _ = _application(agent_env.pg, profile)
+    assert _log(c, "applied", title="ai engineer", company=company).status_code == 201
+    [job] = c.get("/v1/tracker").json()
+    assert (job["job_id"], job["status"]) == (job_id, "applied")
+    assert _log(c, "followed_up", title="AI Engineer", company=company).status_code == 201
+
+
+def test_the_boards_name_goes_before_a_display_name(agent_env, profile):
+    corpus.upsert_jobs([{"title": "AI Engineer", "company": slug, "company_display": name,
+                         "location": "Pune", "tags": [], "clean_description": "x",
+                         "source": "ats", "apply_link": "https://x/1"}
+                        for slug, name in (("other", "TestCo"), ("TestCo", "Test Company"))])
+    log_outcome(owner_id(profile), "TestCo", "AI Engineer", "applied")
+    log_outcome(owner_id(profile), "nobody knows it", "AI Engineer", "save")
+    with agent_env.pg.connect() as conn:
+        assert conn.execute(text("SELECT j.company FROM events e JOIN canonical_jobs j "
+                                 "ON j.id = e.job_id ORDER BY e.id")).scalars().all() == [
+            "TestCo", "nobody knows it"]
+
+
 # ---- the Idempotency-Key ------------------------------------------------------------------
 def test_a_repeated_request_logs_one_event(c, agent_env, profile):
     _, application = _application(agent_env.pg, profile)

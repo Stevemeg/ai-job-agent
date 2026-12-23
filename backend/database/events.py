@@ -123,6 +123,7 @@ def log_outcome(user_id, company, title, event_type, match_score=None,
     # locks this session's own writes hold (memoized: free after the first).
     init_db()
     with get_session() as session:
+        company = _company_as_stored(session, company, title)
         if event_type == FOLLOWED_UP and not _applied_for(session, user_id, company, title):
             raise NotApplied("There is no 'applied' event for this job, so there is "
                              "nothing to follow up on.")
@@ -131,6 +132,18 @@ def log_outcome(user_id, company, title, event_type, match_score=None,
                            event_type=event_type, match_score=match_score,
                            score_breakdown=score_breakdown, note=note,
                            idempotency_key=idempotency_key).id
+
+
+def _company_as_stored(session, company, title):
+    """The corpus knows a job by its board's name ("testco"); a person types
+    the company's ("TestCo"). Another row for the same job would leave the
+    one the agent knows on its list. A job nobody knows keeps what was typed."""
+    typed = (company or "").strip()
+    return session.execute(text(
+        "SELECT company FROM canonical_jobs WHERE normalized_title = :t "
+        "AND (lower(company) = lower(:c) OR lower(company_display) = lower(:c)) "
+        "ORDER BY company = :c DESC, lower(company) = lower(:c) DESC, id LIMIT 1"),
+        {"c": typed, "t": CanonicalJob.normalize_title(title)}).scalar() or typed
 
 
 def _applied_for(session, user_id, company, title):
