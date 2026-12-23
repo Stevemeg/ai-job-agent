@@ -22,7 +22,7 @@ from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query, Response
 
-from ..deps import load_profile
+from ..deps import owner_or_503
 from ..problems import problems
 from ..schemas import MemoryCreate, MemoryRecord, MemoryUpdate
 
@@ -30,17 +30,7 @@ router = APIRouter(prefix="/memories", tags=["memory"], responses=problems(404, 
 
 
 def _user_id() -> int:
-    # DB imports deferred: the API boots (and other routes work) without
-    # Postgres; only these endpoints need it.
-    try:
-        from ...database.db import init_db
-        from ...database.tracker import get_or_create_user
-        init_db()
-    except Exception as exc:                                # noqa: BLE001
-        raise HTTPException(503, f"Memory database unavailable ({exc.__class__.__name__}). "
-                                 "Set DATABASE_URL or DB_HOST.")
-    profile = load_profile()
-    return get_or_create_user(profile.get("email") or "local@user", profile.get("name", ""))
+    return owner_or_503("Memory")
 
 
 def _fail(exc) -> HTTPException:

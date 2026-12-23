@@ -13,8 +13,14 @@ CREATE TABLE IF NOT EXISTS users (
     id              SERIAL PRIMARY KEY,
     email           TEXT NOT NULL UNIQUE,
     display_name    TEXT,
-    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    -- The app has one user: the row marked here, whatever its email says
+    -- (backend/database/owner.py). Databases from before v3 get the column
+    -- from db.py:_run_migrations(), and their row when it is first needed.
+    is_owner        BOOLEAN NOT NULL DEFAULT false
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_users_owner ON users (is_owner) WHERE is_owner;
 
 CREATE TABLE IF NOT EXISTS canonical_jobs (
     id                  SERIAL PRIMARY KEY,
@@ -370,7 +376,7 @@ CREATE TABLE IF NOT EXISTS llm_usage (
 CREATE INDEX IF NOT EXISTS idx_llm_usage_created_at ON llm_usage (created_at);
 
 -- The web app's login (ADR-002 section 4; backend/auth). Unrelated to
--- `users`, whose rows follow the profile's email. Existing databases get
+-- `users`, which holds your data and no password. Existing databases get
 -- these tables from db.py:init_db() (create_all).
 CREATE TABLE IF NOT EXISTS auth_credentials (
     id              INTEGER PRIMARY KEY CONSTRAINT auth_credentials_id_check CHECK (id = 1),

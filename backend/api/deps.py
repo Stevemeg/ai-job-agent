@@ -20,6 +20,19 @@ def profile_if_any() -> dict | None:
     return load_profile() if PROFILE_FILE.exists() else None
 
 
+def owner_or_503(what: str) -> int:
+    """The app's user, for the endpoints that keep something of theirs. The
+    API boots without Postgres; only these need it."""
+    try:
+        from ..database.db import init_db
+        init_db()
+    except Exception as exc:                                # noqa: BLE001
+        raise HTTPException(503, f"{what} database unavailable ({exc.__class__.__name__}). "
+                                 "Set DATABASE_URL or DB_HOST.")
+    from ..database.owner import owner_id
+    return owner_id(load_profile())
+
+
 @contextmanager
 def needs_database(what: str):
     """A 503 for the block when no database is configured, or when it can't

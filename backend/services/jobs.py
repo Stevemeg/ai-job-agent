@@ -36,11 +36,8 @@ _COLUMNS = """
     j.apply_link, j.postings, j.first_seen_at, j.last_seen_at,
     a.id AS application_id, a.status AS application_status
 """
-# The user by the profile's email, as store.user_for_profile finds them; a
-# read never creates one.
 _APPLICATION = """
-    LEFT JOIN applications a ON a.job_id = j.id
-         AND a.user_id = (SELECT id FROM users WHERE email = :email)
+    LEFT JOIN applications a ON a.job_id = j.id AND a.user_id = :user_id
 """
 _LIST = f"""
     SELECT {_COLUMNS}, s.match_score, s.score_breakdown, s.explanation
@@ -82,9 +79,10 @@ class ApplicationExists(RuntimeError):
 
 def _params(profile: dict | None) -> dict:
     from . import scoring
+    from ..database.owner import owner_id
     return {"profile_hash": scoring.profile_hash(profile) if profile is not None else None,
             "cache_key": scoring.cache_key(),
-            "email": (profile or {}).get("email") or "local@user"}
+            "user_id": owner_id(profile, create=False)}
 
 
 def _policy() -> Any:
@@ -210,6 +208,7 @@ def start_application(job_id: int, profile: dict) -> dict:
     JobNotFound, ApplicationExists or NoCurrentScore."""
     from ..agent import store
     from ..agent.locations import job_eligibility
+    from ..database.owner import owner_id
     row = _read(job_id, profile)
     if row["application_id"] is not None:
         raise ApplicationExists(row["application_id"], row["application_status"])
@@ -222,7 +221,7 @@ def start_application(job_id: int, profile: dict) -> dict:
     # locations that is the job's own location and link.
     fit = job_eligibility(row["location"], row["postings"], _policy())
     params = _params(profile)
-    made = store.dispatch(user_id=store.user_for_profile(profile), job_id=job_id,
+    made = store.dispatch(user_id=owner_id(profile), job_id=job_id,
                           match_score=float(row["match_score"]),
                           profile_hash=params["profile_hash"],
                           cache_key=params["cache_key"], posting=fit.posting)

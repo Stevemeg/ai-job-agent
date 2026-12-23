@@ -12,7 +12,7 @@ Usage:
     from backend.db.db import get_session, User, CanonicalJob, Event
 
     with get_session() as session:
-        user = session.query(User).filter_by(email="...").first()
+        jobs = session.query(CanonicalJob).filter_by(company="acme").all()
 """
 import hashlib
 import os
@@ -91,11 +91,16 @@ def get_session():
 # --------------------------------------------------------------------------
 class User(Base):
     __tablename__ = "users"
+    __table_args__ = (
+        Index("uq_users_owner", "is_owner", unique=True, postgresql_where=text("is_owner")),
+    )
 
     id = Column(Integer, primary_key=True)
     email = Column(String, nullable=False, unique=True)
     display_name = Column(String)
     created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
+    # The app's one user (database/owner.py): at most one row has it.
+    is_owner = Column(Boolean, nullable=False, server_default=text("false"))
 
     events = relationship("Event", back_populates="user")
 
@@ -772,6 +777,7 @@ def _run_migrations(conn=None):
     _migrate_phase6(conn)
     _migrate_phase7(conn)
     _migrate_phase8(conn)
+    _migrate_v3(conn)
     _migrate_change_triggers(conn)
     if not event_type_check_is_current(_event_type_check_def(conn)):
         _replace_check(conn, "events", EVENT_TYPE_CHECK_NAME, event_type_check_sql())
@@ -799,6 +805,17 @@ def _migrate_change_triggers(conn):
         conn.exec_driver_sql(f"DROP TRIGGER IF EXISTS {name} ON {table}")
         conn.exec_driver_sql(f"CREATE TRIGGER {name} {definition}")
     conn.exec_driver_sql(f"COMMENT ON FUNCTION aja_notify_change() IS '{version}'")
+
+
+def _migrate_v3(conn):
+    """v3 on a v2.0.0 database. rankings and the login's tables are new:
+    create_all() made them."""
+    # The app's one user. Which row it is, is decided where the profile is at
+    # hand (owner.owner_id), not here: the scheduler migrates too, and has none.
+    conn.execute(text(
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_owner BOOLEAN NOT NULL DEFAULT false"))
+    conn.execute(text(
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_users_owner ON users (is_owner) WHERE is_owner"))
 
 
 def _migrate_phase8(conn):

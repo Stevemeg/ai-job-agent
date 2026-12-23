@@ -18,6 +18,7 @@ from backend.agent import store
 from backend.agent.checkpoint import run_thread
 from backend.config import PROFILE_FILE
 from backend.database.db import get_engine, init_db
+from backend.database.owner import owner_id
 from backend.llm.fake_provider import CONTROL
 from backend.services import scoring
 
@@ -174,15 +175,12 @@ PROFILE_FILE.parent.mkdir(parents=True, exist_ok=True)
 PROFILE_FILE.write_text(json.dumps(PROFILE, indent=2, ensure_ascii=False), encoding="utf-8")
 PROFILE_HASH, KEY = scoring.profile_hash(PROFILE), scoring.cache_key()
 
+user_id = owner_id(PROFILE)
 with get_engine().begin() as conn:
     conn.execute(text("""
         DELETE FROM canonical_jobs; DELETE FROM rankings; DELETE FROM login_throttle;
         DELETE FROM agent_memories;
         DELETE FROM tasks WHERE status <> 'running'"""))
-    user_id = conn.execute(text(
-        "INSERT INTO users (email, display_name) VALUES (:email, :name) "
-        "ON CONFLICT (email) DO UPDATE SET display_name = EXCLUDED.display_name RETURNING id"),
-        {"email": PROFILE["email"], "name": PROFILE["name"]}).scalar()
     job_ids, scores = {}, []
     for title, company, location, parts in JOBS:
         about = DESCRIPTION + ("\n\nOur product is MedGraph." if company in DRAFTS else "")

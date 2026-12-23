@@ -13,6 +13,7 @@ from sqlalchemy import text                        # noqa: E402
 from backend.agent import memory, store            # noqa: E402
 from backend.api import deps                       # noqa: E402
 from backend.database import corpus                # noqa: E402
+from backend.database.owner import owner_id      # noqa: E402
 
 pytestmark = pytest.mark.db
 
@@ -73,7 +74,7 @@ def test_learned_memories_are_listed_with_their_evidence(c, pg, profile):
     corpus.upsert_jobs([{"title": f"Role {i}", "company": "acme", "location": "Pune",
                          "tags": [], "clean_description": "x", "apply_link": "https://x",
                          "source": "ats"} for i in range(2)])
-    user = store.user_for_profile(profile)
+    user = owner_id(profile)
     with pg.begin() as conn:
         job_ids = conn.execute(text("SELECT id FROM canonical_jobs ORDER BY id")).scalars().all()
     for job_id in job_ids:

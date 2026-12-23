@@ -66,12 +66,13 @@ def build_run_graph(ctx: Any = None):
     """The run graph's StateGraph builder; `ctx` is the worker's
     TaskContext (lease checks before writes), or None."""
     from langgraph.graph import END, START, StateGraph
+    from ..database.owner import owner_id
     from ..services import ranking, scoring
 
     def refresh_ranking(state: RunState) -> dict:
         profile = ranking._load_profile()
         rank = ranking.execute_rank(profile, ctx=ctx)
-        return {"user_id": store.user_for_profile(profile),
+        return {"user_id": owner_id(profile),
                 "profile_hash": rank["profile_hash"],
                 "cache_key": scoring.cache_key(),
                 "refresh": {k: rank[k] for k in ("ranked_count", "scored",

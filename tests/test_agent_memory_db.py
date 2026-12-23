@@ -14,6 +14,7 @@ from sqlalchemy import text                       # noqa: E402
 from backend import taskqueue                     # noqa: E402
 from backend.agent import memory, run_graph, store  # noqa: E402
 from backend.database import corpus               # noqa: E402
+from backend.database.owner import owner_id      # noqa: E402
 from backend.worker import Worker                 # noqa: E402
 
 pytestmark = pytest.mark.db
@@ -46,7 +47,7 @@ def _seed(pg, jobs, scores):
 
 @pytest.fixture
 def user(pg, profile):
-    return store.user_for_profile(profile)
+    return owner_id(profile)
 
 
 def _decide(pg, user, job_id, decision, reason=None):
@@ -339,7 +340,7 @@ def test_an_agent_run_learns_and_applies_memories(agent_env, monkeypatch):
                         {**_job("AI Engineer 2", company="acme"), "clean_description": jd},
                         {**_job("AI Engineer 3", company="acme"), "clean_description": jd},
                         {**_job("AI Engineer", company="other"), "clean_description": jd}])
-    user = store.user_for_profile(_profile_of(agent_env))
+    user = owner_id(_profile_of(agent_env))
     with agent_env.pg.begin() as conn:
         ids = {(c, t): i for i, c, t in conn.execute(text(
             "SELECT id, company, title FROM canonical_jobs")).all()}

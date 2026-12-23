@@ -13,6 +13,7 @@ from sqlalchemy import text                       # noqa: E402
 from backend import taskqueue                     # noqa: E402
 from backend.agent import run_graph, store        # noqa: E402
 from backend.database import corpus               # noqa: E402
+from backend.database.owner import owner_id      # noqa: E402
 from backend.services import scoring              # noqa: E402
 from backend.worker import Worker                 # noqa: E402
 
@@ -67,7 +68,7 @@ def _triage(user_id, cap=50, min_score=80, age=14, policy=None):
 
 @pytest.fixture
 def user(pg, profile):
-    return store.user_for_profile(profile)
+    return owner_id(profile)
 
 
 def test_triage_applies_score_age_profile_and_cache_key_and_orders_by_score(pg, user):
@@ -102,7 +103,9 @@ def test_triage_skips_jobs_with_an_application_or_a_closing_event(pg, user):
         log_outcome(user, "acme", title, event)
     store.dispatch(user_id=user, job_id=ids["has_app"], match_score=90,
                    profile_hash=PROFILE_HASH, cache_key=CACHE_KEY)
-    other = store.user_for_profile({"email": "someone@else"})
+    with pg.begin() as conn:                    # a row from before v3
+        other = conn.execute(text(
+            "INSERT INTO users (email) VALUES ('someone@else') RETURNING id")).scalar()
     store.dispatch(user_id=other, job_id=ids["other_users_app"], match_score=90,
                    profile_hash=PROFILE_HASH, cache_key=CACHE_KEY)
     assert sorted(c["title"] for c in _triage(user)) == [

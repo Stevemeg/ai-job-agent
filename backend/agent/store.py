@@ -63,15 +63,6 @@ def enqueue_expiry(application_id: int, version: int, *, conn: Any,
         run_after=due, max_attempts=APPROVAL_EXPIRY_MAX_ATTEMPTS, conn=conn)
 
 
-def user_for_profile(profile: dict) -> int:
-    """The users row for this profile -- the same identity the tracker
-    uses (its email, else "local@user")."""
-    from ..database.tracker import get_or_create_user
-    init_db()
-    return get_or_create_user(profile.get("email") or "local@user",
-                              profile.get("name", ""))
-
-
 # --------------------------------------------------------------------------
 # triage
 # --------------------------------------------------------------------------

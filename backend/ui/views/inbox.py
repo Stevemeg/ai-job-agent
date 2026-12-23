@@ -372,8 +372,9 @@ def _failed_decisions_section() -> None:
 
 
 def _load_follow_ups(profile: dict) -> list[dict]:
-    from backend.agent import followups, store
-    return followups.list_follow_ups_due(store.user_for_profile(profile))
+    from backend.agent import followups
+    from backend.database.owner import owner_id
+    return followups.list_follow_ups_due(owner_id(profile))
 
 
 def _follow_ups_section(profile: dict) -> None:
@@ -398,8 +399,9 @@ def _follow_ups_section(profile: dict) -> None:
 
 
 def _load_memories(profile: dict) -> tuple[int, list[dict]]:
-    from backend.agent import memory, store
-    user_id = store.user_for_profile(profile)
+    from backend.agent import memory
+    from backend.database.owner import owner_id
+    user_id = owner_id(profile)
     return user_id, memory.list_memories(user_id)
 
 

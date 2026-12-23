@@ -14,6 +14,7 @@ from sqlalchemy import text                        # noqa: E402
 
 from backend.agent import store                    # noqa: E402
 from backend.database import corpus                # noqa: E402
+from backend.database.owner import owner_id      # noqa: E402
 from backend.ltr import export                     # noqa: E402
 
 pytestmark = pytest.mark.db
@@ -23,7 +24,7 @@ def _seed(pg):
     corpus.upsert_jobs([{"title": f"Role {i}", "company": f"co{i}", "location": "Pune",
                          "tags": [], "clean_description": "x", "apply_link": "https://x",
                          "source": "ats"} for i in range(6)])
-    user = store.user_for_profile({"email": "u@example.com"})
+    user = owner_id({"email": "u@example.com"})
     with pg.begin() as conn:
         ids = dict(conn.execute(text("SELECT title, id FROM canonical_jobs")).all())
         conn.execute(text(

@@ -89,8 +89,8 @@ def test_outcome_cli_refuses_agent_only_types(agent_type, monkeypatch, capsys):
     def _must_not_log(*a, **k):
         raise AssertionError("agent-only type reached log_outcome")
     monkeypatch.setattr(log_outcome_cli, "log_outcome", _must_not_log)
-    monkeypatch.setattr(log_outcome_cli, "_get_or_create_demo_user",
-                        lambda: 1)
+    monkeypatch.setattr(log_outcome_cli, "owner_id",
+                        lambda profile: 1)
 
     log_outcome_cli.main()
     out = capsys.readouterr().out

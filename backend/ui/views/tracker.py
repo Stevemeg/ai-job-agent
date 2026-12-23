@@ -60,12 +60,11 @@ def render(profile: dict) -> None:
             st.caption(err)
         return
 
-    from backend.database.tracker import (get_or_create_user, get_tracked_jobs,
-                                          get_funnel_counts)
+    from backend.database.owner import owner_id
+    from backend.database.tracker import get_tracked_jobs, get_funnel_counts
     from backend.database.events import log_outcome
 
-    user_id = get_or_create_user(profile.get("email") or "local@user",
-                                 profile.get("name", ""))
+    user_id = owner_id(profile)
     tracked = get_tracked_jobs(user_id)
 
     # ---- funnel summary ------------------------------------------------------

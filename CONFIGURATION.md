@@ -260,6 +260,26 @@ that did not finish". **Retry** (or `POST
 /v1/applications/{id}/decision/retry`) resumes it where it stopped:
 nothing is done twice and the Gmail draft stays exactly-once.
 
+### The app's user
+
+The app has one user. Events, applications and memories belong to one row of
+`users`, marked `is_owner`. Its email and name are labels that follow your
+profile: correct your email, or upload a resume with another one, and the
+tracker, the memories and the applications stay yours.
+
+A database from before v3 has no marked row. The first time one is needed, the
+app takes the row with your profile's email, or, if there is none, the row with
+the most events, applications and memories. It never deletes or merges another
+row. If another one holds something, the log says which, by number. To use that
+one instead, stop the app and run this in the database (here for row 2):
+
+```sql
+BEGIN;
+UPDATE users SET is_owner = false WHERE is_owner;
+UPDATE users SET is_owner = true WHERE id = 2;
+COMMIT;
+```
+
 ### Login and sessions
 
 The web app logs in with one password, set on the host with

@@ -99,10 +99,10 @@ def test_upsert_completes_a_stub_row_without_breaking_its_events(pg):
     existing events keep pointing at the right job."""
     from backend.database.db import init_db
     from backend.database.events import log_outcome
-    from backend.database.tracker import get_or_create_user
+    from backend.database.owner import owner_id
 
     init_db()
-    user_id = get_or_create_user("t@example.com")
+    user_id = owner_id({"email": "t@example.com"})
     log_outcome(user_id, "acme", "AI Engineer", "applied")
     stub = _rows(pg)[0]
     assert stub["content_hash"] is None

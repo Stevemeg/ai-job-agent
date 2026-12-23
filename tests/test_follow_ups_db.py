@@ -14,6 +14,7 @@ from sqlalchemy import text                       # noqa: E402
 from backend import taskqueue                     # noqa: E402
 from backend.agent import followups, store        # noqa: E402
 from backend.database import corpus               # noqa: E402
+from backend.database.owner import owner_id      # noqa: E402
 from backend.database.events import log_outcome   # noqa: E402
 from backend.worker import Worker                 # noqa: E402
 from _fake_gmail import FakeGmailSession          # noqa: E402
@@ -31,7 +32,7 @@ def _application(pg, title="AI Engineer", jd="Build RAG pipelines with FAISS.",
     with pg.connect() as conn:
         job_id = conn.execute(text("SELECT id FROM canonical_jobs WHERE title = :t"),
                               {"t": title}).scalar()
-    user = store.user_for_profile(profile or {"email": "test@example.com"})
+    user = owner_id(profile or {"email": "test@example.com"})
     made = store.dispatch(user_id=user, job_id=job_id, match_score=30, profile_hash="p",
                           cache_key="k")
     with pg.begin() as conn:
@@ -94,7 +95,7 @@ def test_applied_schedules_one_follow_up_after_the_configured_days(agent_env, pr
 
 
 def test_applied_for_a_job_without_an_application_schedules_nothing(agent_env, profile):
-    user = store.user_for_profile(profile)
+    user = owner_id(profile)
     log_outcome(user, "Elsewhere", "Data Engineer", "applied")
     log_outcome(user, "TestCo", "AI Engineer", "save")
     assert _follow_up_tasks(agent_env.pg) == []
@@ -172,7 +173,7 @@ def test_i_have_applied_needs_an_approved_application(agent_env, profile, api_cl
 
 def test_an_older_applied_event_is_not_about_the_new_application(agent_env, profile, api_client):
     pg, c = agent_env.pg, api_client()
-    user = store.user_for_profile(profile)
+    user = owner_id(profile)
     old = log_outcome(user, "TestCo", "AI Engineer", "applied")      # before the agent's draft
     _, app_id = _application(pg, profile=profile)
     assert [a["applied_at"] for a in c.get("/v1/applications?open=true").json()] == [None]
