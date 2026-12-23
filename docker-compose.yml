@@ -70,7 +70,9 @@ services:
       API_TOKEN: ${API_TOKEN:-}
       # Login (CONFIGURATION.md). Empty: the defaults.
       APP_ORIGINS: ${APP_ORIGINS:-}
-      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      # Only Caddy (the web service, at its fixed address below) may say who
+      # the client is; the login throttle counts by that.
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-172.30.57.10}
       SESSION_IDLE_HOURS: ${SESSION_IDLE_HOURS:-12}
       SESSION_MAX_DAYS: ${SESSION_MAX_DAYS:-7}
       # Logging 'applied' (POST /v1/tracker/events) schedules the follow-up.
@@ -86,6 +88,7 @@ services:
       - ./data:/app/data
       - ./uploads:/app/uploads
       - models:/models
+    networks: [default, edge]
     depends_on:
       db:
         condition: service_healthy
@@ -223,6 +226,38 @@ services:
       retries: 3
       start_period: 30s
 
+  # The web app: Caddy serves the built frontend and passes /api/v1/* and
+  # /api/healthz to the API; every other /api path is a 404. HTTPS with a
+  # certificate from Caddy's own CA: the browser warns until you trust it
+  # (DEPLOYMENT.md). Another port: WEB_PORT=8443, and then also
+  # APP_ORIGINS=https://localhost:8443.
+  web:
+    build: ./frontend
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${WEB_PORT:-443}:443"
+    volumes:
+      - caddy_data:/data          # the CA: keep it, or the browser warns again
+    networks:
+      edge:
+        ipv4_address: 172.30.57.10
+    # Not service_healthy: without the API the page still opens, and says so.
+    depends_on: [api]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--no-check-certificate", "-O", "/dev/null", "https://localhost/"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+# web and api only: Caddy can't reach the database, and it has a fixed address
+# that TRUSTED_PROXIES can name.
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: 172.30.57.0/24
+
 volumes:
   pgdata:
   models:
+  caddy_data:
