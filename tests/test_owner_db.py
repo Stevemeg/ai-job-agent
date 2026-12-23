@@ -2,6 +2,7 @@
 changed email, saved by hand or read from a new resume, loses nothing, and a
 v2.0.0 database's users row is adopted by the rule."""
 import json
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -174,6 +175,41 @@ def test_first_requests_at_once_make_one_row(pg):
     with ThreadPoolExecutor(6) as pool:
         ids = set(pool.map(lambda n: owner_id({"email": f"tab{n}@x.example"}), range(6)))
     assert len(ids) == 1 and len(_rows(pg)) == 1
+
+
+def test_the_first_request_waits_for_another_processs_migration(pg):
+    """The worker and the API start together. Both touch several tables, in
+    their own order: one after the other, or Postgres ends one of them."""
+    from backend.database.owner import owner_id
+    db.init_db()
+    with ThreadPoolExecutor(1) as pool:
+        with pg.begin() as migration:
+            migration.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": db.MIGRATION_LOCK_KEY})
+            migration.execute(text("ALTER TABLE applications ADD COLUMN IF NOT EXISTS error TEXT"))
+            me = pool.submit(owner_id, {"email": "me@x.example"})
+            _wait_for_a_waiting_session(pg)
+            migration.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS email TEXT"))
+        assert _rows(pg) == {me.result(timeout=20): ("me@x.example", True)}
+
+
+def _wait_for_a_waiting_session(pg):
+    for _ in range(200):
+        with pg.connect() as conn:
+            if conn.execute(text("SELECT count(*) FROM pg_stat_activity WHERE datname = "
+                                 "current_database() AND wait_event_type = 'Lock'")).scalar():
+                return
+        time.sleep(0.05)
+    pytest.fail("nobody waits")
+
+
+def test_threads_that_start_together_migrate_once(pg, monkeypatch):
+    runs = []
+    migrate = db._run_migrations
+    monkeypatch.setattr(db, "_run_migrations", lambda conn=None: (runs.append(1), migrate(conn)))
+    monkeypatch.setattr(db, "_initialized", False)
+    with ThreadPoolExecutor(6) as pool:
+        list(pool.map(lambda _: db.init_db(), range(6)))
+    assert len(runs) == 1
 
 
 def test_a_read_makes_no_row_and_a_profile_without_an_email_changes_none(pg):

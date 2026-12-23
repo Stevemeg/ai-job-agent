@@ -20,12 +20,11 @@ import logging
 
 from sqlalchemy import text
 
-from .db import get_engine, init_db
+from .db import MIGRATION_LOCK_KEY, get_engine, init_db
 
 log = logging.getLogger(__name__)
 
 NO_EMAIL = "local@user"                # the label while the profile has none
-_LOCK_KEY = 0x6F776E72                 # b"ownr": adopting and relabelling, one at a time
 
 _OWNER = text("SELECT id, email, display_name FROM users WHERE is_owner")
 # Impressions and clicks are logged by the thousand without anyone deciding
@@ -58,7 +57,9 @@ def owner_id(profile: dict | None, *, create: bool = True) -> int | None:
     if row is None and not (profile or create):
         return None
     with get_engine().begin() as conn:
-        conn.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": _LOCK_KEY})
+        # One at a time, and never while another process that just started
+        # migrates: it locks the tables that _ADOPT reads, in its own order.
+        conn.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": MIGRATION_LOCK_KEY})
         row = conn.execute(_OWNER).first() or _adopt(conn, email or NO_EMAIL)
         if row is None:
             if not create:

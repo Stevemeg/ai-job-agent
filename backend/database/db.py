@@ -17,6 +17,7 @@ Usage:
 import hashlib
 import os
 import re
+import threading
 from contextlib import contextmanager
 
 from sqlalchemy import (
@@ -614,12 +615,24 @@ _CHANGE_TRIGGERS = (            # (name, table, definition)
     FOR EACH ROW WHEN ((OLD.status, OLD.version, OLD.needs_review, OLD.error, OLD.follow_up_due)
         IS DISTINCT FROM (NEW.status, NEW.version, NEW.needs_review, NEW.error, NEW.follow_up_due))
     EXECUTE FUNCTION aja_notify_change('application')"""),
+    ("events_notify_insert", "events", """AFTER INSERT ON events
+    FOR EACH ROW WHEN (NEW.event_type NOT IN ('impression', 'click'))
+    EXECUTE FUNCTION aja_notify_change('tracker')"""),
+    ("agent_memories_notify_insert", "agent_memories", """AFTER INSERT ON agent_memories
+    FOR EACH ROW EXECUTE FUNCTION aja_notify_change('memory')"""),
+    ("agent_memories_notify_update", "agent_memories", """AFTER UPDATE ON agent_memories
+    FOR EACH ROW WHEN ((OLD.value, OLD.weight, OLD.active, OLD.provenance, OLD.evidence)
+        IS DISTINCT FROM (NEW.value, NEW.weight, NEW.active, NEW.provenance, NEW.evidence))
+    EXECUTE FUNCTION aja_notify_change('memory')"""),
+    ("agent_memories_notify_delete", "agent_memories", """AFTER DELETE ON agent_memories
+    FOR EACH ROW EXECUTE FUNCTION aja_notify_change('memory')"""),
     ("auth_sessions_notify_delete", "auth_sessions", """AFTER DELETE ON auth_sessions
     FOR EACH ROW EXECUTE FUNCTION aja_notify_change('session')"""),
 )
 
 
 _initialized = False
+_init_lock = threading.RLock()
 
 # pg_advisory_xact_lock key serializing schema setup across processes (API,
 # UI and worker can all start at once against a fresh database).
@@ -635,18 +648,23 @@ def init_db():
     API routes) may invoke this on every request without paying CREATE/ALTER
     round-trips each time (audit fix). create_all() and the migrations run
     in one transaction under the migration lock, so concurrent first
-    starts can't race each other's CREATE TABLE."""
+    starts can't race each other's CREATE TABLE. Threads that come first
+    together wait for one run: a second one would lock every table while the
+    first thread is already at work on them."""
     global _initialized
     if _initialized:
         return
-    with get_engine().begin() as conn:
-        _take_migration_lock(conn)
-        ranked_before = _scores_without_rankings(conn)
-        Base.metadata.create_all(conn)
-        _run_migrations(conn)
-        if ranked_before:
-            _adopt_latest_ranking(conn)
-    _initialized = True
+    with _init_lock:
+        if _initialized:
+            return
+        with get_engine().begin() as conn:
+            _take_migration_lock(conn)
+            ranked_before = _scores_without_rankings(conn)
+            Base.metadata.create_all(conn)
+            _run_migrations(conn)
+            if ranked_before:
+                _adopt_latest_ranking(conn)
+        _initialized = True
 
 
 def _scores_without_rankings(conn):
