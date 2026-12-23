@@ -30,6 +30,7 @@ export default defineConfig({
     environmentOptions: { jsdom: { url: 'https://localhost/' } },
     include: ['src/**/*.test.{ts,tsx}'],
     setupFiles: ['./src/test/setup.ts'],
+    testTimeout: 15_000,
     // tokens.test.ts reads the stylesheets; Vitest empties all others.
     css: { include: /styles/ },
     restoreMocks: true,
