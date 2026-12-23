@@ -6918,7 +6918,15 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "The version of this profile. Send it back in If-Match to save only if nobody else did in the meantime.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -6967,6 +6975,26 @@
       "put": {
         "description": "Save a user-corrected profile (the API equivalent of Review & Edit).",
         "operationId": "put_profile",
+        "parameters": [
+          {
+            "description": "Save only if this is still the profile's ETag, else 412. Without it the last save wins.",
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Save only if this is still the profile's ETag, else 412. Without it the last save wins.",
+              "title": "If-Match"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -6986,7 +7014,15 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "The version of this profile. Send it back in If-Match to save only if nobody else did in the meantime.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -7007,6 +7043,16 @@
               }
             },
             "description": "Forbidden"
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Precondition Failed"
           },
           "422": {
             "content": {
@@ -7111,6 +7157,26 @@
       "put": {
         "description": "Replace the profile's education entries (add one, correct one).",
         "operationId": "put_education",
+        "parameters": [
+          {
+            "description": "Save only if this is still the profile's ETag, else 412. Without it the last save wins.",
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Save only if this is still the profile's ETag, else 412. Without it the last save wins.",
+              "title": "If-Match"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -7134,7 +7200,15 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "The version of this profile. Send it back in If-Match to save only if nobody else did in the meantime.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -7165,6 +7239,16 @@
               }
             },
             "description": "Not Found"
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Precondition Failed"
           },
           "422": {
             "content": {
@@ -7206,6 +7290,26 @@
       "put": {
         "description": "Replace the profile's jobs and internships ({title, company, dates,\nlocation, bullets}). The drafting prompts, the validators and the claim\nverifier read them; the resume renders them as written.",
         "operationId": "put_experience",
+        "parameters": [
+          {
+            "description": "Save only if this is still the profile's ETag, else 412. Without it the last save wins.",
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Save only if this is still the profile's ETag, else 412. Without it the last save wins.",
+              "title": "If-Match"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -7229,7 +7333,15 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "The version of this profile. Send it back in If-Match to save only if nobody else did in the meantime.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -7260,6 +7372,16 @@
               }
             },
             "description": "Not Found"
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Precondition Failed"
           },
           "422": {
             "content": {
@@ -7761,7 +7883,15 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "The version of this profile. Send it back in If-Match to save only if nobody else did in the meantime.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {

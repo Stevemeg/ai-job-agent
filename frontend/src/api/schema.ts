@@ -4042,6 +4042,8 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description The version of this profile. Send it back in If-Match to save only if nobody else did in the meantime. */
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -4080,7 +4082,10 @@ export interface operations {
     put_profile: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Save only if this is still the profile's ETag, else 412. Without it the last save wins. */
+                "if-match"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -4093,6 +4098,8 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description The version of this profile. Send it back in If-Match to save only if nobody else did in the meantime. */
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -4110,6 +4117,15 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Precondition Failed */
+            412: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4187,7 +4203,10 @@ export interface operations {
     put_education: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Save only if this is still the profile's ETag, else 412. Without it the last save wins. */
+                "if-match"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -4200,6 +4219,8 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description The version of this profile. Send it back in If-Match to save only if nobody else did in the meantime. */
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -4226,6 +4247,15 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Precondition Failed */
+            412: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4256,7 +4286,10 @@ export interface operations {
     put_experience: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Save only if this is still the profile's ETag, else 412. Without it the last save wins. */
+                "if-match"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -4269,6 +4302,8 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description The version of this profile. Send it back in If-Match to save only if nobody else did in the meantime. */
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -4295,6 +4330,15 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Precondition Failed */
+            412: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4660,6 +4704,8 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    /** @description The version of this profile. Send it back in If-Match to save only if nobody else did in the meantime. */
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {

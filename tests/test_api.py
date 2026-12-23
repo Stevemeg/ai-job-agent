@@ -455,3 +455,87 @@ def test_the_new_reads_need_a_database(client):
                          ("get", "/v1/follow-ups/due")):
         r = getattr(c, method)(path)
         assert r.status_code == 503 and "DATABASE_URL" in r.json()["detail"], path
+
+
+# ---- saves that would undo each other -------------------------------------------------
+SAVES = {"/v1/profile": lambda p: {**p, "phone": "+91 1111111111"},
+         "/v1/profile/education": lambda p: [{"college": "Another", "degree": "M.E.",
+                                              "cgpa": "", "years": ""}],
+         "/v1/profile/experience": lambda p: [INTERNSHIP]}
+
+
+@pytest.mark.parametrize("path", SAVES)
+def test_a_save_on_an_older_profile_is_refused(saving, profile, path):
+    c, file = saving
+    read = c.get("/v1/profile")
+    etag, body = read.headers["ETag"], SAVES[path](read.json())
+    assert etag == c.get("/v1/profile").headers["ETag"]
+    # Someone else saves first.
+    first = c.put("/v1/profile", json={**read.json(), "name": "Changed Elsewhere"},
+                  headers={"If-Match": etag})
+    assert first.status_code == 200 and first.headers["ETag"] != etag
+    before = file.read_bytes()
+    late = c.put(path, json=body, headers={"If-Match": etag})
+    assert late.status_code == 412, late.text
+    assert late.headers["content-type"] == "application/problem+json"
+    assert late.json()["title"] == "Precondition Failed" and "changed" in late.json()["detail"]
+    assert file.read_bytes() == before
+    # With the version it has now, or without the header (scripts), it is saved.
+    now = c.get("/v1/profile").headers["ETag"]
+    assert now == first.headers["ETag"]
+    saved = c.put(path, json=body, headers={"If-Match": f'"other", {now}'})
+    assert saved.status_code == 200
+    assert saved.headers["ETag"] == c.get("/v1/profile").headers["ETag"] != now
+    assert c.put(path, json=SAVES[path](read.json())).status_code == 200
+    assert c.put(path, json=body, headers={"If-Match": "*"}).status_code == 200
+
+
+def test_the_version_stays_when_a_save_changes_nothing(saving):
+    c, _ = saving
+    read = c.get("/v1/profile")
+    same = c.put("/v1/profile", json=read.json(), headers={"If-Match": read.headers["ETag"]})
+    assert same.headers["ETag"] == read.headers["ETag"] == c.get("/v1/profile").headers["ETag"]
+
+
+def test_of_saves_at_once_one_wins_and_the_others_hear_of_it(saving, monkeypatch):
+    """The check and the write are one step."""
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    from backend.resume_parser import api as parser_api
+    c, file = saving
+    read, real = c.get("/v1/profile"), parser_api.save_profile
+
+    def slow(profile, path=None):
+        time.sleep(0.1)
+        return real(profile, path)
+    monkeypatch.setattr(parser_api, "save_profile", slow)
+
+    def save(n):
+        return c.put("/v1/profile", json={**read.json(), "phone": str(n)},
+                     headers={"If-Match": read.headers["ETag"]}).status_code
+    with ThreadPoolExecutor(5) as pool:
+        codes = list(pool.map(save, range(5)))
+    assert sorted(codes) == [200, 412, 412, 412, 412]
+    assert json.loads(file.read_text(encoding="utf-8"))["phone"] == str(codes.index(200))
+
+
+def test_a_version_of_no_profile_is_refused(saving):
+    c, file = saving
+    etag = c.get("/v1/profile").headers["ETag"]
+    file.unlink()
+    assert c.put("/v1/profile", json={"name": "A"}, headers={"If-Match": etag}).status_code == 412
+    assert not file.exists()
+
+
+@pytest.mark.parametrize("link, status", [
+    ("https://linkedin.com/in/asha", 200), ("http://asha.example", 200), (None, 200), ("", 200),
+    ("linkedin.com/in/asha", 200), ("asha.example:8080/me", 200),
+    ("javascript:alert(1)", 422), (" JavaScript:alert(1)", 422), ("data:text/html,x", 422),
+    ("mailto:asha@example.com", 422)])
+def test_a_link_of_the_profile_is_a_web_address(saving, profile, link, status):
+    c, file = saving
+    before = file.read_bytes()
+    r = c.put("/v1/profile", json={**profile, "github": link})
+    assert r.status_code == status, r.text
+    if status == 422:
+        assert "https://" in r.json()["detail"] and file.read_bytes() == before
