@@ -3,7 +3,7 @@ import { defineConfig, devices } from '@playwright/test'
 
 /**
  * Against a running stack without a worker (docker compose up db api web),
- * with the login password in E2E_PASSWORD. Load e2e/seed.sql before each
+ * with the login password in E2E_PASSWORD. Load e2e/seed.py before each
  * project: CI's web-smoke job shows how.
  */
 export default defineConfig({

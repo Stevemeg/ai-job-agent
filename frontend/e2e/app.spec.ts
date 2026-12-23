@@ -16,7 +16,7 @@ test('log in, watch the status change, log out everywhere', async ({ context, pa
   ).toEqual(['', 0, 0])
 
   // From Postgres to the page.
-  await expect(page.getByText('2 waiting for you')).toBeVisible()
+  await expect(page.getByRole('main').getByText('4 waiting for you')).toBeVisible()
   await expect(page.getByText('Live', { exact: true })).toBeVisible()
 
   // A change arrives without a reload.
