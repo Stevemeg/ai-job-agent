@@ -11,12 +11,17 @@ from pydantic import (BaseModel, BeforeValidator, ConfigDict, Field, SecretStr, 
 from .links import HttpLink
 
 
+def _stored_schema(schema: dict) -> None:
+    schema.pop("additionalProperties", None)
+    for member in schema.get("properties", {}).values():
+        member.pop("default", None)        # it isn't filled in: the key is absent
+
+
 class Stored(BaseModel):
     """Something the agent stored as JSON, returned as it was stored: a key
     that isn't there stays absent instead of becoming null, and one that this
     file doesn't know is passed on. The spec lists the known ones."""
-    model_config = ConfigDict(
-        extra="allow", json_schema_extra=lambda schema: schema.pop("additionalProperties", None))
+    model_config = ConfigDict(extra="allow", json_schema_extra=_stored_schema)
 
     @model_serializer(mode="wrap")
     def _as_stored(self, handler):
@@ -603,7 +608,7 @@ class ApplicationDetail(ApplicationSummary):
     cache_key: str
     thread_id: str
     validator: ValidatorReports = Field(default_factory=ValidatorReports)
-    points: list[OpenPoint] = Field(default_factory=list)   # open_points of them
+    points: list[OpenPoint]        # open_points of them
     artifacts: list[ApplicationArtifactInfo] = Field(default_factory=list)
     task: Optional[ApplicationTask] = None
     # Phase 5 (approval gate)

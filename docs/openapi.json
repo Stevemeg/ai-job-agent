@@ -622,6 +622,7 @@
           "profile_hash",
           "cache_key",
           "thread_id",
+          "points",
           "follow_up_days"
         ],
         "title": "ApplicationDetail",
@@ -1683,7 +1684,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Paragraph"
           },
           "project": {
@@ -1695,7 +1695,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Project"
           }
         },
@@ -3262,7 +3261,6 @@
         "description": "The validator's verdict on one project's rewritten bullets. Not ok and\nnot edited: the rewrite was dropped, and the resume has the original ones.",
         "properties": {
           "edited": {
-            "default": false,
             "title": "Edited",
             "type": "boolean"
           },

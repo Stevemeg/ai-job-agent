@@ -956,7 +956,7 @@ export interface components {
             open_points: number;
             packet?: components["schemas"]["ApplicationPacket"] | null;
             /** Points */
-            points?: components["schemas"]["OpenPoint"][];
+            points: components["schemas"]["OpenPoint"][];
             /** Profile Hash */
             profile_hash: string;
             /** Status */
@@ -1401,16 +1401,10 @@ export interface components {
             document: "cover_letter" | "resume";
             /** Flags */
             flags: string[];
-            /**
-             * Paragraph
-             * @default null
-             */
-            paragraph: number | null;
-            /**
-             * Project
-             * @default null
-             */
-            project: string | null;
+            /** Paragraph */
+            paragraph?: number | null;
+            /** Project */
+            project?: string | null;
         };
         /** FollowUpDraft */
         FollowUpDraft: {
@@ -1948,11 +1942,8 @@ export interface components {
          *     not edited: the rewrite was dropped, and the resume has the original ones.
          */
         ProjectReview: {
-            /**
-             * Edited
-             * @default false
-             */
-            edited: boolean;
+            /** Edited */
+            edited?: boolean;
             /** Flagged */
             flagged: string[];
             /** Ok */

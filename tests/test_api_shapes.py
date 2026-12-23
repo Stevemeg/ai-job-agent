@@ -117,3 +117,15 @@ def test_the_spec_leaves_none_of_it_untyped():
                  if p not in ("Experience",)]
         assert found == [], name
     assert {"Claim", "PacketJob", "MatchExplanation", "ParseConfidence"} <= seen
+
+
+def test_the_spec_promises_no_key_that_a_stored_report_can_lack():
+    """A `default` in the spec makes the web app's generated type say that the
+    key is always there."""
+    from backend.api.app import app
+    components = openapi.build(app)["components"]["schemas"]
+    for model in schemas.Stored.__subclasses__():
+        schema = components[model.__name__]
+        optional = {n for n, f in model.model_fields.items() if not f.is_required()}
+        assert not optional & set(schema.get("required", [])), model.__name__
+        assert not [n for n, p in schema["properties"].items() if "default" in p], model.__name__

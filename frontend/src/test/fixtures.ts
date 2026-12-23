@@ -3,6 +3,7 @@ import type { Overview } from '@/api/queries'
 export function overview(changes: Partial<Overview> = {}): Overview {
   return {
     awaiting_approval: 2,
+    waiting_for_you: 2,
     applications: { awaiting_approval: 2, declined: 1 },
     last_agent_run: { state: 'idle', attempts: 0, detail: '' },
     last_scan: {

@@ -8,7 +8,7 @@ describe('errorFromResponse', () => {
     const error = await errorFromResponse(
       problem(409, 'This job already has an application.', {
         application_id: 7,
-        flags: [{ claim: 'ten years' }],
+        flags: [{ document: 'cover_letter', paragraph: 3, flags: ['Google'] }],
         errors: [{ loc: ['body', 'text'], msg: 'Field required', type: 'missing' }],
         headers: { 'retry-after': '12' },
       }),
@@ -20,7 +20,7 @@ describe('errorFromResponse', () => {
       detail: 'This job already has an application.',
       message: 'This job already has an application.',
       applicationId: 7,
-      flags: [{ claim: 'ten years' }],
+      flags: [{ document: 'cover_letter', paragraph: 3, flags: ['Google'] }],
       errors: [{ loc: ['body', 'text'], msg: 'Field required', type: 'missing' }],
       retryAfterS: 12,
       unreachable: false,
