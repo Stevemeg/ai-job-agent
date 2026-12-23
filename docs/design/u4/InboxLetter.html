@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inbox, letter</title>
+<link rel="stylesheet" href="fonts/fonts.css">
+<style>
+body{margin:0;background:#E6EBEE}
+a{color:#2347B5}a:hover{color:#18358C}
+button,input,textarea,select{font:inherit}
+:focus-visible{outline:3px solid #2347B5;outline-offset:2px}
+</style>
+</head>
+<body>
+<div style="display: flex; flex-wrap: wrap; min-height: 990px; background: #E6EBEE; color: #18233B; font-family: 'Schibsted Grotesk', sans-serif; font-size: 15px; line-height: 1.45">
+<nav aria-label="Main" style="flex: 1 1 196px; box-sizing: border-box; padding: 20px 12px; display: flex; flex-direction: column; gap: 4px">
+<div style="padding: 4px 12px 20px; font-size: 17px; font-weight: 700">Job Agent</div>
+<a href="InboxLetter.html" aria-current="page" style="display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 12px; border-radius: 6px; background: #18233B; color: #FFFFFF; font-weight: 600; text-decoration: none"><span>Inbox</span><span style="font-variant-numeric: tabular-nums">4</span></a>
+<a href="Jobs.html" style="display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 12px; border-radius: 6px; color: #18233B; font-weight: 500; text-decoration: none"><span>Jobs</span></a>
+<a href="Tracker.html" style="display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 12px; border-radius: 6px; color: #18233B; font-weight: 500; text-decoration: none"><span>Tracker</span></a>
+<a href="Profile.html" style="display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 12px; border-radius: 6px; color: #18233B; font-weight: 500; text-decoration: none"><span>Profile</span></a>
+<a href="Agent.html" style="display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 12px; border-radius: 6px; color: #18233B; font-weight: 500; text-decoration: none"><span>Agent</span></a>
+<div style="margin-top: auto; padding: 16px 12px 0; display: flex; flex-direction: column; gap: 12px; font-size: 14px; color: #46536B">
+<div style="display: flex; align-items: center; gap: 8px"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: #14694A"></span>Live</div>
+<button type="button" style="min-height: 44px; padding: 0; border: 0; background: none; color: #46536B; text-align: left; cursor: pointer">Log out</button>
+</div>
+</nav>
+<section aria-labelledby="queue" style="flex: 1 1 300px; box-sizing: border-box; padding: 24px 12px 24px 8px; display: flex; flex-direction: column; gap: 24px">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<h1 id="queue" style="margin: 0; padding: 0 12px; font-size: 22px; line-height: 1.25; font-weight: 700">Waiting for you</h1>
+<div style="display: flex; flex-direction: column">
+<a href="#kaveri" aria-current="true" style="display: flex; gap: 12px; padding: 14px 12px; border-radius: 6px; background: #FFFFFF; color: #18233B; text-decoration: none"><span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="font-weight: 600">AI Engineer</span><span style="color: #46536B">Kaveri Health, Bengaluru</span></span><span style="display: flex; flex-direction: column; align-items: flex-end"><span style="font-weight: 600; font-variant-numeric: tabular-nums">36</span><span style="color: #A81C2B; font-weight: 600; white-space: nowrap">2 to check</span></span></a>
+<a href="#northlane" style="display: flex; gap: 12px; padding: 14px 12px; border-bottom: 1px solid #C9D2D9; color: #18233B; text-decoration: none"><span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="font-weight: 600">Machine Learning Engineer</span><span style="color: #46536B">Northlane Robotics, Bengaluru</span></span><span style="display: flex; flex-direction: column; align-items: flex-end"><span style="font-weight: 600; font-variant-numeric: tabular-nums">34</span><span style="color: #14694A; font-weight: 600; white-space: nowrap">All checked</span></span></a>
+<a href="#tessera" style="display: flex; gap: 12px; padding: 14px 12px; border-bottom: 1px solid #C9D2D9; color: #18233B; text-decoration: none"><span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="font-weight: 600">Applied AI Engineer</span><span style="color: #46536B">Tessera Labs, Hyderabad</span></span><span style="display: flex; flex-direction: column; align-items: flex-end"><span style="font-weight: 600; font-variant-numeric: tabular-nums">31</span><span style="color: #A81C2B; font-weight: 600; white-space: nowrap">1 to check</span></span></a>
+<a href="#halden" style="display: flex; gap: 12px; padding: 14px 12px; ; color: #18233B; text-decoration: none"><span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="font-weight: 600">Backend Engineer, ML Platform</span><span style="color: #46536B">Halden Cloud, remote in India</span></span><span style="display: flex; flex-direction: column; align-items: flex-end"><span style="font-weight: 600; font-variant-numeric: tabular-nums">27</span><span style="color: #A81C2B; font-weight: 600; white-space: nowrap">3 to check</span></span></a>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 4px; padding: 0 12px">
+<h2 style="margin: 0; font-size: 16px; font-weight: 600">Ready to apply</h2>
+<a href="#rivulet" style="display: flex; flex-direction: column; justify-content: center; min-height: 48px; color: #18233B; text-decoration: none"><span style="font-weight: 500">Search Engineer, Rivulet</span><span style="color: #46536B">Approved today, files built</span></a>
+</div>
+<div style="display: flex; flex-direction: column; gap: 4px; padding: 0 12px">
+<h2 style="margin: 0; font-size: 16px; font-weight: 600">Time to follow up</h2>
+<a href="Tracker.html" style="display: flex; flex-direction: column; justify-content: center; min-height: 48px; color: #18233B; text-decoration: none"><span style="font-weight: 500">Data Analyst, Quillon Retail</span><span style="color: #46536B">Applied 8 days ago, no reply logged</span></a>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px; padding: 0 12px">
+<h2 style="margin: 0; font-size: 16px; font-weight: 600">Being drafted</h2>
+<div><div style="font-weight: 500">NLP Engineer, Orrin Systems</div><div style="color: #46536B">Started 1 minute ago</div></div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px; padding: 0 12px">
+<h2 style="margin: 0; font-size: 16px; font-weight: 600">Did not finish</h2>
+<div><div style="font-weight: 500">Data Engineer, Plumb Analytics</div><div style="color: #46536B">The language model could not be reached. Finished steps are kept.</div></div>
+<div><button type="button" style="display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 0 20px; border: 1px solid #6B788F; border-radius: 6px; background: transparent; color: #18233B; font-weight: 600; cursor: pointer; text-decoration: none">Try again</button></div>
+</div>
+</section>
+<main id="kaveri" style="flex: 999 1 600px; min-width: 0; display: flex; flex-direction: column; background: #FFFFFF">
+<header style="padding: 24px 32px 0; display: flex; flex-direction: column; gap: 16px; border-bottom: 1px solid #D5DCE2">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px 24px">
+<div style="flex: 1 1 320px">
+<h2 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 700">AI Engineer</h2>
+<div style="margin-top: 4px; color: #46536B">Kaveri Health, Bengaluru. Match score 36.</div>
+</div>
+<a href="https://example.com/jobs/ai-engineer" style="display: inline-flex; align-items: center; min-height: 44px; font-weight: 600">Open the job posting</a>
+</div>
+<div role="tablist" aria-label="Application" style="display: flex; flex-wrap: wrap; gap: 4px 24px">
+<a role="tab" aria-selected="true" href="InboxLetter.html" style="display: inline-flex; align-items: center; min-height: 44px; border-bottom: 3px solid #18233B; color: #18233B; font-weight: 600; text-decoration: none">Cover letter</a>
+<a role="tab" aria-selected="false" href="InboxResume.html" style="display: inline-flex; align-items: center; min-height: 44px; border-bottom: 3px solid transparent; color: #46536B; font-weight: 500; text-decoration: none">Resume changes</a>
+<a role="tab" aria-selected="false" href="#match" style="display: inline-flex; align-items: center; min-height: 44px; border-bottom: 3px solid transparent; color: #46536B; font-weight: 500; text-decoration: none">Why it matched</a>
+</div>
+</header>
+<div style="flex: 1; padding: 24px 32px 32px; display: flex; flex-direction: column; gap: 24px">
+<p style="margin: 0; max-width: 68ch"><strong style="font-weight: 600">Two points need your eye.</strong> One claim has no support in your profile, and one name comes from the job posting. The other 6 claims match your profile.</p>
+<div style="display: flex; flex-direction: column; gap: 22px">
+<div style="display: flex; flex-wrap: wrap; gap: 10px 24px"><p style="flex: 3 1 380px; margin: 0; font-family: 'Newsreader', serif; font-size: 19px; line-height: 1.55">I am applying for the AI Engineer role at Kaveri Health. I finished a B.E. in Computer Science this year, and most of my project work has been in retrieval and question answering over documents, which is what your clinical search team describes.</p><div style="flex: 2 1 240px; display: flex; flex-direction: column; gap: 14px"><div style="display: flex; gap: 10px; align-items: flex-start"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22" fill="none" style="flex: none"><path d="M4 12l5 5 9-12" stroke="#14694A" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></path></svg><details style="font-size: 14px"><summary style="color: #14694A; font-size: 15px; font-weight: 600; cursor: pointer; list-style: none">2 claims match your profile</summary><div style="margin-top: 8px"><div>B.E. in Computer Science</div><div style="color: #46536B">“B.E. Computer Science, 2022–2026”</div></div><div style="margin-top: 8px"><div>Question answering over documents</div><div style="color: #46536B">“Question answering over clinic notes, with cited sources”</div></div></details></div></div></div>
+<div style="display: flex; flex-wrap: wrap; gap: 10px 24px"><p style="flex: 3 1 380px; margin: 0; font-family: 'Newsreader', serif; font-size: 19px; line-height: 1.55">In Clinic Notes Assistant I combined BM25 and FAISS retrieval over 1,200 de-identified documents, and raised answer accuracy from 71% to 84% on a 200-question test set. I built the service with FastAPI and packaged it in Docker.</p><div style="flex: 2 1 240px; display: flex; flex-direction: column; gap: 14px"><div style="display: flex; gap: 10px; align-items: flex-start"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22" fill="none" style="flex: none"><path d="M4 12l5 5 9-12" stroke="#14694A" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></path></svg><details style="font-size: 14px"><summary style="color: #14694A; font-size: 15px; font-weight: 600; cursor: pointer; list-style: none">3 claims match your profile</summary><div style="margin-top: 8px"><div>BM25 and FAISS retrieval</div><div style="color: #46536B">“Hybrid BM25 + FAISS retrieval over 1,200 documents”</div></div><div style="margin-top: 8px"><div>Accuracy from 71% to 84%</div><div style="color: #46536B">“Raised answer accuracy from 71% to 84% on 200 questions”</div></div><div style="margin-top: 8px"><div>FastAPI service in Docker</div><div style="color: #46536B">“FastAPI backend, shipped as a Docker image”</div></div></details></div></div></div>
+<div style="display: flex; flex-wrap: wrap; gap: 10px 24px"><p style="flex: 3 1 380px; margin: 0; font-family: 'Newsreader', serif; font-size: 19px; line-height: 1.55"><span style="background: #FBE3E4; box-decoration-break: clone; -webkit-box-decoration-break: clone">I have also run large-scale agent systems in production, including a planner that routes work between five agents.</span> I would like to bring that experience to <span style="background: #FBEBC8; box-decoration-break: clone; -webkit-box-decoration-break: clone">MedGraph</span>.</p><div style="flex: 2 1 240px; display: flex; flex-direction: column; gap: 14px"><div style="display: flex; gap: 10px; align-items: flex-start"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22" fill="none" style="flex: none"><circle cx="11" cy="11" r="9.5" stroke="#A81C2B" stroke-width="2"></circle><path d="M8.4 8.6c.2-1.5 1.3-2.4 2.7-2.4 1.5 0 2.6 1 2.6 2.3 0 1.9-2.6 2-2.6 4" stroke="#A81C2B" stroke-width="2" stroke-linecap="round"></path><circle cx="11.1" cy="15.7" r="1.3" fill="#A81C2B"></circle></svg><div style="font-size: 14px"><div style="color: #A81C2B; font-size: 15px; font-weight: 600">No support in your profile</div><div>“Ran large-scale agent systems in production”</div><div style="margin-top: 4px; color: #46536B">Edit the sentence, or keep it only if it is true.</div></div></div><div style="display: flex; gap: 10px; align-items: flex-start"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22" fill="none" style="flex: none"><path d="M5 3.5h12v15H5z" stroke="#7A4E00" stroke-width="2" stroke-linejoin="round"></path><path d="M8 8h6M8 11.5h6M8 15h3" stroke="#7A4E00" stroke-width="1.8" stroke-linecap="round"></path></svg><div style="font-size: 14px"><div style="color: #7A4E00; font-size: 15px; font-weight: 600">MedGraph is from the job posting</div><div style="color: #46536B">Fine when you mean their product. Your profile does not mention it.</div></div></div><div style="display: flex; gap: 10px; align-items: flex-start"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22" fill="none" style="flex: none"><path d="M4 12l5 5 9-12" stroke="#14694A" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></path></svg><details style="font-size: 14px"><summary style="color: #14694A; font-size: 15px; font-weight: 600; cursor: pointer; list-style: none">1 claim matches your profile</summary><div style="margin-top: 8px"><div>A planner for five agents</div><div style="color: #46536B">“Planner routes tasks across five agents”</div></div></details></div></div></div>
+<div style="display: flex; flex-wrap: wrap; gap: 10px 24px"><p style="flex: 3 1 380px; margin: 0; font-family: 'Newsreader', serif; font-size: 19px; line-height: 1.55">I would be glad to walk you through any of this work. Thank you for reading.</p><div style="flex: 2 1 240px; display: flex; flex-direction: column; gap: 14px"><div style="color: #46536B; font-size: 14px">Nothing to check</div></div></div>
+</div>
+</div>
+<footer style="position: sticky; bottom: 0; padding: 16px 32px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; background: #FFFFFF; border-top: 1px solid #D5DCE2">
+<button type="button"  style="min-height: 48px; padding: 0 22px; border: 0; border-radius: 6px; background: #2347B5; color: #FFFFFF; font-weight: 600; cursor: pointer">Approve with 2 open points</button>
+<a href="InboxEdit.html" style="display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 0 20px; border: 1px solid #6B788F; border-radius: 6px; background: transparent; color: #18233B; font-weight: 600; cursor: pointer; text-decoration: none">Edit</a>
+<button type="button" style="min-height: 48px; padding: 0 12px; border: 0; background: none; color: #A81C2B; font-weight: 600; cursor: pointer">Decline</button>
+<p style="flex: 1 1 260px; margin: 0; color: #46536B; font-size: 14px">Approving builds your files. Nothing is sent: you apply on the company’s own page.</p>
+</footer>
+</main>
+</div>
+</body>
+</html>
