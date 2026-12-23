@@ -47,19 +47,61 @@ async function send(request: Request): Promise<Response> {
   }
 }
 
-async function transport(request: Request): Promise<Response> {
+function transport(request: Request): Promise<Response> {
   const again = SAFE_METHODS.has(request.method) ? undefined : request.clone()
-  const response = await send(request)
+  const isLogin = new URL(request.url).pathname === API + LOGIN
+  return exchange(() => send(request), again && (() => send(again)), isLogin)
+}
+
+/** The rules above, whatever sends the request. */
+async function exchange(
+  first: () => Promise<Response>,
+  again: (() => Promise<Response>) | undefined,
+  isLogin = false,
+): Promise<Response> {
+  const response = await first()
   if (response.ok) return response
   let error = await errorFromResponse(response)
   if (again && error.code === 'csrf') {
     await readSession()
-    const second = await send(again)
+    const second = await again()
     if (second.ok) return second
     error = await errorFromResponse(second)
   }
-  if (error.status === 401 && new URL(request.url).pathname !== API + LOGIN) onUnauthorized()
+  if (error.status === 401 && !isLogin) onUnauthorized()
   throw error
+}
+
+/** POST a file. Not with fetch, which can't say how much of it was sent.
+ * `onSent` gets a number between 0 and 1. */
+export function sendForm(
+  path: keyof paths,
+  form: FormData,
+  onSent: (sent: number) => void,
+): Promise<Response> {
+  const post = () =>
+    new Promise<Response>((resolve, reject) => {
+      const request = new XMLHttpRequest()
+      request.open('POST', API + path)
+      if (csrfToken !== undefined) request.setRequestHeader(CSRF_HEADER, csrfToken)
+      request.upload.onprogress = ({ lengthComputable, loaded, total }) => {
+        if (lengthComputable && total > 0) onSent(loaded / total)
+      }
+      request.onload = () => {
+        const type = request.getResponseHeader('Content-Type')
+        resolve(
+          new Response(request.responseText, {
+            status: request.status,
+            ...(type && { headers: { 'Content-Type': type } }),
+          }),
+        )
+      }
+      request.onerror = () => {
+        reject(ApiError.unreachable())
+      }
+      request.send(form)
+    })
+  return exchange(post, post)
 }
 
 export const client = createClient<paths>({
