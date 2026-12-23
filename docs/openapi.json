@@ -2304,6 +2304,15 @@
             "title": "Application Id",
             "type": "integer"
           },
+          "code": {
+            "description": "Set where a client must tell this error from others with the same status. no_password: no login password is set on the server. csrf: the CSRF token is missing or not this session's.",
+            "enum": [
+              "no_password",
+              "csrf"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
           "detail": {
             "description": "What went wrong, for a person to read.",
             "title": "Detail",
@@ -2608,15 +2617,6 @@
         "title": "RankedJob",
         "type": "object"
       },
-      "RankingStatus": {
-        "properties": {
-          "detail": {
-            "default": "",
-            "title": "Detail",
-            "type": "string"
-          },
-          "ranked_count": {
-            "anyOf": [
       "RankingInfo": {
         "description": "Whether the scores belong to the current profile.",
         "properties": {
@@ -2648,6 +2648,15 @@
         "title": "RankingInfo",
         "type": "object"
       },
+      "RankingStatus": {
+        "properties": {
+          "detail": {
+            "default": "",
+            "title": "Detail",
+            "type": "string"
+          },
+          "ranked_count": {
+            "anyOf": [
               {
                 "type": "integer"
               },

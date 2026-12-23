@@ -10,6 +10,8 @@ with the same shape and media type):
 `detail` is always a string. Structured data sits next to it, in top-level
 members:
 
+    code            for the few errors a client must tell apart from others
+                    with the same status (see ProblemCode)
     errors          a request that fails validation: [{loc, msg, type}]
     flags           an edit the truthfulness validators refused
     application_id  the application a job already has (409)
@@ -26,7 +28,7 @@ members. A crash is a 500 with a fixed text: the exception goes to the log
 from __future__ import annotations
 
 from http import HTTPStatus
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -38,6 +40,11 @@ from starlette.exceptions import HTTPException
 PROBLEM_JSON = "application/problem+json"
 INTERNAL_ERROR = "Internal server error. The server's log has the details."
 MAX_ERRORS_IN_DETAIL = 3
+
+# no_password: a login (401) before any password was set on the server.
+# csrf: a session's request (403) without its valid CSRF token; the web app
+# reads the session again and retries.
+ProblemCode = Literal["no_password", "csrf"]
 
 
 # ---- the shape (documented in the OpenAPI spec) --------------------------------------
@@ -56,6 +63,10 @@ class Problem(BaseModel):
     title: str = Field(description="The HTTP status in words.")
     status: int
     detail: str = Field(description="What went wrong, for a person to read.")
+    code: ProblemCode | SkipJsonSchema[None] = Field(
+        None, description="Set where a client must tell this error from others with the same "
+                          "status. no_password: no login password is set on the server. csrf: "
+                          "the CSRF token is missing or not this session's.")
     errors: list[FieldError] | SkipJsonSchema[None] = Field(
         None, description="A request that failed validation: what was invalid.")
     flags: list[dict[str, Any]] | SkipJsonSchema[None] = Field(

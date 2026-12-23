@@ -28,6 +28,7 @@ from contextlib import contextmanager
 from fastapi import HTTPException, Request
 
 from ..auth import sessions
+from .problems import ProblemError
 
 log = logging.getLogger(__name__)
 
@@ -53,8 +54,8 @@ def check_settings() -> str | None:
     return None
 
 
-def unauthorized(detail: str) -> HTTPException:
-    return HTTPException(401, detail, headers={"WWW-Authenticate": "Bearer"})
+def unauthorized(detail: str, **members: str) -> HTTPException:
+    return ProblemError(401, detail, headers={"WWW-Authenticate": "Bearer"}, **members)
 
 
 def _same(supplied: str, expected: str) -> bool:
@@ -105,8 +106,8 @@ def require_auth(request: Request) -> None:
                            "Log in, or send API_TOKEN as a bearer token.")
     if request.method not in SAFE_METHODS and not _same(
             request.headers.get(sessions.CSRF_HEADER, ""), session.csrf_token):
-        raise HTTPException(403, f"Missing or invalid CSRF token: send the session's "
-                                 f"csrf_token in the {sessions.CSRF_HEADER} header.")
+        raise ProblemError(403, f"Missing or invalid CSRF token: send the session's "
+                                f"csrf_token in the {sessions.CSRF_HEADER} header.", code="csrf")
     request.state.session = session
 
 

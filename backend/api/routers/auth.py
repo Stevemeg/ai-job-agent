@@ -64,7 +64,7 @@ def _log_in(password: str, client: str, replaces: str | None) -> tuple[str, sess
     stored = passwords.stored_hash()
     if stored is None:
         raise unauthorized("No password is set. Run `python -m backend.api.set_password` "
-                           "on the server.")
+                           "on the server.", code="no_password")
     verdict = throttle.attempt(client)               # counted before it is checked
     if not verdict.allowed:
         wait = math.ceil(verdict.retry_after_s)

@@ -158,7 +158,7 @@ def test_a_change_needs_the_sessions_own_csrf_token(browser):
         if token is not None:
             c.headers["X-CSRF-Token"] = token
         r = c.post("/v1/tracker/events", json=body)
-        assert r.status_code == 403 and "CSRF" in r.json()["detail"], token
+        assert r.status_code == 403 and r.json()["code"] == "csrf", token
         assert c.get("/v1/auth/session").status_code == 200             # a read needs none
         assert c.post("/v1/auth/logout").status_code == 403
     c.headers["X-CSRF-Token"] = mine
@@ -224,6 +224,7 @@ def test_without_a_password_nobody_can_log_in(browser, pg):
     assert r.status_code == 422
     r = log_in(c)
     assert r.status_code == 401 and "set_password" in r.json()["detail"]
+    assert r.json()["code"] == "no_password"
 
 
 def test_the_set_password_command(browser, monkeypatch, capsys):
