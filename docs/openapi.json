@@ -1968,6 +1968,17 @@
             "title": "Findings",
             "type": "array"
           },
+          "how": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "How"
+          },
           "max": {
             "title": "Max",
             "type": "integer"
@@ -1993,6 +2004,13 @@
             },
             "title": "Breakdown",
             "type": "object"
+          },
+          "domains": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Domains",
+            "type": "array"
           },
           "grade": {
             "title": "Grade",
@@ -4067,6 +4085,17 @@
           "skill": {
             "title": "Skill",
             "type": "string"
+          },
+          "total_jobs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Jobs"
           }
         },
         "required": [

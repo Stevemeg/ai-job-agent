@@ -269,3 +269,8 @@ export const useUnsavedProfile = (): Unsaved | undefined => store.useKept('profi
 export const keepProfile = (unsaved: Unsaved | undefined): void => {
   store.keep('profile', unsaved)
 }
+
+/** Whether there is anything in it to save, or to choose. */
+export const hasChanges = (kept: Unsaved | undefined): kept is Unsaved =>
+  kept !== undefined &&
+  ((kept.questions ?? []).length > 0 || isChanged(kept.form, kept.base.profile))

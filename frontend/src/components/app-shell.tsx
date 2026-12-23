@@ -9,6 +9,7 @@ import { AGENT } from '@/agent/tabs'
 import { INBOX } from '@/inbox/tabs'
 import { JOBS } from '@/jobs/filters'
 import { useIsPhone } from '@/lib/hooks'
+import { PROFILE } from '@/profile/tabs'
 import { TRACKER } from '@/tracker/jobs'
 import { Account } from './account'
 import { ConnectionState } from './connection-state'
@@ -24,7 +25,7 @@ const PAGES: NavPage[] = [
   { to: INBOX, label: 'Inbox', icon: Inbox },
   { to: JOBS, label: 'Jobs', icon: BriefcaseBusiness },
   { to: TRACKER, label: 'Tracker', icon: Flag },
-  { to: '/profile', label: 'Profile', icon: UserRound },
+  { to: PROFILE, label: 'Profile', icon: UserRound },
   { to: AGENT, label: 'Agent', icon: Activity },
 ]
 

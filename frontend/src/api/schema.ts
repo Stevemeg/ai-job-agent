@@ -1505,6 +1505,8 @@ export interface components {
         HealthDimension: {
             /** Findings */
             findings: string[];
+            /** How */
+            how?: string | null;
             /** Max */
             max: number;
             /** Score */
@@ -1516,6 +1518,8 @@ export interface components {
             breakdown: {
                 [key: string]: components["schemas"]["HealthDimension"];
             };
+            /** Domains */
+            domains?: string[];
             /** Grade */
             grade: string;
             /** Score */
@@ -2205,6 +2209,8 @@ export interface components {
             role_weighted: boolean;
             /** Skill */
             skill: string;
+            /** Total Jobs */
+            total_jobs?: number | null;
         };
         /**
          * StoredEdits

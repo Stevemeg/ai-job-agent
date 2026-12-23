@@ -1,5 +1,6 @@
 /** The match score and its parts (docs/design/u3/DESIGN.md, "Score bars"). */
 import type { ReactNode } from 'react'
+import { BarLine } from './bar-line'
 
 export type Breakdown = Record<string, number>
 
@@ -54,7 +55,6 @@ export function ScoreParts({ breakdown }: { breakdown: Breakdown }) {
   return (
     <dl className="flex flex-col gap-3">
       {PARTS.map(({ key, label, weight }) => {
-        const width = (weight / HEAVIEST) * 100
         return (
           <div key={key} className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <dt className="flex-2 basis-40">{label}</dt>
@@ -62,15 +62,7 @@ export function ScoreParts({ breakdown }: { breakdown: Breakdown }) {
               {(share(breakdown, key) * weight).toFixed(1)} of {weight}
             </dd>
             <dd aria-hidden className="flex-3 basis-40 max-md:order-last max-md:basis-full">
-              <svg width="100%" height="10" className="block">
-                <rect width={percent(width)} height="10" rx="2" className="fill-track" />
-                <rect
-                  width={percent(width * share(breakdown, key))}
-                  height="10"
-                  rx="2"
-                  className="fill-primary"
-                />
-              </svg>
+              <BarLine share={share(breakdown, key)} width={weight / HEAVIEST} />
             </dd>
           </div>
         )

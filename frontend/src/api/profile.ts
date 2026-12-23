@@ -2,6 +2,7 @@
 import { queryOptions, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { client, sendForm, unwrap } from './client'
+import { COMPARE_KEY } from './compare'
 import { ApiError } from './errors'
 import { rankingStatusQuery } from './jobs'
 import { overviewQuery } from './queries'
@@ -46,7 +47,8 @@ export const profileQuery = queryOptions({
  * the user (RankingBar). */
 function profileChanged(queries: QueryClient, stored: StoredProfile) {
   queries.setQueryData(profileQuery.queryKey, stored)
-  for (const queryKey of [['jobs'], overviewQuery.queryKey, rankingStatusQuery.queryKey]) {
+  const keys = [['jobs'], [COMPARE_KEY], overviewQuery.queryKey, rankingStatusQuery.queryKey]
+  for (const queryKey of keys) {
     void queries.invalidateQueries({ queryKey })
   }
 }

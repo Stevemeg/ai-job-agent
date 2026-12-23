@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react'
 import { profileQuery, useSaveProfile, useUploadResume, type StoredProfile } from '@/api/profile'
 import { overviewQuery } from '@/api/queries'
 import { LeaveGuard } from '@/components/leave-guard'
-import { PageTitle } from '@/components/page'
+import { PageHeader } from '@/components/page-header'
 import { Actions, Bar, Failure, Panel } from '@/components/panel'
 import { RankingBar } from '@/components/ranking-bar'
 import { ErrorState, LoadingState } from '@/components/states'
@@ -13,7 +13,7 @@ import { useDocumentTitle, useFocusLater, useIsDesk, useIsPhone } from '@/lib/ho
 import { inList } from '@/lib/words'
 import type { Answer } from '@/components/two-texts'
 import {
-  isChanged,
+  hasChanges,
   keepProfile,
   problemOf,
   sameProfile,
@@ -27,6 +27,7 @@ import {
 } from '@/profile/form'
 import { answerQuestion, mergeProfile } from '@/profile/merge'
 import { SecondLook, YourResume } from '@/profile/resume'
+import { PROFILE, PROFILE_TABS } from '@/profile/tabs'
 import {
   ContactSection,
   EducationSection,
@@ -36,8 +37,6 @@ import {
   SkillsSection,
 } from '@/profile/sections'
 
-export const PROFILE = '/profile'
-
 export function ProfilePage() {
   useDocumentTitle('Profile')
   const profile = useQuery(profileQuery)
@@ -45,13 +44,11 @@ export function ProfilePage() {
   const missing = profile.error?.status === 404
   return (
     <div className="flex min-h-dvh flex-col bg-card">
-      <header className="border-b px-5 py-6 md:px-8">
-        <PageTitle>Profile</PageTitle>
-        <p className="mt-1 text-muted-foreground">
-          Every claim in a letter or resume is checked against this page. What is not here counts as
-          not true.
-        </p>
-      </header>
+      <PageHeader
+        title="Profile"
+        about="Every claim in a letter or resume is checked against this page. What is not here counts as not true."
+        tabs={PROFILE_TABS}
+      />
       {profile.data && ranking && <RankingBar state={ranking} className="px-5 md:px-8" />}
       {profile.data || missing ? (
         <OpenProfile latest={profile.data} />
@@ -91,8 +88,7 @@ function OpenProfile({ latest }: { latest: StoredProfile | undefined }) {
   const start = useMemo(() => latest && startForm(latest.profile), [latest])
   const form = kept?.form ?? start
   const questions = kept?.questions ?? []
-  const changed =
-    kept !== undefined && (questions.length > 0 || isChanged(kept.form, kept.base.profile))
+  const changed = hasChanges(kept)
   const elsewhere =
     changed && latest !== undefined && !sameProfile(kept.base.profile, latest.profile)
 
@@ -178,7 +174,8 @@ function OpenProfile({ latest }: { latest: StoredProfile | undefined }) {
           <fieldset
             key={round}
             disabled={busy}
-            className="flex min-w-0 max-w-page flex-1 flex-col gap-10">
+            className="flex min-w-0 max-w-page flex-1 flex-col gap-10"
+          >
             <legend className="sr-only">Your profile</legend>
             {kept?.taken && !elsewhere && <Merged questions={questions} taken={kept.taken} changed={changed} />}
             <Questions value={{ questions, onAnswer: answer }}>

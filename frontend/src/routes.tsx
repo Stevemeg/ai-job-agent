@@ -10,12 +10,14 @@ import { JobSheet } from '@/jobs/sheet'
 import { HOME, LOGIN } from '@/lib/return-path'
 import { INBOX } from '@/inbox/tabs'
 import { AgentPage } from '@/pages/agent'
+import { ComparePage } from '@/pages/compare'
 import { InboxPage } from '@/pages/inbox'
 import { JobsPage, NoJobOpen } from '@/pages/jobs'
 import { LoginPage } from '@/pages/login'
 import { MemoryPage } from '@/pages/memory'
-import { PROFILE, ProfilePage } from '@/pages/profile'
+import { ProfilePage } from '@/pages/profile'
 import { NoTrackedJobOpen, TrackerPage } from '@/pages/tracker'
+import { COMPARE, PROFILE } from '@/profile/tabs'
 import { AddJob } from '@/tracker/add'
 import { TRACKER } from '@/tracker/jobs'
 import { TrackedJobSheet } from '@/tracker/sheet'
@@ -64,6 +66,7 @@ export const routes: RouteObject[] = [
             ],
           },
           { path: PROFILE, element: <ProfilePage /> },
+          { path: COMPARE, element: <ComparePage /> },
           { path: AGENT, element: <AgentPage /> },
           { path: MEMORY, element: <MemoryPage /> },
           { path: '/status', element: <Navigate to={AGENT} replace /> },

@@ -2,6 +2,7 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import type { Overview } from '@/api/queries'
+import { BarLine } from '@/components/bar-line'
 import { INBOX } from '@/inbox/tabs'
 import { JOBS } from '@/jobs/filters'
 import {
@@ -148,15 +149,7 @@ function Tokens({ budget }: { budget: Overview['token_budget'] }) {
   return (
     <Fact label={label} value={`${formatNumber(used)} of ${formatNumber(limit)}`}>
       <dd aria-hidden>
-        <svg width="100%" height="10" className="block">
-          <rect width="100%" height="10" rx="2" className="fill-track" />
-          <rect
-            width={`${limit > 0 ? Math.min(100, (used / limit) * 100).toFixed(2) : 100}%`}
-            height="10"
-            rx="2"
-            className="fill-primary"
-          />
-        </svg>
+        <BarLine share={limit > 0 ? used / limit : 1} />
       </dd>
       <Note>
         Tokens. {exhausted && <strong className="font-semibold text-foreground">Used up. </strong>}

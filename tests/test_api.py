@@ -60,6 +60,13 @@ def test_health_endpoint_matches_engine(client, profile):
     from backend.analysis.resume_health import compute_health
     assert body["score"] == compute_health(profile)["score"]
     assert body["grade"] in "ABCDE"
+    # Each part says how it is scored, in the words the demo uses too.
+    from backend.analysis.labels import DOMAIN_LABELS, HEALTH_EXPLANATIONS
+    assert {part: scored["how"] for part, scored in body["breakdown"].items()} \
+        == HEALTH_EXPLANATIONS
+    from backend.matching_engine.domain_filter import detect_candidate_domains
+    assert body["domains"] == [DOMAIN_LABELS[d] for d in detect_candidate_domains(profile)]
+    assert body["domains"]
 
 
 def test_careers_and_gaps_endpoints(client):
@@ -71,6 +78,7 @@ def test_careers_and_gaps_endpoints(client):
     for g in gaps:
         assert set(g) >= {"skill", "demand_pct", "role_demand_pct",
                           "role_weighted", "priority"}
+        assert g["demand_pct"] == round(g["jobs_mentioning"] / g["total_jobs"] * 100, 1)
 
 
 def test_rankings_404_before_any_run(client):

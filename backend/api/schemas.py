@@ -145,12 +145,14 @@ class HealthDimension(BaseModel):
     score: float
     max: int
     findings: list[str]
+    how: Optional[str] = None      # how this part is scored
 
 
 class HealthResponse(BaseModel):
     score: float
     grade: str
     breakdown: dict[str, HealthDimension]
+    domains: list[str] = Field(default_factory=list)    # the profile's, by name
 
 
 class SkillGap(BaseModel):
@@ -161,6 +163,7 @@ class SkillGap(BaseModel):
     role_jobs: int
     role_weighted: bool
     priority: str
+    total_jobs: Optional[int] = None        # what demand_pct is a share of
 
 
 class CareerFit(BaseModel):
