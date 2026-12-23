@@ -299,6 +299,31 @@ def test_an_unreadable_stored_profile_is_replaced(saving, profile):
     assert json.loads(path.read_text(encoding="utf-8"))["name"] == profile["name"]
 
 
+GAPS = {"name": "Asha Example", "email": "a@example.com", "phone": None, "linkedin": None,
+        "github": None, "skills": [{"skill": "Rust", "category": None, "domain": None}],
+        "education": [{"college": None, "degree": "B.E.", "cgpa": None, "years": None}],
+        "projects": [{"title": "Planner", "duration": None, "description": None}],
+        "experience": [{"title": "Intern", "company": None, "dates": None, "location": None,
+                        "bullets": []}]}
+
+
+def test_a_profile_with_gaps_is_returned_with_empty_texts(saving):
+    """The parser writes null for what it doesn't find in a resume."""
+    c, path = saving
+    path.write_text(json.dumps(GAPS), encoding="utf-8")
+    answer = c.get("/v1/profile")
+    assert answer.status_code == 200, answer.text
+    body = answer.json()
+    assert body["phone"] == "" and body["linkedin"] is None
+    assert body["education"] == [{"college": "", "degree": "B.E.", "cgpa": "", "years": ""}]
+    assert body["projects"] == [{"title": "Planner", "duration": "", "description": ""}]
+    assert body["experience"][0]["company"] == ""
+    # The parts can be saved, and saving the same is still no change.
+    assert c.put("/v1/profile/education", json=body["education"]).status_code == 200
+    assert c.put("/v1/profile", json={**body, "skills": GAPS["skills"]}).status_code == 200
+    assert json.loads(path.read_text(encoding="utf-8"))["education"] == GAPS["education"]
+
+
 def test_put_experience_replaces_only_the_experience(saving, profile):
     c, path = saving
     r = c.put("/v1/profile/experience", json=[INTERNSHIP, {"company": "Beta Labs",
@@ -362,6 +387,15 @@ def test_an_upload_needs_a_pdf_signature(parser, content, ok):
     assert len(parser.saved) == (1 if ok else 0)
     if not ok:
         assert "not a PDF" in r.json()["detail"]
+
+
+def test_an_upload_with_gaps_is_returned(parser, monkeypatch):
+    from backend.resume_parser import api as parser_api
+    monkeypatch.setattr(parser_api, "parse_resume_pdf", lambda path: dict(GAPS))
+    answer = _upload(parser.c, b"%PDF-1.7 ...")
+    assert answer.status_code == 200, answer.text
+    assert answer.json()["profile"]["phone"] == ""
+    assert answer.json()["parse_confidence"]["sections"]["Contact"]["warnings"]
 
 
 def test_an_upload_over_the_limit_is_a_413(parser):

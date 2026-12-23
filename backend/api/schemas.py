@@ -76,23 +76,28 @@ class SessionInfo(BaseModel):
 
 # ---- profile -----------------------------------------------------------------
 
+# The parser writes null for what it doesn't find in a resume. Here it is an
+# empty text, as in a profile that never had it.
+Text = Annotated[str, BeforeValidator(lambda value: "" if value is None else value)]
+
+
 class Skill(BaseModel):
     skill: str
-    category: str = "Other"
-    domain: str = "General"
+    category: Text = "Other"
+    domain: Text = "General"
 
 
 class Education(BaseModel):
-    college: str = ""
-    degree: str = ""
-    cgpa: str = ""
-    years: str = ""
+    college: Text = ""
+    degree: Text = ""
+    cgpa: Text = ""
+    years: Text = ""
 
 
 class Project(BaseModel):
     title: str
-    duration: str = ""
-    description: str = ""
+    duration: Text = ""
+    description: Text = ""
 
 
 class Experience(BaseModel):
@@ -100,17 +105,17 @@ class Experience(BaseModel):
     the profile editor corrects. Other keys an entry carries are kept."""
     model_config = ConfigDict(extra="allow")
 
-    title: str = ""
-    company: str = ""
-    dates: str = ""
-    location: str = ""
+    title: Text = ""
+    company: Text = ""
+    dates: Text = ""
+    location: Text = ""
     bullets: list[str] = Field(default_factory=list)
 
 
 class Profile(BaseModel):
-    name: str = ""
-    email: str = ""
-    phone: str = ""
+    name: Text = ""
+    email: Text = ""
+    phone: Text = ""
     linkedin: Optional[str] = None
     github: Optional[str] = None
     skills: list[Skill] = Field(default_factory=list)
