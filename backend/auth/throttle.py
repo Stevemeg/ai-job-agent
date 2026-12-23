@@ -45,9 +45,11 @@ _LOCK = """
            EXTRACT(EPOCH FROM next_at - clock_timestamp()) AS wait
     FROM login_throttle WHERE key = :k FOR UPDATE
 """
+# One reading of the clock: two would leave a pause of 0 a microsecond long.
 _SAVE = """
-    UPDATE login_throttle SET level = :level, updated_at = clock_timestamp(),
-           next_at = clock_timestamp() + make_interval(secs => :pause)
+    UPDATE login_throttle SET level = :level, updated_at = t.at,
+           next_at = t.at + make_interval(secs => :pause)
+    FROM (SELECT clock_timestamp() AS at) t
     WHERE key = :k
 """
 
