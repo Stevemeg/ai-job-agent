@@ -36,14 +36,14 @@ OVERALL_FADE_S = 10.0
 OVERALL_MAX_LEVEL = OVERALL_FREE + MAX_DELAY_S
 STALE_AFTER_DAYS = 1                            # maintenance deletes rows this old
 
-_ENSURE = """
-    INSERT INTO login_throttle (key) VALUES (:k) ON CONFLICT (key) DO NOTHING
-"""
+# The key's row, locked, and made if there is none. In one statement: a login
+# that succeeds deletes its row, maybe while another one waits for it here.
 # clock_timestamp(), not now(): the row lock may have been waited for.
 _LOCK = """
-    SELECT level, GREATEST(EXTRACT(EPOCH FROM clock_timestamp() - updated_at), 0) AS age,
-           EXTRACT(EPOCH FROM next_at - clock_timestamp()) AS wait
-    FROM login_throttle WHERE key = :k FOR UPDATE
+    INSERT INTO login_throttle (key) VALUES (:k)
+    ON CONFLICT (key) DO UPDATE SET key = EXCLUDED.key
+    RETURNING level, GREATEST(EXTRACT(EPOCH FROM clock_timestamp() - updated_at), 0) AS age,
+              EXTRACT(EPOCH FROM next_at - clock_timestamp()) AS wait
 """
 # One reading of the clock: two would leave a pause of 0 a microsecond long.
 _SAVE = """
@@ -73,7 +73,6 @@ def overall_pause(level: float) -> float:
 
 def _locked(conn, key: str, fade_s: float) -> tuple[float, float | None]:
     from sqlalchemy import text
-    conn.execute(text(_ENSURE), {"k": key})
     row = conn.execute(text(_LOCK), {"k": key}).mappings().one()
     level = max(0.0, float(row["level"]) - float(row["age"]) / fade_s)
     return level, None if row["wait"] is None else float(row["wait"])

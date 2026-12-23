@@ -364,6 +364,31 @@ def test_guessing_slows_down_and_the_user_gets_in_after_the_wait(browser, pg):
     assert _sql(pg, pause) == []                            # and the count starts over
 
 
+def test_two_logins_from_one_address_at_once(browser, pg):
+    """The first login to succeed takes the address's row away, which the
+    second one is waiting for: a 500 before."""
+    _failed_before(pg, 2)
+    answers = []
+    second = threading.Thread(target=lambda: answers.append(throttle.attempt("203.0.113.7")))
+    with pg.begin() as first:
+        row = "FROM login_throttle WHERE key = 'client:203.0.113.7'"
+        first.execute(text(f"SELECT level {row} FOR UPDATE"))
+        second.start()
+        waits = "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' " \
+                "AND datname = current_database() AND query LIKE '%login_throttle%'"
+        for _ in range(100):
+            if _sql(pg, waits) == [(1,)]:
+                break
+            second.join(0.1)
+        else:
+            pytest.fail("the second login never waited")
+        first.execute(text(f"DELETE {row}"))
+    second.join(10)
+    assert answers == [throttle.Verdict(True)]
+    levels = dict(_sql(pg, "SELECT key, round(level) FROM login_throttle"))
+    assert levels["client:203.0.113.7"] == 1                # counted from the start
+
+
 def test_trying_during_the_pause_does_not_extend_it(browser, pg):
     c = browser()
     _failed_before(pg, 9)
