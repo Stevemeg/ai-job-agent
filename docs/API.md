@@ -386,7 +386,7 @@ data: {"type":"resync","id":null}
 - **`resync`** means events may have been missed (the client fell more than 100 changes behind, or the API lost its database connection for a moment): refetch what is on screen. Do the same whenever the stream (re)connects, because nothing is kept for a client that is away.
 - The browser's `EventSource` sends the cookie by itself and reconnects after an interruption, but it gives up on an error status. On a `401` log in again; on a `503` (no database, or the API is stopping) open a new one after `Retry-After`.
 - A session's streams end at once when it logs out or the password changes, and within 15 seconds when it expires. An open stream doesn't count as activity.
-- A comment line every 15 idle seconds keeps proxies from closing the connection.
+- The stream starts with a comment line, because Firefox and Safari fire `open` only when something arrives. Another one every 15 idle seconds keeps proxies from closing the connection.
 
 The events come from Postgres triggers (`LISTEN`/`NOTIFY`), so they cover the worker, the scheduler and every CLI. The API needs a direct connection to Postgres for them: a transaction-pooling proxy such as PgBouncer doesn't pass notifications on.
 

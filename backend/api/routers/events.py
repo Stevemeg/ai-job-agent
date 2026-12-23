@@ -1,6 +1,9 @@
 """GET /v1/events: Server-Sent Events that say what changed (backend/api/
 changes.py). FastAPI writes the format, sends a comment after 15 idle
-seconds to keep the connection open, and tells proxies not to buffer."""
+seconds to keep the connection open, and tells proxies not to buffer.
+
+The first line is a comment too. Firefox and Safari report a stream as open
+only once something has arrived, which would otherwise be that ping."""
 from __future__ import annotations
 
 import time
@@ -72,6 +75,7 @@ async def stream_events(subscriber: Subscriber = Depends(open_stream)
     stream (re)connects, refetch what is on screen. The stream ends when its
     session ends; it doesn't count as activity in the session."""
     # The return type above is for the spec: ServerSentEvent adds the name.
+    yield ServerSentEvent(comment="open")
     check_at = time.monotonic() + SESSION_CHECK_S
     while not subscriber.closed:
         await subscriber.wait(check_at - time.monotonic())

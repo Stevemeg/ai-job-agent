@@ -45,7 +45,11 @@ class Stream:
         if self.status == 200:
             assert self.response.getheader("Content-Type").startswith("text/event-stream")
             assert self.response.getheader("X-Accel-Buffering") == "no"
+            opened = time.monotonic()
             threading.Thread(target=self._read, daemon=True).start()
+            # At once: Firefox and Safari fire `open` when something arrives.
+            line, at = self.next()
+            assert line == ": open" and at - opened < 2
 
     def _read(self):
         name = data = None
