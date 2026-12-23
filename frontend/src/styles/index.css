@@ -97,11 +97,14 @@
     line-height: var(--line-body);
   }
 
+  /* No transition at all, not a short one: that would be one of every property
+     on every element, and a new theme's text color would come down the page
+     level by level, dark on dark for some frames. */
   @media (prefers-reduced-motion: reduce) {
     * {
       animation-duration: 1ms !important;
       animation-iteration-count: 1 !important;
-      transition-duration: 1ms !important;
+      transition-duration: 0s !important;
     }
   }
 }

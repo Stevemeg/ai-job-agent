@@ -51,3 +51,14 @@ test('a page that does not exist', async ({ page }) => {
   await logIn(page)
   await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible()
 })
+
+test('with less motion, a new theme is there at once', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
+  await page.goto('/login')
+  await expect(page.getByLabel('Password')).toBeVisible()
+  const transitions = await page.evaluate(() => {
+    document.documentElement.dataset.theme = 'dark'
+    return document.getAnimations().length
+  })
+  expect(transitions).toBe(0)
+})
