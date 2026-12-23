@@ -1,24 +1,26 @@
 import { cn } from 'cn'
 import type { LiveState } from '@/api/live'
-import { Badge, type BadgeVariant } from '@/components/ui/badge'
 import { useLiveState } from '@/lib/hooks'
 
-const SHOWN: Record<LiveState, { label: string; variant: BadgeVariant; pulse: boolean }> = {
-  connecting: { label: 'Connecting…', variant: 'neutral', pulse: true },
-  live: { label: 'Live', variant: 'success', pulse: false },
-  reconnecting: { label: 'Reconnecting…', variant: 'warning', pulse: true },
+const LABELS: Record<LiveState, string> = {
+  connecting: 'Connecting…',
+  live: 'Live',
+  reconnecting: 'Reconnecting…',
 }
 
 /** Whether the page updates by itself right now. */
 export function ConnectionState() {
-  const { label, variant, pulse } = SHOWN[useLiveState()]
+  const state = useLiveState()
   return (
-    <Badge variant={variant} role="status">
+    <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
       <span
         aria-hidden
-        className={cn('size-1.5 rounded-full bg-current', pulse && 'animate-pulse')}
+        className={cn(
+          'size-2 rounded-full',
+          state === 'live' ? 'bg-success' : 'animate-pulse bg-current',
+        )}
       />
-      {label}
-    </Badge>
+      {LABELS[state]}
+    </p>
   )
 }

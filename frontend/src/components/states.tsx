@@ -1,4 +1,5 @@
 /** What a page shows instead of its content: loading, empty, failed, not found. */
+import { cn } from 'cn'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import type { ApiError } from '@/api/errors'
@@ -7,6 +8,7 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useDocumentTitle } from '@/lib/hooks'
 import { HOME } from '@/lib/return-path'
+import { Page, PageTitle } from './page'
 
 export function LoadingState({ label = 'Loading' }: { label?: string }) {
   return (
@@ -21,7 +23,7 @@ export function LoadingState({ label = 'Loading' }: { label?: string }) {
 
 export function EmptyState({ title, children }: { title: string; children?: ReactNode }) {
   return (
-    <div className="flex flex-col gap-1 text-sm">
+    <div className="flex flex-col gap-1">
       <p className="font-medium">{title}</p>
       {children !== undefined && <p className="text-muted-foreground">{children}</p>}
     </div>
@@ -37,7 +39,7 @@ interface ErrorStateProps {
 export function ErrorState({ error, onRetry, retrying = false }: ErrorStateProps) {
   return (
     <Alert variant="destructive">
-      <p className="font-medium">{error.title}</p>
+      <p className="font-semibold">{error.title}</p>
       <p>{error.detail}</p>
       <Button variant="outline" size="sm" onClick={onRetry} disabled={retrying}>
         {retrying ? 'Trying again…' : 'Try again'}
@@ -49,31 +51,33 @@ export function ErrorState({ error, onRetry, retrying = false }: ErrorStateProps
 export function NotFoundState() {
   useDocumentTitle('Page not found')
   return (
-    <div className="flex flex-col items-start gap-4">
-      <h1 className="text-xl font-semibold">Page not found</h1>
+    <Page>
+      <PageTitle>Page not found</PageTitle>
       <p className="text-muted-foreground">There is nothing at this address.</p>
-      <Link to={HOME} className={buttonVariants({ variant: 'outline' })}>
+      <Link to={HOME} className={cn('self-start', buttonVariants({ variant: 'outline' }))}>
         Go to Status
       </Link>
-    </div>
+    </Page>
   )
 }
 
 /** The page itself failed: a bug, not an error of the API. */
 export function CrashState() {
   return (
-    <Alert variant="destructive">
-      <h1 className="font-medium">Something went wrong on this page</h1>
-      <p>Reloading usually helps. Nothing you saved is lost.</p>
-      <Button
-        variant="outline"
-        size="sm"
-        onClick={() => {
-          window.location.reload()
-        }}
-      >
-        Reload the page
-      </Button>
-    </Alert>
+    <Page>
+      <Alert variant="destructive">
+        <h1 className="font-semibold">Something went wrong on this page</h1>
+        <p>Reloading usually helps. Nothing you saved is lost.</p>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            window.location.reload()
+          }}
+        >
+          Reload the page
+        </Button>
+      </Alert>
+    </Page>
   )
 }

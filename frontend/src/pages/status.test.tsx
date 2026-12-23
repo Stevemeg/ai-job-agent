@@ -25,7 +25,7 @@ async function card(title: string) {
 test('shows what the API says', async () => {
   renderApp('/status')
   const applications = await card('Applications')
-  expect(applications.getByText('2 awaiting your approval')).toBeVisible()
+  expect(applications.getByText('2 waiting for you')).toBeVisible()
   expect(applications.facts).toContain('Awaiting approval: 2')
   expect(applications.facts).toContain('Declined: 1')
   expect(applications.facts).toContain('Email drafted: 0')
@@ -41,7 +41,7 @@ test('shows what the API says', async () => {
     `Daily budget: ${(1_000_000).toLocaleString()}`,
   ])
   expect((await card('System')).getAllByText('OK')).toHaveLength(3)
-  expect(document.title).toBe('Status · AI Job Agent')
+  expect(document.title).toBe('Status · Job Agent')
 })
 
 describe('nothing yet', () => {
@@ -110,5 +110,5 @@ test('an error can be tried again, and keeps what was there', async () => {
   server.use(fail)
   await userEvent.click(screen.getByRole('button', { name: 'Refresh' }))
   expect(await screen.findByRole('alert')).toBeVisible()
-  expect((await card('Applications')).getByText('2 awaiting your approval')).toBeVisible()
+  expect((await card('Applications')).getByText('2 waiting for you')).toBeVisible()
 })

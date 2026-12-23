@@ -72,7 +72,7 @@ describe('the form', () => {
       onLogin(ok)
       renderApp('/login')
       await submit()
-      expect(await screen.findByText('2 awaiting your approval')).toBeVisible()
+      expect(await screen.findByText('2 waiting for you')).toBeVisible()
     } finally {
       onlineManager.setOnline(true)
     }

@@ -10,6 +10,7 @@ import { FakeEventSource } from '@/test/event-source'
 import { overview } from '@/test/fixtures'
 import { renderApp } from '@/test/render-app'
 import { api, notLoggedIn, server } from '@/test/server'
+import { stubSystemTheme } from '@/test/system-theme'
 
 const emit = (type: Parameters<FakeEventSource['emit']>[0]) => {
   act(() => {
@@ -32,17 +33,28 @@ describe('the shell', () => {
     }
   })
 
+  test('on a phone has the theme and the logout on the Status page', async () => {
+    stubSystemTheme('light', { phone: true })
+    renderApp('/status')
+    await statusPage()
+    expect(screen.getAllByRole('status').filter((it) => it.textContent === 'Connecting…')).toHaveLength(1)
+    const main = within(screen.getByRole('main'))
+    expect(main.getByLabelText('Theme')).toBeVisible()
+    expect(main.getByRole('button', { name: 'Log out' })).toBeVisible()
+    expect(screen.getByRole('navigation')).toBeVisible()
+  })
+
   test('says when there is no such page', async () => {
     renderApp('/nowhere')
     expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeVisible()
-    expect(document.title).toBe('Page not found · AI Job Agent')
+    expect(document.title).toBe('Page not found · Job Agent')
     await userEvent.click(screen.getByRole('link', { name: 'Go to Status' }))
     expect(await statusPage()).toBeVisible()
   })
 
   test('switches and remembers the theme', async () => {
     renderApp('/')
-    await userEvent.selectOptions(await screen.findByLabelText('Theme'), 'Dark')
+    await userEvent.selectOptions(await screen.findByLabelText('Theme'), 'Dark theme')
     expect(document.documentElement).toHaveAttribute('data-theme', 'dark')
     expect(localStorage).toHaveLength(1)
     expect(localStorage.getItem('theme')).toBe('dark')
@@ -105,7 +117,7 @@ describe('a session that ends', () => {
 describe('live updates', () => {
   test('the page changes without a reload', async () => {
     renderApp('/status')
-    expect(await screen.findByText('2 awaiting your approval')).toBeVisible()
+    expect(await screen.findByText('2 waiting for you')).toBeVisible()
     emit('open')
     for (const [event, count] of [
       ['application', 3],
@@ -113,11 +125,11 @@ describe('live updates', () => {
     ] as const) {
       server.use(
         http.get(api('/v1/overview'), () =>
-          HttpResponse.json(overview({ awaiting_approval: count })),
+          HttpResponse.json(overview({ waiting_for_you: count })),
         ),
       )
       emit(event)
-      expect(await screen.findByText(`${count} awaiting your approval`)).toBeVisible()
+      expect(await screen.findByText(`${count} waiting for you`)).toBeVisible()
     }
     expect(FakeEventSource.opened).toHaveLength(1)
   })

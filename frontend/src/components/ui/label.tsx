@@ -7,7 +7,7 @@ function Label({ className, htmlFor, ...props }: ComponentProps<'label'> & { htm
     <label
       data-slot="label"
       htmlFor={htmlFor}
-      className={cn('text-sm leading-none font-medium select-none', className)}
+      className={cn('leading-tight font-semibold', className)}
       {...props}
     />
   )

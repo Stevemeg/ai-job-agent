@@ -23,7 +23,7 @@ export function RequireSession() {
     return <Navigate to={to} replace />
   }
   return (
-    <main className="mx-auto max-w-page p-4">
+    <main className="mx-auto max-w-page p-5">
       {session.status === 'unknown' ? (
         <LoadingState />
       ) : (

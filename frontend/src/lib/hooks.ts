@@ -10,9 +10,26 @@ export function useLiveState(): LiveState {
   return useSyncExternalStore(live.subscribe, live.getState)
 }
 
+export function useMediaQuery(query: string): boolean {
+  return useSyncExternalStore(
+    (listener) => {
+      const list = window.matchMedia(query)
+      list.addEventListener('change', listener)
+      return () => {
+        list.removeEventListener('change', listener)
+      }
+    },
+    () => window.matchMedia(query).matches,
+  )
+}
+
+/** The navigation is a bar at the bottom (Tailwind's max-md). Only for what
+ * is in another place there; how it looks is a matter of classes. */
+export const useIsPhone = (): boolean => useMediaQuery('(width < 48rem)')
+
 export function useDocumentTitle(title: string): void {
   useEffect(() => {
-    document.title = `${title} · AI Job Agent`
+    document.title = `${title} · Job Agent`
   }, [title])
 }
 

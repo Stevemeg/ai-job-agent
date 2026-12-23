@@ -5,12 +5,12 @@ import { cva, type VariantProps } from 'class-variance-authority'
 import type { ComponentProps } from 'react'
 
 const alertVariants = cva(
-  'flex w-full flex-col items-start gap-2 rounded-lg border bg-card px-4 py-3 text-sm',
+  'flex w-full flex-col items-start gap-2 rounded-md border border-border-strong bg-card px-4 py-3',
   {
     variants: {
       variant: {
         default: 'text-card-foreground',
-        destructive: 'border-destructive/40 text-destructive',
+        destructive: 'border-destructive text-destructive',
       },
     },
     defaultVariants: { variant: 'default' },

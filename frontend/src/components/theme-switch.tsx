@@ -1,7 +1,11 @@
 import { useEffect, useState } from 'react'
 import { chooseTheme, followSystemTheme, storedTheme, THEMES, type Theme } from '@/lib/theme'
 
-const LABELS: Record<Theme, string> = { system: 'System', light: 'Light', dark: 'Dark' }
+const LABELS: Record<Theme, string> = {
+  system: 'System theme',
+  light: 'Light theme',
+  dark: 'Dark theme',
+}
 
 /** A native select: it works with a keyboard and on a phone as it is. */
 export function ThemeSwitch() {
@@ -16,7 +20,7 @@ export function ThemeSwitch() {
         setTheme(next)
         chooseTheme(next)
       }}
-      className="h-9 rounded-md border border-input bg-card px-2 text-base md:text-sm"
+      className="-mx-1 min-h-11 cursor-pointer rounded-sm bg-transparent px-0 text-sm text-muted-foreground hover:text-foreground"
     >
       {THEMES.map((option) => (
         <option key={option} value={option}>

@@ -1,14 +1,15 @@
 import { useQuery } from '@tanstack/react-query'
-import { RefreshCw } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { overviewQuery, type Overview } from '@/api/queries'
 import type { components } from '@/api/schema'
+import { Account } from '@/components/account'
+import { Page, PageTitle } from '@/components/page'
 import { EmptyState, ErrorState, LoadingState } from '@/components/states'
 import { Badge, type BadgeVariant } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardTitle } from '@/components/ui/card'
 import { formatClock, formatDateTime, formatDuration, formatNumber } from '@/lib/format'
-import { useDocumentTitle } from '@/lib/hooks'
+import { useDocumentTitle, useIsPhone } from '@/lib/hooks'
 
 type ApplicationStatus = NonNullable<components['schemas']['JobSummary']['application_status']>
 
@@ -26,8 +27,8 @@ const APPLICATION_STATUSES: Record<ApplicationStatus, string> = {
 
 const RUN_STATES: Record<string, { label: string; variant: BadgeVariant }> = {
   idle: { label: 'Not run yet', variant: 'neutral' },
-  running: { label: 'Running', variant: 'warning' },
-  done: { label: 'Done', variant: 'success' },
+  running: { label: 'Running', variant: 'neutral' },
+  done: { label: 'Done', variant: 'neutral' },
   failed: { label: 'Failed', variant: 'destructive' },
 }
 
@@ -35,28 +36,32 @@ export function StatusPage() {
   useDocumentTitle('Status')
   const overview = useQuery(overviewQuery)
   const { data } = overview
+  const phone = useIsPhone()
 
   return (
-    <>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">Status</h1>
-        {data && (
-          <div className="flex items-center gap-3 text-sm text-muted-foreground">
-            <span>As of {formatClock(overview.dataUpdatedAt)}</span>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={overview.isFetching}
-              onClick={() => {
-                void overview.refetch()
-              }}
-            >
-              <RefreshCw aria-hidden />
-              Refresh
-            </Button>
-          </div>
-        )}
-      </div>
+    <Page>
+      <PageTitle
+        aside={
+          data && (
+            <div className="flex items-center gap-4 text-sm text-muted-foreground">
+              <span>As of {formatClock(overview.dataUpdatedAt)}</span>
+              <Button
+                variant="outline"
+                size="sm"
+                className="text-foreground"
+                disabled={overview.isFetching}
+                onClick={() => {
+                  void overview.refetch()
+                }}
+              >
+                Refresh
+              </Button>
+            </div>
+          )
+        }
+      >
+        Status
+      </PageTitle>
       {overview.isError && (
         <ErrorState
           error={overview.error}
@@ -68,7 +73,8 @@ export function StatusPage() {
       )}
       {overview.isPending && <LoadingState label="Loading the status" />}
       {data && <Cards overview={data} />}
-    </>
+      {phone && <Account />}
+    </Page>
   )
 }
 
@@ -95,7 +101,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 }
 
 function Facts({ children }: { children: ReactNode }) {
-  return <dl className="flex flex-col gap-2 text-sm">{children}</dl>
+  return <dl className="flex flex-col gap-2">{children}</dl>
 }
 
 function Heading({ title, badge }: { title: string; badge?: ReactNode }) {
@@ -108,13 +114,13 @@ function Heading({ title, badge }: { title: string; badge?: ReactNode }) {
 }
 
 function Applications({ overview }: { overview: Overview }) {
-  const waiting = overview.awaiting_approval
+  const waiting = overview.waiting_for_you
   const total = Object.values(overview.applications).reduce((sum, count) => sum + count, 0)
   return (
     <Card>
       <Heading
         title="Applications"
-        badge={waiting > 0 && <Badge variant="warning">{waiting} awaiting your approval</Badge>}
+        badge={waiting > 0 && <Badge>{waiting} waiting for you</Badge>}
       />
       {total === 0 ? (
         <EmptyState title="No applications yet">
@@ -149,15 +155,13 @@ function Ranking({ ranking }: { ranking: Overview['ranking'] }) {
     <Card>
       <Heading
         title="Job ranking"
-        badge={
-          <Badge variant={current ? 'success' : 'warning'}>{current ? 'Current' : 'Outdated'}</Badge>
-        }
+        badge={<Badge>{current ? 'Current' : 'Outdated'}</Badge>}
       />
       <Facts>
         {ranking.ranked_at && <Fact label="Ranked">{formatDateTime(ranking.ranked_at)}</Fact>}
       </Facts>
       {!current && (
-        <p className="text-sm text-muted-foreground">
+        <p className="text-muted-foreground">
           Your profile changed after this ranking. The scores are still those of the old one.
         </p>
       )}
@@ -233,7 +237,7 @@ function Health({ ok, error, children }: { ok: boolean; error?: string | null; c
   return (
     <span className="inline-flex flex-wrap items-center justify-end gap-2">
       {error ?? children}
-      <Badge variant={ok ? 'success' : 'destructive'}>{ok ? 'OK' : 'Problem'}</Badge>
+      <Badge variant={ok ? 'neutral' : 'destructive'}>{ok ? 'OK' : 'Problem'}</Badge>
     </span>
   )
 }
@@ -270,7 +274,7 @@ function TokenBudget({ budget }: { budget: Overview['token_budget'] }) {
     <Card>
       <Heading
         title="LLM tokens today"
-        badge={budget.exhausted && <Badge variant="warning">Used up</Badge>}
+        badge={budget.exhausted && <Badge>Used up</Badge>}
       />
       <Facts>
         <Fact label="Used">{formatNumber(budget.used_today ?? 0)}</Fact>
@@ -281,7 +285,7 @@ function TokenBudget({ budget }: { budget: Overview['token_budget'] }) {
           <Fact label="Tasks waiting for tomorrow">{formatNumber(budget.waiting_tasks)}</Fact>
         )}
       </Facts>
-      {budget.error && <p className="text-sm text-destructive">{budget.error}</p>}
+      {budget.error && <p className="text-destructive">{budget.error}</p>}
     </Card>
   )
 }

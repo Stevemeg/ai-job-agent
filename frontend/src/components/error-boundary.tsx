@@ -14,7 +14,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: 
   override render(): ReactNode {
     if (!this.state.failed) return this.props.children
     return (
-      <main className="mx-auto max-w-page p-4">
+      <main>
         <CrashState />
       </main>
     )

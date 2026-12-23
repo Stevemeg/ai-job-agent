@@ -6,17 +6,22 @@ import { cva, type VariantProps } from 'class-variance-authority'
 import type { ComponentProps } from 'react'
 
 const buttonVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-2 rounded-md text-sm font-medium whitespace-nowrap transition-colors disabled:pointer-events-none disabled:opacity-60 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
+  "inline-flex shrink-0 items-center justify-center gap-2 rounded-md text-base font-semibold transition-colors disabled:pointer-events-none disabled:opacity-60 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
-        default: 'bg-primary text-primary-foreground hover:bg-primary/90',
-        outline: 'border bg-card shadow-sm hover:bg-accent hover:text-accent-foreground',
-        ghost: 'hover:bg-accent hover:text-accent-foreground',
+        default: 'bg-primary text-primary-foreground hover:bg-link-hover',
+        outline: 'border border-input bg-transparent hover:bg-accent hover:text-accent-foreground',
+        // Words only. Red for what throws something away.
+        quiet: 'text-muted-foreground hover:text-foreground',
+        danger: 'text-destructive hover:bg-accent',
+        link: 'text-link underline hover:text-link-hover',
       },
       size: {
-        default: 'h-10 px-4',
-        sm: 'h-9 px-3',
+        default: 'min-h-12 px-5',
+        sm: 'min-h-11 px-4',
+        // In a line of text or a list: no box, but as high as a finger needs.
+        inline: 'min-h-11 px-0',
       },
     },
     defaultVariants: { variant: 'default', size: 'default' },

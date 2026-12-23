@@ -1,17 +1,31 @@
-import { useMutation } from '@tanstack/react-query'
 import { cn } from 'cn'
-import { LogOut } from 'lucide-react'
+import { Activity, type LucideIcon } from 'lucide-react'
 import { useEffect } from 'react'
-import { NavLink, Outlet } from 'react-router'
+import { NavLink, Outlet, useMatches } from 'react-router'
 import { live } from '@/api/live'
-import { logOut } from '@/api/session'
-import { Alert } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
+import { useIsPhone } from '@/lib/hooks'
+import { Account } from './account'
 import { ConnectionState } from './connection-state'
-import { ThemeSwitch } from './theme-switch'
+
+interface NavPage {
+  to: string
+  label: string
+  icon: LucideIcon
+}
 
 /** Only pages that exist. */
-const PAGES = [{ to: '/status', label: 'Status' }]
+const PAGES: NavPage[] = [{ to: '/status', label: 'Status', icon: Activity }]
+
+/** A route's `handle`, for the shell around it. */
+export interface RouteHandle {
+  /** The page has a bar of its own at the bottom of a phone, which takes the
+   * place of the navigation. */
+  ownBar?: boolean
+}
+
+function hasOwnBar(handle: unknown): boolean {
+  return typeof handle === 'object' && handle !== null && 'ownBar' in handle && handle.ownBar === true
+}
 
 export function AppShell() {
   useEffect(() => {
@@ -20,66 +34,63 @@ export function AppShell() {
       live.stop()
     }
   }, [])
-  const logout = useMutation({ mutationFn: logOut })
+  const phone = useIsPhone()
+  const ownBar = useMatches().some((match) => hasOwnBar(match.handle))
 
   return (
-    <div className="flex min-h-dvh flex-col">
+    <div className="min-h-dvh md:flex">
       <a
         href="#content"
-        className="sr-only rounded-md bg-card px-3 py-2 focus:not-sr-only focus:absolute focus:m-2"
+        className="sr-only z-20 rounded-md bg-card px-3 py-2 focus:not-sr-only focus:fixed focus:m-2"
       >
         Skip to the content
       </a>
-      <header className="border-b bg-card">
-        <div className="mx-auto flex max-w-page flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
-          <span className="font-semibold">AI Job Agent</span>
-          {/* On a phone the navigation gets a row of its own. */}
-          <nav aria-label="Main" className="order-last w-full sm:order-none sm:w-auto sm:flex-1">
-            <ul className="flex gap-1 overflow-x-auto">
-              {PAGES.map((page) => (
-                <li key={page.to}>
-                  <NavLink
-                    to={page.to}
-                    className={({ isActive }) =>
-                      cn(
-                        'block rounded-md px-3 py-2 text-sm font-medium hover:bg-accent',
-                        isActive ? 'bg-accent text-accent-foreground' : 'text-muted-foreground',
-                      )
-                    }
-                  >
-                    {page.label}
-                  </NavLink>
-                </li>
-              ))}
-            </ul>
-          </nav>
-          <div className="ml-auto flex items-center gap-2">
+      <header className="md:sticky md:top-0 md:flex md:h-dvh md:w-nav md:shrink-0 md:flex-col md:overflow-y-auto md:px-3 md:py-5">
+        {!phone && <p className="px-3 pt-1 pb-5 text-lg leading-tight font-bold">Job Agent</p>}
+        {!(phone && ownBar) && <Navigation />}
+        {!phone && (
+          <div className="mt-auto flex flex-col gap-2 px-3 pt-4">
             <ConnectionState />
-            <ThemeSwitch />
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={logout.isPending}
-              onClick={() => {
-                logout.mutate()
-              }}
-            >
-              <LogOut aria-hidden />
-              {/* Only the icon where there is no room for more. */}
-              <span className="sr-only sm:not-sr-only">Log out</span>
-            </Button>
+            <Account />
           </div>
-        </div>
-      </header>
-      <main id="content" className="mx-auto flex w-full max-w-page flex-1 flex-col gap-6 p-4 sm:py-8">
-        {logout.isError && (
-          <Alert variant="destructive">
-            <p className="font-medium">You are still logged in</p>
-            <p>{logout.error.detail}</p>
-          </Alert>
         )}
+      </header>
+      {/* On a phone the last lines must not end up behind the bar. */}
+      <main id="content" className={cn('min-w-0 flex-1', !ownBar && 'max-md:pb-16')}>
         <Outlet />
       </main>
     </div>
+  )
+}
+
+/** A menu at the side, or a bar at the bottom of a phone. */
+function Navigation() {
+  return (
+    <nav
+      aria-label="Main"
+      className="max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-10 max-md:border-t max-md:bg-card"
+    >
+      <ul className="flex md:flex-col md:gap-1">
+        {PAGES.map(({ to, label, icon: Icon }) => (
+          <li key={to} className="max-md:flex-1">
+            <NavLink
+              to={to}
+              className={({ isActive }) =>
+                cn(
+                  'flex items-center max-md:min-h-15 max-md:flex-col max-md:justify-center max-md:gap-0.5 max-md:text-xs',
+                  'md:min-h-11 md:justify-between md:rounded-md md:px-3',
+                  isActive
+                    ? 'font-semibold max-md:font-bold md:bg-nav-current md:text-nav-current-foreground'
+                    : 'font-medium max-md:text-muted-foreground md:hover:bg-accent',
+                )
+              }
+            >
+              <Icon aria-hidden className="md:hidden" />
+              {label}
+            </NavLink>
+          </li>
+        ))}
+      </ul>
+    </nav>
   )
 }

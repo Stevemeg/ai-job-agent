@@ -1,17 +1,16 @@
-// From shadcn/ui (new-york), on tokens, with the variants the app uses.
+// From shadcn/ui (new-york), on tokens, with the variants the app uses. Not
+// green or amber: those belong to the marks beside a letter.
 import { cn } from 'cn'
 import { cva, type VariantProps } from 'class-variance-authority'
 import type { ComponentProps } from 'react'
 
 const badgeVariants = cva(
-  'inline-flex w-fit shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap',
+  'inline-flex w-fit shrink-0 items-center gap-1.5 rounded-sm px-2 py-0.5 text-sm font-semibold whitespace-nowrap',
   {
     variants: {
       variant: {
-        neutral: 'bg-muted text-muted-foreground',
-        success: 'border-success/40 text-success',
-        warning: 'border-warning/40 text-warning',
-        destructive: 'border-destructive/40 text-destructive',
+        neutral: 'bg-muted text-foreground',
+        destructive: 'bg-destructive text-destructive-foreground',
       },
     },
     defaultVariants: { variant: 'neutral' },

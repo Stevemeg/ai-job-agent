@@ -48,7 +48,7 @@ export function LoginPage() {
 
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-form flex-col justify-center gap-6 p-4">
-      <h1 className="text-xl font-semibold">AI Job Agent</h1>
+      <h1 className="text-2xl leading-tight font-bold">Job Agent</h1>
       {session.status === 'none' && session.reason === 'ended' && !error && (
         <Alert role="status">
           <p>Your session has ended. Log in again to go on.</p>
@@ -82,7 +82,7 @@ export function LoginPage() {
               aria-describedby={wrong ? 'password-error' : undefined}
             />
             {wrong && (
-              <p id="password-error" role="alert" className="text-sm text-destructive">
+              <p id="password-error" role="alert" className="text-destructive">
                 {error.detail}
               </p>
             )}
@@ -100,13 +100,13 @@ function LoginProblem({ error }: { error: ApiError }) {
   if (error.code === 'no_password') {
     return (
       <Alert>
-        <p className="font-medium">No password is set yet</p>
+        <p className="font-semibold">No password is set yet</p>
         <p>Set one on the server, then log in here:</p>
-        <code className="w-full rounded-md bg-muted p-2 font-mono text-xs break-words">
+        <code className="w-full rounded-sm bg-muted p-2 font-mono text-sm break-words">
           {SET_PASSWORD}
         </code>
         <p>With Docker Compose:</p>
-        <code className="w-full rounded-md bg-muted p-2 font-mono text-xs break-words">
+        <code className="w-full rounded-sm bg-muted p-2 font-mono text-sm break-words">
           docker compose run --rm api {SET_PASSWORD}
         </code>
       </Alert>
@@ -116,14 +116,14 @@ function LoginProblem({ error }: { error: ApiError }) {
     // The seconds count down in the button. Here they would be read out each time.
     return (
       <Alert variant="destructive">
-        <p className="font-medium">Too many attempts</p>
+        <p className="font-semibold">Too many attempts</p>
         <p>Wait a moment before the next one. The account is not locked.</p>
       </Alert>
     )
   }
   return (
     <Alert variant="destructive">
-      <p className="font-medium">{error.title}</p>
+      <p className="font-semibold">{error.title}</p>
       <p>{error.detail}</p>
       {error.unreachable && <p>Then try to log in again.</p>}
     </Alert>
