@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
+import { useMemo } from 'react'
 import { Outlet, useMatch } from 'react-router'
-import { inboxQuery } from '@/api/applications'
+import { followUpsQuery, inboxQuery } from '@/api/applications'
 import { SplitPage } from '@/components/split'
 import { ErrorState, LoadingState } from '@/components/states'
 import { QueueList } from '@/inbox/queue'
@@ -18,10 +19,16 @@ export function InboxPage() {
 
 function InboxQueue({ open }: { open: boolean }) {
   const inbox = useQuery(inboxQuery)
+  // Without them the rest is still there.
+  const followUps = useQuery(followUpsQuery).data
+  const shown = useMemo(
+    () => inbox.data && { applications: inbox.data, followUps: followUps ?? [] },
+    [inbox.data, followUps],
+  )
   return (
     <>
       {!open && <InboxTitle />}
-      <QueueList applications={inbox.data}>
+      <QueueList inbox={shown}>
         {inbox.isError ? (
           <ErrorState
             error={inbox.error}

@@ -22,6 +22,22 @@ export function formatDay(value: string, now = Date.now()): string {
   return (sameYear ? day : dayWithYear).format(date)
 }
 
+/** "today", "yesterday", "8 days ago". */
+export function formatDaysAgo(value: string, now = Date.now()): string {
+  const days = Math.round((midnight(now) - midnight(Date.parse(value))) / DAY_MS)
+  if (days <= 0) return 'today'
+  return days === 1 ? 'yesterday' : `${days} days ago`
+}
+
+const time = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' })
+
+/** "Today, 4:20 PM", "Dec 15, 4:20 PM", or only the day. */
+export function formatMoment(value: string, what: 'day' | 'minute' = 'minute'): string {
+  const said = formatDay(value)
+  const start = said.charAt(0).toUpperCase() + said.slice(1)
+  return what === 'day' ? start : `${start}, ${time.format(new Date(value))}`
+}
+
 /** "just now", "5 minutes ago", "3 hours ago", then the day. */
 export function formatAgo(value: string, now = Date.now()): string {
   const minutes = Math.floor((now - Date.parse(value)) / 60_000)

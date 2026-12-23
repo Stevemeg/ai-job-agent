@@ -48,6 +48,19 @@ export function ErrorState({ error, onRetry, retrying = false }: ErrorStateProps
   )
 }
 
+/** Everything but the Inbox needs one. `children`: what for. */
+export function NoProfile({ children }: { children: ReactNode }) {
+  return (
+    <div>
+      <p className="font-semibold">There is no profile yet</p>
+      <p className="mt-1 text-muted-foreground">{children} Upload a resume first.</p>
+      <Link to="/profile" className={cn('mt-4', buttonVariants({ variant: 'outline' }))}>
+        Upload a resume
+      </Link>
+    </div>
+  )
+}
+
 export function NotFoundState() {
   useDocumentTitle('Page not found')
   return (

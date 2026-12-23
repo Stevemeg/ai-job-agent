@@ -55,6 +55,32 @@ describe('the queue', () => {
     expect(screen.queryByRole('region', { name: 'Being drafted' })).not.toBeInTheDocument()
   })
 
+  test('has the ones to follow up on, which lead to the tracker', async () => {
+    playApplications(detail())
+    const due = detail({
+      id: 5,
+      job_id: 105,
+      title: 'Data Analyst',
+      status: 'ready_to_apply',
+      follow_up_due: true,
+      applied_at: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString(),
+    })
+    server.use(http.get(api('/v1/follow-ups/due'), () => HttpResponse.json([due])))
+    renderApp('/inbox')
+    const group = await screen.findByRole('region', { name: 'Time to follow up' })
+    expect(group).toHaveTextContent('Data Analyst, NorthwindApplied 8 days ago, no reply logged')
+    expect(within(group).getByRole('link')).toHaveAttribute('href', '/tracker/105')
+    // They don't wait for a decision, so the number stays that of the drafts.
+    expect(screen.getByRole('link', { name: 'Inbox 1 waiting for you' })).toBeVisible()
+  })
+
+  test('shows the rest when the follow-ups are not there', async () => {
+    playApplications(detail())
+    server.use(http.get(api('/v1/follow-ups/due'), () => problem(422, 'no')))
+    renderApp('/inbox')
+    expect(await screen.findByRole('region', { name: 'Waiting for you' })).toBeVisible()
+  })
+
   test('opens the first one on the desk, and leaves the list on a phone', async () => {
     playApplications(detail(), second())
     const app = renderApp('/inbox')

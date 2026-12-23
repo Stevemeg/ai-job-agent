@@ -32,6 +32,13 @@ export const inboxQuery = queryOptions({
   meta: { refreshOn: ['task', 'application'] },
 })
 
+/** Applied for some days ago, and no reply logged: longest ago first. */
+export const followUpsQuery = queryOptions({
+  queryKey: [APPLICATIONS, 'follow-ups'],
+  queryFn: (context) => unwrap(client.GET('/v1/follow-ups/due', requestFor(context))),
+  meta: { refreshOn: ['application'] },
+})
+
 export const applicationQuery = (id: number) =>
   queryOptions({
     queryKey: [APPLICATIONS, id],

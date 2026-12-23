@@ -33,6 +33,8 @@ export const server = setupServer(
   http.post(api('/v1/auth/logout'), () => new HttpResponse(null, { status: 204 })),
   http.get(api('/v1/overview'), () => HttpResponse.json(overview())),
   http.get(api('/v1/applications'), () => HttpResponse.json([])),
+  http.get(api('/v1/follow-ups/due'), () => HttpResponse.json([])),
+  http.get(api('/v1/tracker'), () => HttpResponse.json([])),
   http.get(api('/v1/jobs'), () =>
     HttpResponse.json({ items: [], total: 0, ranking: { state: 'current' } }),
   ),

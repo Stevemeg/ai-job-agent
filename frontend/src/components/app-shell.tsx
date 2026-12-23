@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { cn } from 'cn'
-import { Activity, BriefcaseBusiness, Inbox, UserRound, type LucideIcon } from 'lucide-react'
+import { Activity, BriefcaseBusiness, Flag, Inbox, UserRound, type LucideIcon } from 'lucide-react'
 import { useEffect } from 'react'
 import { NavLink, Outlet, useMatches } from 'react-router'
 import { live } from '@/api/live'
@@ -8,6 +8,7 @@ import { overviewQuery } from '@/api/queries'
 import { INBOX } from '@/inbox/tabs'
 import { JOBS } from '@/jobs/filters'
 import { useIsPhone } from '@/lib/hooks'
+import { TRACKER } from '@/tracker/jobs'
 import { Account } from './account'
 import { ConnectionState } from './connection-state'
 
@@ -21,6 +22,7 @@ interface NavPage {
 const PAGES: NavPage[] = [
   { to: INBOX, label: 'Inbox', icon: Inbox },
   { to: JOBS, label: 'Jobs', icon: BriefcaseBusiness },
+  { to: TRACKER, label: 'Tracker', icon: Flag },
   { to: '/profile', label: 'Profile', icon: UserRound },
   { to: '/status', label: 'Status', icon: Activity },
 ]

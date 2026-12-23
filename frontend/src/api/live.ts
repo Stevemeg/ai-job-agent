@@ -20,7 +20,7 @@ import { checkSession, type SessionState } from './session'
 export type LiveState = 'connecting' | 'live' | 'reconnecting'
 
 const EVENTS = '/v1/events' satisfies keyof paths
-const CHANGES: readonly ChangeType[] = ['task', 'application']
+const CHANGES: readonly ChangeType[] = ['task', 'application', 'tracker', 'memory']
 /** One statement can change hundreds of rows: collect before refetching. */
 const COLLECT_MS = 250
 const FIRST_DELAY_MS = 1_000

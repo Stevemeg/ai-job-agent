@@ -8,7 +8,7 @@ import { PageTitle } from '@/components/page'
 import { RankingBar } from '@/components/ranking-bar'
 import { formatScore, ScoreBar } from '@/components/score'
 import { LIST, LIST_ITEM, LIST_ROW, ListChanged } from '@/components/split'
-import { ErrorState, LoadingState } from '@/components/states'
+import { ErrorState, LoadingState, NoProfile } from '@/components/states'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -136,18 +136,7 @@ export function JobList({ filters, path }: JobListProps) {
 }
 
 function JobsError({ error, noProfile }: { error: ReactNode; noProfile: boolean }) {
-  if (!noProfile) return error
-  return (
-    <div>
-      <p className="font-semibold">There is no profile yet</p>
-      <p className="mt-1 text-muted-foreground">
-        Jobs are scored against your profile, so upload a resume first.
-      </p>
-      <Link to="/profile" className={cn('mt-4', buttonVariants({ variant: 'outline' }))}>
-        Upload a resume
-      </Link>
-    </div>
-  )
+  return noProfile ? <NoProfile>Jobs are scored against your profile.</NoProfile> : error
 }
 
 function JobRow({ job, query }: { job: Job; query: string }) {

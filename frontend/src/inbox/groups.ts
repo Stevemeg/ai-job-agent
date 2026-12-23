@@ -1,11 +1,13 @@
-/** The inbox's four groups, and which application is in which. */
+/** The inbox's groups, and which application is in which. The follow-ups come
+ * from a list of their own: those are applied for, so not open any more. */
 import type { Application, LastDecision } from '@/api/applications'
 
-export type Group = 'waiting' | 'ready' | 'drafting' | 'unfinished'
+export type Group = 'waiting' | 'ready' | 'followUp' | 'drafting' | 'unfinished'
 
 export const GROUPS: Record<Group, string> = {
   waiting: 'Waiting for you',
   ready: 'Ready to apply',
+  followUp: 'Time to follow up',
   drafting: 'Being drafted',
   unfinished: 'Did not finish',
 }
@@ -51,8 +53,14 @@ const latest =
     Date.parse(when(b)) - Date.parse(when(a))
 
 /** Waiting: best score first, as the API sorts them. The others: latest first. */
-export function groupQueue(applications: Application[]): Queue {
-  const queue: Queue = { waiting: [], ready: [], drafting: [], unfinished: [] }
+export function groupQueue(applications: Application[], followUps: Application[] = []): Queue {
+  const queue: Queue = {
+    waiting: [],
+    ready: [],
+    followUp: [...followUps],
+    drafting: [],
+    unfinished: [],
+  }
   for (const application of applications) {
     const group = groupOf(application)
     if (group) queue[group].push(application)

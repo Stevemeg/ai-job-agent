@@ -73,11 +73,14 @@ interface SheetHeaderProps {
   /** The line below the title. */
   about: string
   posting: string | null | undefined
+  /** To other pages of the app about it, before the posting. */
+  links?: ReactNode
   /** The tabs. */
   children?: ReactNode
 }
 
-export function SheetHeader({ back, title, titleRef, about, posting, children }: SheetHeaderProps) {
+export function SheetHeader(props: SheetHeaderProps) {
+  const { back, title, titleRef, about, posting, links, children } = props
   // On the desk the list has the h1.
   const Title = useIsDesk() ? 'h2' : 'h1'
   return (
@@ -96,7 +99,12 @@ export function SheetHeader({ back, title, titleRef, about, posting, children }:
           </Title>
           <p className="mt-1 text-muted-foreground">{about}</p>
         </div>
-        {posting && <PostingLink href={posting} look="link" />}
+        {(links !== undefined || posting) && (
+          <div className="flex flex-wrap gap-x-6">
+            {links}
+            {posting && <PostingLink href={posting} look="link" />}
+          </div>
+        )}
       </div>
       {children}
     </header>

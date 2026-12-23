@@ -13,6 +13,10 @@ import { JobsPage, NoJobOpen } from '@/pages/jobs'
 import { LoginPage } from '@/pages/login'
 import { PROFILE, ProfilePage } from '@/pages/profile'
 import { StatusPage } from '@/pages/status'
+import { NoTrackedJobOpen, TrackerPage } from '@/pages/tracker'
+import { AddJob } from '@/tracker/add'
+import { TRACKER } from '@/tracker/jobs'
+import { TrackedJobSheet } from '@/tracker/sheet'
 
 export const routes: RouteObject[] = [
   { path: LOGIN, element: <LoginPage /> },
@@ -42,6 +46,19 @@ export const routes: RouteObject[] = [
             children: [
               { index: true, element: <NoJobOpen /> },
               { path: ':id', element: <JobSheet />, handle: { ownBar: true } satisfies RouteHandle },
+            ],
+          },
+          {
+            path: TRACKER,
+            element: <TrackerPage />,
+            children: [
+              { index: true, element: <NoTrackedJobOpen /> },
+              { path: 'new', element: <AddJob /> },
+              {
+                path: ':id',
+                element: <TrackedJobSheet />,
+                handle: { ownBar: true } satisfies RouteHandle,
+              },
             ],
           },
           { path: PROFILE, element: <ProfilePage /> },

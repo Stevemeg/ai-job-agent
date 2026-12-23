@@ -1,3 +1,5 @@
+import type { ChangeType } from '@/api/query-client'
+
 /** Stands in for the browser's EventSource, which jsdom doesn't have. */
 export class FakeEventSource extends EventTarget {
   static opened: FakeEventSource[] = []
@@ -27,7 +29,7 @@ export class FakeEventSource extends EventTarget {
   }
 
   /** As the browser does: nothing is delivered after close(). */
-  emit(type: 'open' | 'error' | 'task' | 'application' | 'resync'): void {
+  emit(type: 'open' | 'error' | 'resync' | ChangeType): void {
     if (!this.closed) this.dispatchEvent(new MessageEvent(type, { data: '{}' }))
   }
 }
