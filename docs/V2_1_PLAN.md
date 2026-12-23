@@ -34,6 +34,21 @@ on Windows. The merge commit tagged `v2.0.0` (`4f868b9`) has the same tree:
 | Without a database | `pytest -m "not db"` | 688 passed |
 | With Postgres 16 | `pytest -m db` | 245 passed, 1 skipped (the SIGTERM test needs POSIX; it runs in CI) |
 
+## U1 record
+
+At the end of U1, 2026-12-23:
+
+| Suite | Result |
+|---|---|
+| Without a database | 788 passed |
+| With Postgres 16 | 306 passed, 1 skipped (POSIX only; it runs in CI) |
+
+Left open on purpose, for later phases:
+
+- Compose still requires `API_TOKEN`, although a login password would do. U2 decides, when it puts Caddy in front.
+- Jobs carry the dates the collector first and last saw them. The boards' own posting dates are not collected, so there is no "posted" date.
+- A browser's `EventSource` gives up on an error status, so the SPA (U3) has to open a new stream after a 401 or a 503 itself.
+
 ## Additions to U1's scope
 
 Endpoints, found by comparing what Streamlit calls in Python with what the API
