@@ -163,7 +163,7 @@ Then:
    `curl -X POST -H "Authorization: Bearer $API_TOKEN" http://localhost:8000/v1/scans`
 4. Drafts land in the **Inbox** tab. Review the flags and claims, then approve, edit or decline. An approval gives you a packet (and, with Gmail configured, one draft in your Gmail). **You** send and submit.
 
-The new web app is at **https://localhost**. It is being built ([plan](docs/V2_1_PLAN.md)): so far it has the login and a live **Status** page; everything else is still in the UI on port 8501. The browser warns about the certificate until you [trust it](docs/DEPLOYMENT.md#the-web-app). If port 443 is taken, set `WEB_PORT=8443` and `APP_ORIGINS=https://localhost:8443` in `.env`.
+The new web app is at **https://localhost**. It is being built ([plan](docs/V2_1_PLAN.md)): it has the **Inbox** (letters, resume changes and every decision), the **Jobs**, your **Profile** with the resume upload, and a live **Status** page. The tracker, the memory, the skill analysis and starting scans are still in the UI on port 8501. The browser warns about the certificate until you [trust it](docs/DEPLOYMENT.md#the-web-app). If port 443 is taken, set `WEB_PORT=8443` and `APP_ORIGINS=https://localhost:8443` in `.env`.
 
 Gmail drafts are optional: see [CONFIGURATION.md](CONFIGURATION.md#approvals-and-gmail-drafts-phase-5). Deployment notes: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
@@ -212,9 +212,9 @@ npm run dev                          # http://localhost:5173, /api goes to the A
 | `npm run lint` · `npm run typecheck` · `npm test` | ESLint, the type check, the unit tests (Vitest, with the API played by MSW) |
 | `npm run api:types` | Writes `src/api/schema.ts` from `docs/openapi.json`, after an API change. `npm run api:check` fails when it is out of date |
 | `npm run build` · `npm run size` | The production build and its size |
-| `npm run e2e` | Playwright against a running stack; CI's `web-smoke` job shows the setup |
+| `npm run e2e` | Playwright against a running **throwaway** stack with made-up data (`e2e/seed.py` replaces the profile and the jobs); CI's `web-smoke` job shows the setup. The `screens` project checks every screen with axe and leaves pictures in `frontend/screenshots/` |
 
-Every color, font, size, radius and spacing step is a variable in `src/styles/tokens.css`. Components only use the names, and a test checks that.
+Every color, font, size, radius and spacing step is a variable in `src/styles/tokens.css`. Components only use the names, and a test checks that. The design, with its rules and pictures, is in [docs/design/u3/](docs/design/u3/DESIGN.md).
 
 ##  Configuration
 

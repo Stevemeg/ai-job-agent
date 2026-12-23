@@ -4,9 +4,9 @@ All notable changes to this project. Format follows [Keep a Changelog](https://k
 
 ## [Unreleased] — v2.1, to be released as 3.0.0
 
-The backend and the first screens of the web app of
+The backend and the core screens of the web app of
 [ADR-002](docs/adr/ADR-002-web-frontend.md) ([plan](docs/V2_1_PLAN.md), phases
-U1 and U2).
+U1 to U3).
 
 ### Breaking
 - **Reads need credentials.** Every operation except `GET /healthz` and `POST /v1/auth/login` needs `Authorization: Bearer <API_TOKEN>` or a login session, on localhost too. That includes `GET /readyz` and `GET /metrics`: give your Prometheus scrape job the token.
@@ -28,9 +28,13 @@ U1 and U2).
 - Settings: `APP_ORIGINS`, `TRUSTED_PROXIES`, `SESSION_IDLE_HOURS`, `SESSION_MAX_DAYS`.
 - `ranking` in `GET /v1/jobs` and `GET /v1/overview`: whether the scores belong to the current profile (`current`, `outdated`, `none`). After a profile change the list keeps showing the most recent ranking, marked as outdated, instead of nothing. A new table, `rankings`, records completed rankings.
 - `python -m backend.api.set_password --stdin`, for scripts and CI.
-- **The web app** (`frontend/`): React 19 in strict TypeScript, on types generated from `docs/openapi.json`. So far a login, the app shell (navigation, theme, connection state, logout) and a Status page that updates live. Streamlit is unchanged and still has everything else.
+- **The web app** (`frontend/`): React 19 in strict TypeScript, on types generated from `docs/openapi.json`, with a login, light and dark themes, phone and desktop layouts, and live updates. Streamlit is unchanged and still has everything else.
+  - **Inbox:** the letter with the checker's marks in place, the resume's changes and why the job matched; approve, decline or edit, then both files and "I have applied". An edit that says something your profile doesn't is shown at its paragraph and saved only if you keep it.
+  - **Jobs:** search, filters and pages in the address; for one job the parts of its score, your skills and the description; and a draft for a job the agent did not pick. An outdated ranking says so, and ranking again is always your click.
+  - **Profile:** upload a resume, see what was read with low confidence, and correct education, experience, projects and skills.
+  - **Status:** the queue, the last scan and the worker.
 - **Compose service `web`:** Caddy serves the web app on `https://localhost` and passes only `/api/v1/*` and `/api/healthz` to the API, with a strict Content-Security-Policy. `WEB_PORT` moves it to another port.
-- CI jobs `frontend` (types, lint, unit tests, build) and `web-smoke` (the Compose stack in Chromium, Firefox and WebKit).
+- CI jobs `frontend` (types, lint, unit tests, build) and `web-smoke` (the Compose stack in Chromium, Firefox and WebKit: an application from draft to files, and every screen checked by axe).
 
 ### Changed
 - **Compose no longer requires `API_TOKEN`:** a login password will do. On a first run set it before `docker compose up`: `docker compose run --rm --build api python -m backend.api.set_password`.
@@ -45,6 +49,7 @@ U1 and U2).
 - The daily maintenance also deletes expired login sessions and old throttle counters.
 
 ### Fixed
+- **A resume without a phone, college or grade made the profile unreadable:** the upload saved it but answered 500, and so did every `GET /v1/profile` after it. What the parser doesn't find is an empty text now.
 - Parsing an uploaded resume blocked every other request to the API; it runs in a worker thread now.
 - Two first requests at the same time could fail with a 503 while both created the user's row.
 - Compose did not pass `AGENT_DAILY_TOKEN_BUDGET` to the worker, so the budget set in `.env` had no effect there.

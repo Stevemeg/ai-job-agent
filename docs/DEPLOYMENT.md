@@ -57,7 +57,7 @@ cp .env.example .env          # set GROQ_API_KEY, AGENT_ENABLED, and API_TOKEN i
 docker compose run --rm --build api python -m backend.api.set_password
 
 docker compose up --build
-# Web: https://localhost         (the new web app: login and Status so far)
+# Web: https://localhost         (the new web app: inbox, jobs, profile, status)
 # UI:  http://localhost:8501
 # API: http://localhost:8000/docs   (every request but /healthz needs API_TOKEN or a login)
 # DB:  localhost:5432

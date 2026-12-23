@@ -19,7 +19,7 @@ tests for what it introduces.
 | U0 | Baseline + design record | `v2.1-web` branched from the v2.0.0 code, pytest baseline recorded, ADR-002 and this plan committed, and no files under `backend/` or `tests/` changed. | ✅ Done |
 | U1 | Backend for the browser | Login, logout and sessions work with the cookie and CSRF rules of ADR-002; every operation except `/healthz` needs a session or the bearer token and returns 401 when no credentials are configured; errors are `application/problem+json` with a string `detail`; an SSE stream reports a committed task or application change within 2 seconds; failed decisions, follow-ups due, on-demand documents and a single job have endpoints; and Pydantic is pinned and CI fails when the committed OpenAPI spec is out of date. | ✅ Done |
 | U2 | Frontend scaffold | `frontend/` builds in strict TypeScript on the generated client, CI lints, type-checks, tests and builds it, and a user can log in, see the app shell and log out on one origin, both through Caddy in Compose and through the Vite dev server. | ✅ Done |
-| U3 | Core screens | In the browser alone a user can upload a resume, correct the profile, browse ranked jobs with the reasons for each match, and review, edit, approve or decline an application, with progress appearing without a page reload. | Planned |
+| U3 | Core screens | In the browser alone a user can upload a resume, correct the profile, browse ranked jobs with the reasons for each match, and review, edit, approve or decline an application, with progress appearing without a page reload. | ✅ Done |
 | U4 | Remaining screens | Overview, skills, gaps, suggestions, career paths, tracker, memory, follow-ups, failed decisions, scans, agent runs and system status are in the SPA; a checklist shows nothing Streamlit does is missing; and Compose no longer runs Streamlit. | Planned |
 | U5 | Quality / E2E | Playwright drives upload → draft → approve → packet against the real stack with the fake LLM in CI; every screen passes automated accessibility checks and works by keyboard and at phone width; the CSP is enforced; and tests cover CSRF, session expiry, the login rate limit and unauthenticated reads. | Planned |
 | U6 | Public demo + release | A hosted `DEMO_MODE` stack shows a synthetic profile and refuses every mutation, the mode starts only on a database marked by the demo seed command, with no real files under `data/` and none of `GROQ_API_KEY`, `GMAIL_*` or `API_TOKEN` set, the docs and screenshots match the app, CI is green, and `v3.0.0` is tagged from a reviewed merge to `main`. | Planned |
@@ -71,9 +71,45 @@ What U2 decided beyond its criteria:
 
 Left open on purpose, for later phases:
 
-- The look is neutral. A visual design comes before U3 and replaces `frontend/src/styles/tokens.css`.
-- A refetch that follows an event counts as activity in the session, so a tab left open on Status stays logged in while tasks keep changing, up to `SESSION_MAX_DAYS`.
+- The look is neutral. A visual design comes before U3 and replaces `frontend/src/styles/tokens.css`. (It did.)
+- A refetch that follows an event counts as activity in the session, so a tab left open on Status stays logged in while tasks keep changing, up to `SESSION_MAX_DAYS`. (Not since U3: such a request says `X-Background-Refresh`.)
 - Playwright's WebKit is close to Safari but not the same program. Safari itself was not tested.
+
+## U3 record
+
+At the end of U3, 2026-12-23. The design is in [design/u3/](design/u3/DESIGN.md).
+
+| Suite | Result |
+|---|---|
+| Backend without a database | 814 passed |
+| Backend with Postgres 16 | 324 passed, 1 skipped (POSIX only; it runs in CI) |
+| Frontend unit tests (`npm test`) | 333 passed |
+| Browser tests on the real stack (`npm run e2e`) | 44 passed: login to logout, and an application from draft to files, in Chromium, Firefox and WebKit; 29 screens and states in both themes at 390 and 1360 px; a resume upload; and Caddy's rules |
+
+axe finds no serious or critical problem on any screen. The built app is 511 kB, 161 kB compressed, plus two fonts of 47 kB and 132 kB.
+
+Where the app departs from the design, and why:
+
+- **"Missing" skills are called "Not in the posting".** The API's `missing_skills` are skills of yours that the posting doesn't name, not skills you lack.
+- **"Worth a second look" lists sections, not fields.** The parser says how sure it is of its contact, skills, projects and education, with warnings.
+- **The resume tab says that your skills were put in another order,** because they are.
+- **The theme and, on a phone, the logout stay.** The design doesn't show them.
+- **More buttons on Profile:** adding a degree, a project or a skill, and discarding changes.
+
+What U3 decided beyond its criteria:
+
+- **A mark needs certainty.** A flag is an exact string of the text. A claim belongs to a paragraph; its sentence is highlighted only if exactly one fits, and nothing otherwise.
+- **Unsaved text is kept outside React,** per application and for the profile. It survives live updates, a lost connection and a session that ends, and a logout forgets it.
+- **Lists don't move under the pointer.** If a live update would reorder one that is in use, it offers to show the change instead.
+- **An edit is always sent without an acknowledgement first.** Only flags that you were shown and kept are acknowledged.
+- **The upload uses `XMLHttpRequest`,** because `fetch` can't say how much was sent. It follows the same CSRF and session rules.
+
+Left open on purpose, for later phases:
+
+- Name, email, phone and links can't be edited on Profile. The design has no fields for them, and Streamlit's review step does.
+- `PUT /v1/profile` has no version check. The page notices a profile that changed elsewhere when it reads it again, on returning to the tab, but two saves in the same moment are last-write-wins.
+- Playwright's WebKit downloads nothing from an address with a self-signed certificate, so there the test reads the file's address instead of clicking it.
+- U5 asks for a browser test from upload to files. Both halves exist, but as two tests.
 
 ## Additions to U1's scope
 

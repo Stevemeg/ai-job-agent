@@ -29,7 +29,7 @@ Design rules: routers contain no business logic (every endpoint is a thin adapte
 | GET | `/v1/auth/session` | `auth.sessions` | The current session and its CSRF token |
 | GET | `/v1/overview` | `services.overview.overview` | The start page in one read: applications by status, how many await approval and how many of those still wait for you (`waiting_for_you`), the latest scan and agent run, the queue, worker and scheduler health, today's token budget |
 | GET | `/v1/events` | `api.changes` | Live updates: which tasks and applications changed, as Server-Sent Events ([details](#live-updates)) |
-| POST | `/v1/resumes` | `resume_parser.api.parse_resume_pdf` | Upload PDF → parsed profile + parse confidence. 422 if the file isn't a PDF, 413 over 10 MB |
+| POST | `/v1/resumes` | `resume_parser.api.parse_resume_pdf` | Upload PDF → parsed profile + parse confidence. A text the parser didn't find is `""`. 422 if the file isn't a PDF, 413 over 10 MB |
 | GET | `/v1/profile` | — | Current profile |
 | PUT | `/v1/profile` | `resume_parser.api.save_profile` | Save user-corrected profile (Review & Edit). Phase 8: the profile carries `experience` ({title, company, dates, location, bullets}) |
 | PUT | `/v1/profile/education` | `resume_parser.api.save_profile` | Replace just the education entries (Phase 8) |
