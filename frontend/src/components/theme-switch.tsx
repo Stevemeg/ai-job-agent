@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { chooseTheme, followSystemTheme, storedTheme, THEMES, type Theme } from '@/lib/theme'
+import { useState } from 'react'
+import { chooseTheme, storedTheme, THEMES, type Theme } from '@/lib/theme'
 
 const LABELS: Record<Theme, string> = {
   system: 'System theme',
@@ -10,7 +10,6 @@ const LABELS: Record<Theme, string> = {
 /** A native select: it works with a keyboard and on a phone as it is. */
 export function ThemeSwitch() {
   const [theme, setTheme] = useState(storedTheme)
-  useEffect(followSystemTheme, [])
   return (
     <select
       aria-label="Theme"
