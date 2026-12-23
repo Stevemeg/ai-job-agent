@@ -11,6 +11,7 @@ from typing import Any
 from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import JSONB
 
+from ..database import notes
 from ..database.db import APPLICATION_DONE_STATUSES, get_engine, init_db
 from .locations import LocationPolicy, job_eligibility
 from .titles import TitlePolicy
@@ -336,10 +337,7 @@ def persist(application_id: int, artifacts: dict[str, dict], *,
             conn.execute(_DRAFTED_EVENT, {
                 "user_id": app["user_id"], "job_id": app["job_id"],
                 "match_score": app["match_score"], "score_breakdown": breakdown,
-                "note": (f"Agent drafted a tailored resume and cover letter "
-                         f"(application #{application_id}"
-                         f"{', needs review' if needs_review else ''}); "
-                         "awaiting your approval, nothing was sent.")})
+                "note": notes.drafted(application_id, needs_review=needs_review)})
     return first
 
 

@@ -2,7 +2,7 @@
 changes.py -- what changed in Postgres, for the open GET /v1/events streams
 (ADR-002 section 6).
 
-Triggers on tasks and applications NOTIFY in the writer's transaction
+Triggers on tasks, applications, events and agent_memories NOTIFY in the writer's transaction
 (database/db.py), so a change is heard once it is committed and never when
 it is rolled back. One thread per API process holds one LISTEN connection
 and hands every notification to each open stream (Subscriber).
@@ -41,9 +41,13 @@ TCP_KEEPALIVE = {"keepalives": 1, "keepalives_idle": 15, "keepalives_interval": 
                  "keepalives_count": 3}
 
 
+# What a stream reports. "session" is on the channel too, but ends streams.
+KINDS = ("task", "application", "tracker", "memory")
+
+
 @dataclass(frozen=True)
 class Change:
-    type: str                          # task | application | resync
+    type: str                          # one of KINDS, or resync
     id: int | None = None
 
 
@@ -210,7 +214,7 @@ class ChangeFeed:
             return
         if kind == "session":
             self.end_session(key)
-        elif kind in ("task", "application"):
+        elif kind in KINDS:
             self.publish(Change(kind, key))
 
     # ---- the app's lifetime ----------------------------------------------------------

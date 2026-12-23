@@ -14,7 +14,18 @@ Both functions upsert the job into canonical_jobs first (insert if new,
 update last_seen_at if already known), so events always have a stable job_id
 to point to, regardless of how many times the same job gets re-scraped.
 """
-from .db import get_session, init_db, CanonicalJob, Event, VALID_EVENT_TYPES
+from sqlalchemy import text
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+from .db import FOLLOWED_UP, get_session, init_db, CanonicalJob, Event, VALID_EVENT_TYPES
+
+
+class NotApplied(ValueError):
+    """'followed_up' for a job without an 'applied' event."""
+
+
+class KeyReused(ValueError):
+    """An idempotency key that already logged another job or event type."""
 
 
 def _get_or_create_job(session, job_dict):
@@ -28,7 +39,6 @@ def _get_or_create_job(session, job_dict):
     keeps the common (already known) path from burning a SERIAL value on a
     conflicting insert for every impression."""
     from sqlalchemy import func
-    from sqlalchemy.dialects.postgresql import insert as pg_insert
 
     company = (job_dict.get("company") or "").strip()
     normalized_title = CanonicalJob.normalize_title(job_dict.get("title", ""))
@@ -93,12 +103,16 @@ def log_impressions(user_id, ranked_jobs):
 
 
 def log_outcome(user_id, company, title, event_type, match_score=None,
-                score_breakdown=None, note=None):
-    """Logs a manual outcome event (applied / interview / rejected / offer /
-    save / dismiss / click) for a job identified by company + title.
+                score_breakdown=None, note=None, idempotency_key=None):
+    """Logs a manual outcome event (applied / followed_up / interview /
+    rejected / offer / save / dismiss / click) for a job identified by
+    company + title. Returns the event's id; a repeated idempotency_key logs
+    nothing and returns the first one's.
 
     Raises ValueError for an invalid event_type BEFORE hitting the DB, so the
-    caller gets a clear Python error instead of a raw SQL constraint error.
+    caller gets a clear Python error instead of a raw SQL constraint error;
+    NotApplied for 'followed_up' where nothing was applied for (it would
+    otherwise put an unknown job on the tracker); KeyReused.
     """
     if event_type not in VALID_EVENT_TYPES:
         raise ValueError(
@@ -109,22 +123,53 @@ def log_outcome(user_id, company, title, event_type, match_score=None,
     # locks this session's own writes hold (memoized: free after the first).
     init_db()
     with get_session() as session:
+        if event_type == FOLLOWED_UP and not _applied_for(session, user_id, company, title):
+            raise NotApplied("There is no 'applied' event for this job, so there is "
+                             "nothing to follow up on.")
         canonical = _get_or_create_job(session, {"company": company, "title": title})
         return add_outcome(session, user_id=user_id, job_id=canonical.id,
                            event_type=event_type, match_score=match_score,
-                           score_breakdown=score_breakdown, note=note).id
+                           score_breakdown=score_breakdown, note=note,
+                           idempotency_key=idempotency_key).id
+
+
+def _applied_for(session, user_id, company, title):
+    return session.execute(text(
+        "SELECT EXISTS (SELECT 1 FROM events e JOIN canonical_jobs j ON j.id = e.job_id "
+        "WHERE e.user_id = :u AND e.event_type = 'applied' AND j.company = :c "
+        "AND j.normalized_title = :t)"),
+        {"u": user_id, "c": (company or "").strip(),
+         "t": CanonicalJob.normalize_title(title)}).scalar()
 
 
 def add_outcome(session, *, user_id, job_id, event_type, match_score=None,
-                score_breakdown=None, note=None):
+                score_breakdown=None, note=None, idempotency_key=None):
     """An outcome event for a known job, with what follows from it (an
     'applied' queues the follow-up), in the caller's transaction. Returns the
-    Event."""
+    Event. Of several requests with one idempotency_key, also at the same
+    time, the first logs it and the others get that event back."""
     from ..agent.followups import on_event_logged
-    event = Event(user_id=user_id, job_id=job_id, event_type=event_type,
-                  match_score=match_score, score_breakdown=score_breakdown, note=note)
-    session.add(event)
-    session.flush()
+    if idempotency_key is None:
+        event = Event(user_id=user_id, job_id=job_id, event_type=event_type,
+                      match_score=match_score, score_breakdown=score_breakdown, note=note)
+        session.add(event)
+        session.flush()
+    else:
+        values = {"match_score": match_score, "score_breakdown": score_breakdown, "note": note}
+        made = session.execute(
+            pg_insert(Event.__table__)
+            .values(user_id=user_id, job_id=job_id, event_type=event_type,
+                    idempotency_key=idempotency_key,
+                    **{k: v for k, v in values.items() if v is not None})
+            .on_conflict_do_nothing(index_elements=["user_id", "idempotency_key"],
+                                    index_where=text("idempotency_key IS NOT NULL"))
+            .returning(Event.__table__.c.id)).scalar()
+        event = session.query(Event).filter_by(user_id=user_id,
+                                               idempotency_key=idempotency_key).one()
+        if made is None:
+            if (event.job_id, event.event_type) != (job_id, event_type):
+                raise KeyReused("This Idempotency-Key already logged another event.")
+            return event
     on_event_logged(session.connection(), user_id=user_id, job_id=job_id,
                     event_id=event.id, event_type=event_type)
     return event

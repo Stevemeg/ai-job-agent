@@ -1050,6 +1050,23 @@
         "title": "AppliedMemory",
         "type": "object"
       },
+      "AppliedNote": {
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "title": "AppliedNote",
+        "type": "object"
+      },
       "ApprovalRecord": {
         "properties": {
           "application_version": {
@@ -1171,6 +1188,8 @@
             "enum": [
               "task",
               "application",
+              "tracker",
+              "memory",
               "resync"
             ],
             "title": "Type",
@@ -1478,7 +1497,7 @@
             "type": "string"
           },
           "event_type": {
-            "pattern": "^(save|applied|interview|rejected|offer|dismiss|click)$",
+            "pattern": "^(save|applied|followed_up|interview|rejected|offer|dismiss|click)$",
             "title": "Event Type",
             "type": "string"
           },
@@ -4225,6 +4244,10 @@
             "title": "Event Type",
             "type": "string"
           },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
           "note": {
             "anyOf": [
               {
@@ -4246,9 +4269,32 @@
               }
             ],
             "title": "Source"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "your_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Your Note"
           }
         },
         "required": [
+          "id",
           "event_type",
           "created_at"
         ],
@@ -4257,6 +4303,51 @@
       },
       "TrackedJob": {
         "properties": {
+          "application_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Application Id"
+          },
+          "application_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "queued",
+                  "drafting",
+                  "awaiting_approval",
+                  "approved",
+                  "declined",
+                  "expired",
+                  "ready_to_apply",
+                  "email_drafted",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Application Status"
+          },
+          "applied_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applied At"
+          },
           "apply_link": {
             "anyOf": [
               {
@@ -4272,6 +4363,37 @@
             "title": "Company",
             "type": "string"
           },
+          "company_display": {
+            "title": "Company Display",
+            "type": "string"
+          },
+          "follow_up_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Follow Up At"
+          },
+          "follow_up_draft": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FollowUpDraft"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "follow_up_due": {
+            "default": false,
+            "title": "Follow Up Due",
+            "type": "boolean"
+          },
           "history": {
             "items": {
               "$ref": "#/components/schemas/TrackedEvent"
@@ -4279,8 +4401,23 @@
             "title": "History",
             "type": "array"
           },
+          "job_id": {
+            "title": "Job Id",
+            "type": "integer"
+          },
           "last_activity": {
             "title": "Last Activity"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location"
           },
           "match_score": {
             "anyOf": [
@@ -4293,6 +4430,17 @@
             ],
             "title": "Match Score"
           },
+          "posting_link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Posting Link"
+          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -4303,7 +4451,9 @@
           }
         },
         "required": [
+          "job_id",
           "company",
+          "company_display",
           "title",
           "status",
           "last_activity",
@@ -4941,7 +5091,7 @@
     },
     "/v1/applications/{application_id}/applied": {
       "post": {
-        "description": "You applied for this job yourself, with these files. Logged as the\ntracker logs it (POST /v1/tracker/events with `applied`), so the same\nfollow-up is due AGENT_FOLLOW_UP_DAYS later. Saying it again changes\nnothing. 409 unless the application was approved.",
+        "description": "You applied for this job yourself, with these files. Logged as the\ntracker logs it (POST /v1/tracker/events with `applied`), with the version\nof the files and your note, so the same follow-up is due\nAGENT_FOLLOW_UP_DAYS later. Saying it again changes\nnothing. 409 unless the application was approved.",
         "operationId": "mark_applied",
         "parameters": [
           {
@@ -4954,6 +5104,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/AppliedNote"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -8207,7 +8374,30 @@
     },
     "/v1/tracker/events": {
       "post": {
+        "description": "Log an event for a job, named by its company and title. `applied`\nstarts the follow-up reminder of the job's application; `followed_up`\n(you wrote to them) ends it and changes nothing else, and is a 409 for a\njob without an `applied` event. A key that already logged another event\nis a 409 too.",
         "operationId": "create_event",
+        "parameters": [
+          {
+            "description": "Any text of yours that names this one event, such as a UUID. The same request with the same key again logs nothing and returns the first event's id.",
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any text of yours that names this one event, such as a UUID. The same request with the same key again logs nothing and returns the first event's id.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -8258,6 +8448,16 @@
               }
             },
             "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
           },
           "422": {
             "content": {

@@ -13,7 +13,7 @@ draft, which you send yourself if you want to.
 
   the "follow_up" task, when due (run_follow_up_task)
       - a later outcome event for the job (interview, rejected, offer,
-        dismiss): nothing to do.
+        dismiss), or "I followed up" (followed_up): nothing to do.
       - otherwise: applications.follow_up_due = true (the Inbox lists it),
         and -- only if the JD names a contact address AND Gmail is
         configured -- ONE follow-up Gmail draft, exactly once: its
@@ -22,7 +22,8 @@ draft, which you send yourself if you want to.
         committed before Gmail is called, and a retry searches Gmail for
         that Message-ID before creating anything (the Phase 5 pattern).
 
-  logging a later outcome clears follow_up_due again.
+  logging a later outcome, or 'followed_up', clears follow_up_due again.
+  'followed_up' says that YOU wrote to them: logging it sends nothing.
 
 The draft is a fixed template (job title, company, your name and contact
 lines; no generated text) and still goes through the cover-letter
@@ -37,7 +38,8 @@ from typing import Any
 
 from sqlalchemy import bindparam, text
 
-from ..database.db import get_engine, init_db
+from ..database import notes
+from ..database.db import FOLLOWED_UP, get_engine, init_db
 from . import store
 
 log = logging.getLogger(__name__)
@@ -45,8 +47,8 @@ log = logging.getLogger(__name__)
 FOLLOW_UP_KIND = "follow_up"
 FOLLOW_UP_MAX_ATTEMPTS = 3
 FOLLOW_UP_ACTION = "gmail_follow_up"
-# Events after 'applied' that mean there's nothing to chase.
-LATER_OUTCOMES = ("interview", "rejected", "offer", "dismiss")
+# Events after 'applied' that mean there's nothing to chase (any more).
+LATER_OUTCOMES = ("interview", "rejected", "offer", "dismiss", FOLLOWED_UP)
 
 
 def follow_up_idempotency_key(application_id: int) -> str:
@@ -111,10 +113,10 @@ class NotApplicable(RuntimeError):
     """mark_applied() on an application that was not approved."""
 
 
-def mark_applied(application_id: int) -> dict:
+def mark_applied(application_id: int, note: str | None = None) -> dict:
     """Log 'applied' for the application's job and user, as the tracker does
     (events.add_outcome: the same event, the same follow-up), with the score
-    it was started with. Saying it again changes nothing: the first event
+    it was started with, the version of its files and your `note`. Saying it again changes nothing: the first event
     counts. Returns {"application_id", "event_id", "applied_at",
     "follow_up_at"}. Raises store.ApplicationNotFound or NotApplicable."""
     from ..database.db import get_session
@@ -140,8 +142,7 @@ def mark_applied(application_id: int) -> dict:
                 "cache_key": app["cache_key"]}).scalar()
             made = add_outcome(session, **who, event_type="applied",
                                match_score=app["match_score"], score_breakdown=breakdown,
-                               note=f"Applied with application #{application_id} "
-                                    f"(version {app['version']}).")
+                               note=notes.applied(application_id, app["version"], note))
             event_id, applied_at = made.id, made.created_at
         due = conn.execute(text("SELECT run_after FROM tasks WHERE idempotency_key = :k"),
                            {"k": follow_up_idempotency_key(application_id)}).scalar()

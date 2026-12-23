@@ -5,14 +5,14 @@ interview, rejected, offer) -- the "manual" half of Phase 2's logging.
 Run from project root:
     python -m backend.database.log_outcome_cli
 """
-from .events import log_outcome
+from .events import NotApplied, log_outcome
 from .owner import owner_id
 from ..services.ranking import load_profile_if_present
 
 # The ONLY types a person may log by hand. Validation is against this list,
 # not VALID_EVENT_TYPES: the v2 agent types (approved/declined/drafted) are
 # valid in the database but are written by the agent alone.
-OUTCOME_TYPES = ("applied", "interview", "rejected", "offer", "save", "dismiss")
+OUTCOME_TYPES = ("applied", "followed_up", "interview", "rejected", "offer", "save", "dismiss")
 
 
 def main():
@@ -28,7 +28,11 @@ def main():
         return
 
     user_id = owner_id(load_profile_if_present())
-    event_id = log_outcome(user_id, company, title, event_type)
+    try:
+        event_id = log_outcome(user_id, company, title, event_type)
+    except NotApplied as exc:
+        print(f"\n{exc}")
+        return
     print(f"\nLogged: {event_type} -> {title} @ {company} (event id {event_id})")
 
 

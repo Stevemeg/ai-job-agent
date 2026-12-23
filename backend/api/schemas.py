@@ -666,6 +666,10 @@ class ApplicationRetried(BaseModel):
     retry: int                     # 1 for the first retry
 
 
+class AppliedNote(BaseModel):
+    note: Optional[str] = None     # yours, for the timeline
+
+
 class ApplicationApplied(BaseModel):
     application_id: int
     event_id: int                  # the 'applied' event in the tracker
@@ -701,7 +705,8 @@ class FollowUpDue(ApplicationSummary):
 
 class ChangeEvent(BaseModel):
     """The data of one event in GET /v1/events. The event's name is `type`."""
-    type: Literal["task", "application", "resync"]
+    # tracker: an event on a job's timeline. memory: a preference of the agent's.
+    type: Literal["task", "application", "tracker", "memory", "resync"]
     id: Optional[int] = None       # the row that changed; null for resync
 
 
@@ -797,7 +802,7 @@ class EventCreate(BaseModel):
     company: str = Field(min_length=1)
     title: str = Field(min_length=1)
     event_type: str = Field(
-        pattern="^(save|applied|interview|rejected|offer|dismiss|click)$")
+        pattern="^(save|applied|followed_up|interview|rejected|offer|dismiss|click)$")
     note: Optional[str] = None
     match_score: Optional[float] = None
     score_breakdown: Optional[dict[str, float]] = None
@@ -808,17 +813,31 @@ class EventCreated(BaseModel):
 
 
 class TrackedEvent(BaseModel):
+    id: int
     event_type: str
     created_at: Any
-    note: Optional[str] = None
+    note: Optional[str] = None     # as stored: for an agent event, the agent's sentence
+    version: Optional[int] = None  # the documents' version, where the event is about one
+    your_note: Optional[str] = None         # what you wrote: a note, or your reason
     source: Optional[str] = None   # agent events: user | expiry | agent
 
 
 class TrackedJob(BaseModel):
-    company: str
+    job_id: int
+    company: str                   # the ATS board slug: log events with this one
+    company_display: str           # the name to show
     title: str
+    location: Optional[str] = None
     status: str                    # ... | approved | declined | expired
     apply_link: HttpLink = None
     match_score: Optional[float] = None
     last_activity: Any
-    history: list[TrackedEvent]
+    history: list[TrackedEvent]    # newest first
+    posting_link: HttpLink = None  # the posting the application is for, else apply_link
+    applied_at: Optional[datetime] = None
+    # The agent's application for this job. Null, and no follow-up, without one.
+    application_id: Optional[int] = None
+    application_status: Optional[ApplicationStatus] = None
+    follow_up_due: bool = False
+    follow_up_at: Optional[datetime] = None          # when the reminder is, or was, due
+    follow_up_draft: Optional[FollowUpDraft] = None  # the email drafted in Gmail; never sent

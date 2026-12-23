@@ -90,6 +90,16 @@ def test_the_cli_and_the_endpoint_export_the_labelled_rows(pg, tmp_path, capsys,
     assert r.text == text_csv
 
 
+def test_a_follow_up_changes_nothing_in_the_export(pg):
+    from backend.database.events import log_outcome
+    user, _, _ = _seed(pg)
+    before = export.export_rows()
+    for title in ("Role 1", "Role 3"):
+        log_outcome(user, title.replace("Role ", "co"), title, "followed_up", match_score=99,
+                    score_breakdown={"semantic": 1.0}, note="wrote to them")
+    assert export.export_rows() == before
+
+
 def test_an_empty_database_exports_the_header_only(pg, tmp_path, capsys, monkeypatch, api_client):
     out = tmp_path / "outcomes.csv"
     assert export.main(["--out", str(out)]) == 0

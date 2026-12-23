@@ -1,4 +1,5 @@
-"""The triggers that NOTIFY about tasks and applications (database/db.py):
+"""The triggers that NOTIFY about tasks, applications, the tracker and
+memories (database/db.py):
 which statements of the real queue and agent code are heard, and which are
 not. The listener here is a plain psycopg connection."""
 import json
@@ -110,6 +111,49 @@ def test_only_meaningful_changes_of_an_application_are_heard(heard, agent_db):
     for silent in ("follow_up_due = true", "error = NULL", "match_score = 5",
                    "posting = '{}'", "memory_effects = '{}'"):
         assert update(silent) == [], silent
+
+
+def test_the_trackers_events_are_heard_and_telemetry_is_not(heard, agent_db):
+    from backend.database import events
+    from backend.database.owner import owner_id
+    user = owner_id({"email": "a@example.com"})
+    assert heard() == []
+    for what in ("save", "applied", "followed_up"):
+        event = events.log_outcome(user, "c", "T", what)
+        assert heard() == [("tracker", event)]
+    events.log_outcome(user, "c", "T", "click")
+    events.log_impressions(user, [{"title": "T", "company": "c"}])
+    assert heard() == []
+    # A repeated request writes nothing, so nobody hears of it.
+    event = events.log_outcome(user, "c", "T", "interview", idempotency_key="k")
+    assert events.log_outcome(user, "c", "T", "interview", idempotency_key="k") == event
+    assert heard() == [("tracker", event)]
+
+
+def test_ending_a_reminder_is_heard_as_both(heard, agent_db):
+    from backend.database import events
+    app_id = _application(agent_db)
+    with agent_db.begin() as conn:
+        conn.execute(text("UPDATE applications SET follow_up_due = true"))
+    events.log_outcome(1, "c", "T", "applied")
+    heard()
+    event = events.log_outcome(1, "c", "T", "followed_up")
+    assert heard() == [("tracker", event), ("application", app_id)]
+
+
+def test_only_meaningful_changes_of_a_memory_are_heard(heard, agent_db):
+    from backend.agent import memory
+    from backend.database.owner import owner_id
+    user = owner_id({"email": "a@example.com"})
+    m = memory.create_stated(user, kind="company_avoid", value="acme")["id"]
+    assert heard() == [("memory", m)]
+    for change in ({"active": False}, {"value": "acme 2"}, {"weight": 3}):
+        memory.update(user, m, **change)
+        assert heard() == [("memory", m)], change
+        memory.update(user, m, **change)                   # the same again
+        assert heard() == [], change
+    assert memory.delete(user, m)
+    assert heard() == [("memory", m)]
 
 
 def test_a_rolled_back_change_is_never_heard(heard, agent_db):

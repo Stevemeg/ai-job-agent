@@ -156,7 +156,12 @@ CORE_EVENT_TYPES = (
 # POST /v1/tracker/events schema).
 AGENT_EVENT_TYPES = ("approved", "declined", "drafted")
 
-VALID_EVENT_TYPES = CORE_EVENT_TYPES + AGENT_EVENT_TYPES
+# v3: you wrote to them after applying. Logged by hand, like the v1 types, but
+# only for a job you applied for. It ends the reminder and is on the
+# timeline; it is no stage and no outcome, so nothing else reads it.
+FOLLOWED_UP = "followed_up"
+
+VALID_EVENT_TYPES = CORE_EVENT_TYPES + (FOLLOWED_UP,) + AGENT_EVENT_TYPES
 
 EVENT_TYPE_CHECK_NAME = "events_event_type_check"
 
@@ -177,6 +182,9 @@ class Event(Base):
         CheckConstraint(event_type_check_sql(), name=EVENT_TYPE_CHECK_NAME),
         CheckConstraint("source IN (%s)" % ", ".join(f"'{s}'" for s in EVENT_SOURCES),
                         name=EVENT_SOURCE_CHECK_NAME),
+        # One event per Idempotency-Key, whoever repeats the request.
+        Index("uq_events_idempotency_key", "user_id", "idempotency_key", unique=True,
+              postgresql_where=text("idempotency_key IS NOT NULL")),
     )
 
     id = Column(Integer, primary_key=True)
@@ -187,6 +195,7 @@ class Event(Base):
     score_breakdown = Column(JSONB)
     note = Column(Text)          # free-text note (tracker UI); nullable
     source = Column(Text)        # EVENT_SOURCES for agent events; NULL otherwise
+    idempotency_key = Column(Text)   # the request's, if it had one
     created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
 
     user = relationship("User", back_populates="events")
@@ -594,9 +603,12 @@ CHANGE_CHANNEL = "aja_changes"
 _CHANGE_FUNCTION = """
 CREATE OR REPLACE FUNCTION aja_notify_change() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-    IF TG_OP = 'DELETE' THEN           -- auth_sessions
+    IF TG_TABLE_NAME = 'auth_sessions' THEN      -- a deleted one: its id is the stored hash
         PERFORM pg_notify('aja_changes', json_build_object(
             'schema', TG_TABLE_SCHEMA, 'type', TG_ARGV[0], 'id', OLD.id_hash)::text);
+    ELSIF TG_OP = 'DELETE' THEN
+        PERFORM pg_notify('aja_changes', json_build_object(
+            'schema', TG_TABLE_SCHEMA, 'type', TG_ARGV[0], 'id', OLD.id)::text);
     ELSE
         PERFORM pg_notify('aja_changes', json_build_object(
             'schema', TG_TABLE_SCHEMA, 'type', TG_ARGV[0], 'id', NEW.id)::text);
@@ -834,6 +846,11 @@ def _migrate_v3(conn):
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_owner BOOLEAN NOT NULL DEFAULT false"))
     conn.execute(text(
         "CREATE UNIQUE INDEX IF NOT EXISTS uq_users_owner ON users (is_owner) WHERE is_owner"))
+    # A repeated POST /v1/tracker/events logs one event.
+    conn.execute(text("ALTER TABLE events ADD COLUMN IF NOT EXISTS idempotency_key TEXT"))
+    conn.execute(text(
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_events_idempotency_key "
+        "ON events (user_id, idempotency_key) WHERE idempotency_key IS NOT NULL"))
 
 
 def _migrate_phase8(conn):

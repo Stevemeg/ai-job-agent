@@ -38,6 +38,7 @@ from typing import Any
 from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import JSONB
 
+from ..database import notes
 from ..database.db import get_engine, init_db
 from . import store
 
@@ -379,9 +380,7 @@ def _transition(application_id: int, version: int, *, to: str, done: tuple[str, 
 
 
 def record_approved(application_id: int, decision: dict) -> bool:
-    note = (f"Approved application #{application_id} (version {decision['version']}); "
-            "the packet is ready -- nothing was sent or submitted."
-            + (f" Reason: {decision['reason']}" if decision.get("reason") else ""))
+    note = notes.approved(application_id, decision["version"], decision.get("reason"))
     return _transition(application_id, decision["version"], to="approved",
                        done=("approved",) + EXECUTED,
                        event=("approved", note, decision.get("source") or "user"))
@@ -389,12 +388,8 @@ def record_approved(application_id: int, decision: dict) -> bool:
 
 def record_declined(application_id: int, decision: dict) -> bool:
     expired = decision["action"] == "expire"
-    if expired:
-        note = (f"Application #{application_id} (version {decision['version']}) "
-                f"expired: {decision.get('reason') or 'no decision in time.'}")
-    else:
-        note = (f"Declined application #{application_id} (version {decision['version']})"
-                + (f": {decision['reason']}" if decision.get("reason") else "."))
+    note = (notes.expired if expired else notes.declined)(
+        application_id, decision["version"], decision.get("reason"))
     return _transition(application_id, decision["version"],
                        to="expired" if expired else "declined",
                        done=("expired",) if expired else ("declined",),

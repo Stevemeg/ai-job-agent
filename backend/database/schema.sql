@@ -70,6 +70,9 @@ CREATE TABLE IF NOT EXISTS events (
                         'interview',    -- got an interview (manual)
                         'rejected',     -- rejected (manual)
                         'offer',        -- received an offer (manual)
+                        -- v3: you wrote to them after applying (manual). It ends
+                        -- the reminder; never a status, a label or a lesson.
+                        'followed_up',
                         -- v2 agent decisions (ADR-001): auto-logged when the
                         -- approval gate resolves, never entered by hand.
                         -- Existing databases get these via the constraint
@@ -100,12 +103,18 @@ CREATE TABLE IF NOT EXISTS events (
     source          TEXT CONSTRAINT events_source_check
                         CHECK (source IN ('user', 'expiry', 'agent')),
 
+    -- The Idempotency-Key of the request that logged it (v3), if it had one:
+    -- repeating that request logs nothing more.
+    idempotency_key TEXT,
+
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE INDEX IF NOT EXISTS idx_events_user_id ON events (user_id);
 CREATE INDEX IF NOT EXISTS idx_events_job_id ON events (job_id);
 CREATE INDEX IF NOT EXISTS idx_events_event_type ON events (event_type);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_events_idempotency_key
+    ON events (user_id, idempotency_key) WHERE idempotency_key IS NOT NULL;
 
 -- v2 durable task queue (ADR-001 §2), written and claimed by
 -- backend/taskqueue (SELECT ... FOR UPDATE SKIP LOCKED) and run by the worker
@@ -404,14 +413,18 @@ CREATE TABLE IF NOT EXISTS login_throttle (
 -- not in Python, because about 16 statements write tasks and applications,
 -- and a trigger can't miss one. Only meaningful changes: a worker's lease
 -- heartbeat says nothing. The channel is database-wide, so a message names
--- its schema: {"schema", "type": task | application | session, "id"}. A
--- deleted login session ends its streams (its id is the stored hash).
+-- its schema: {"schema", "type": task | application | tracker | memory |
+-- session, "id"}. A deleted login session ends its streams (its id is the
+-- stored hash). Shown and opened jobs are telemetry: not heard.
 -- Existing databases get this from db.py:_migrate_change_triggers().
 CREATE OR REPLACE FUNCTION aja_notify_change() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-    IF TG_OP = 'DELETE' THEN           -- auth_sessions
+    IF TG_TABLE_NAME = 'auth_sessions' THEN      -- a deleted one: its id is the stored hash
         PERFORM pg_notify('aja_changes', json_build_object(
             'schema', TG_TABLE_SCHEMA, 'type', TG_ARGV[0], 'id', OLD.id_hash)::text);
+    ELSIF TG_OP = 'DELETE' THEN
+        PERFORM pg_notify('aja_changes', json_build_object(
+            'schema', TG_TABLE_SCHEMA, 'type', TG_ARGV[0], 'id', OLD.id)::text);
     ELSE
         PERFORM pg_notify('aja_changes', json_build_object(
             'schema', TG_TABLE_SCHEMA, 'type', TG_ARGV[0], 'id', NEW.id)::text);
@@ -437,6 +450,25 @@ CREATE TRIGGER applications_notify_update AFTER UPDATE ON applications
     FOR EACH ROW WHEN ((OLD.status, OLD.version, OLD.needs_review, OLD.error, OLD.follow_up_due)
         IS DISTINCT FROM (NEW.status, NEW.version, NEW.needs_review, NEW.error, NEW.follow_up_due))
     EXECUTE FUNCTION aja_notify_change('application');
+
+DROP TRIGGER IF EXISTS events_notify_insert ON events;
+CREATE TRIGGER events_notify_insert AFTER INSERT ON events
+    FOR EACH ROW WHEN (NEW.event_type NOT IN ('impression', 'click'))
+    EXECUTE FUNCTION aja_notify_change('tracker');
+
+DROP TRIGGER IF EXISTS agent_memories_notify_insert ON agent_memories;
+CREATE TRIGGER agent_memories_notify_insert AFTER INSERT ON agent_memories
+    FOR EACH ROW EXECUTE FUNCTION aja_notify_change('memory');
+
+DROP TRIGGER IF EXISTS agent_memories_notify_update ON agent_memories;
+CREATE TRIGGER agent_memories_notify_update AFTER UPDATE ON agent_memories
+    FOR EACH ROW WHEN ((OLD.value, OLD.weight, OLD.active, OLD.provenance, OLD.evidence)
+        IS DISTINCT FROM (NEW.value, NEW.weight, NEW.active, NEW.provenance, NEW.evidence))
+    EXECUTE FUNCTION aja_notify_change('memory');
+
+DROP TRIGGER IF EXISTS agent_memories_notify_delete ON agent_memories;
+CREATE TRIGGER agent_memories_notify_delete AFTER DELETE ON agent_memories
+    FOR EACH ROW EXECUTE FUNCTION aja_notify_change('memory');
 
 DROP TRIGGER IF EXISTS auth_sessions_notify_delete ON auth_sessions;
 CREATE TRIGGER auth_sessions_notify_delete AFTER DELETE ON auth_sessions

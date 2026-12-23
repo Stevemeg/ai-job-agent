@@ -147,8 +147,9 @@ export interface paths {
         /**
          * Mark Applied
          * @description You applied for this job yourself, with these files. Logged as the
-         *     tracker logs it (POST /v1/tracker/events with `applied`), so the same
-         *     follow-up is due AGENT_FOLLOW_UP_DAYS later. Saying it again changes
+         *     tracker logs it (POST /v1/tracker/events with `applied`), with the version
+         *     of the files and your note, so the same follow-up is due
+         *     AGENT_FOLLOW_UP_DAYS later. Saying it again changes
          *     nothing. 409 unless the application was approved.
          */
         post: operations["mark_applied"];
@@ -762,7 +763,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create Event */
+        /**
+         * Create Event
+         * @description Log an event for a job, named by its company and title. `applied`
+         *     starts the follow-up reminder of the job's application; `followed_up`
+         *     (you wrote to them) ends it and changes nothing else, and is a 409 for a
+         *     job without an `applied` event. A key that already logged another event
+         *     is a 409 too.
+         */
         post: operations["create_event"];
         delete?: never;
         options?: never;
@@ -1137,6 +1145,11 @@ export interface components {
             /** Weight */
             weight: number;
         };
+        /** AppliedNote */
+        AppliedNote: {
+            /** Note */
+            note?: string | null;
+        };
         /** ApprovalRecord */
         ApprovalRecord: {
             /** Application Version */
@@ -1183,7 +1196,7 @@ export interface components {
              * Type
              * @enum {string}
              */
-            type: "task" | "application" | "resync";
+            type: "task" | "application" | "tracker" | "memory" | "resync";
         };
         /**
          * Claim
@@ -2241,23 +2254,51 @@ export interface components {
             created_at: unknown;
             /** Event Type */
             event_type: string;
+            /** Id */
+            id: number;
             /** Note */
             note?: string | null;
             /** Source */
             source?: string | null;
+            /** Version */
+            version?: number | null;
+            /** Your Note */
+            your_note?: string | null;
         };
         /** TrackedJob */
         TrackedJob: {
+            /** Application Id */
+            application_id?: number | null;
+            /** Application Status */
+            application_status?: ("queued" | "drafting" | "awaiting_approval" | "approved" | "declined" | "expired" | "ready_to_apply" | "email_drafted" | "failed") | null;
+            /** Applied At */
+            applied_at?: string | null;
             /** Apply Link */
             apply_link?: string | null;
             /** Company */
             company: string;
+            /** Company Display */
+            company_display: string;
+            /** Follow Up At */
+            follow_up_at?: string | null;
+            follow_up_draft?: components["schemas"]["FollowUpDraft"] | null;
+            /**
+             * Follow Up Due
+             * @default false
+             */
+            follow_up_due: boolean;
             /** History */
             history: components["schemas"]["TrackedEvent"][];
+            /** Job Id */
+            job_id: number;
             /** Last Activity */
             last_activity: unknown;
+            /** Location */
+            location?: string | null;
             /** Match Score */
             match_score?: number | null;
+            /** Posting Link */
+            posting_link?: string | null;
             /** Status */
             status: string;
             /** Title */
@@ -2658,7 +2699,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AppliedNote"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -4936,7 +4981,10 @@ export interface operations {
     create_event: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Any text of yours that names this one event, such as a UUID. The same request with the same key again logs nothing and returns the first event's id. */
+                "idempotency-key"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -4975,6 +5023,15 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

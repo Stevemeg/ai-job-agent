@@ -42,7 +42,7 @@ from ...services import ranking
 from ..deps import needs_database
 from ..links import with_safe_links
 from ..problems import ProblemError, problems
-from ..schemas import (AgentRunStatus, ApplicationApplied, ApplicationDetail,
+from ..schemas import (AgentRunStatus, AppliedNote, ApplicationApplied, ApplicationDetail,
                        ApplicationPacket, ApplicationRetried,
                        ApplicationSummary, DecisionAccepted, DecisionRequest,
                        FailedDecision, FollowUpDue)
@@ -314,15 +314,16 @@ def decide_application(application_id: int, body: DecisionRequest):
 
 @router.post("/applications/{application_id}/applied", response_model=ApplicationApplied,
              responses=problems(404, 409, 503))
-def mark_applied(application_id: int):
+def mark_applied(application_id: int, body: Optional[AppliedNote] = None):
     """You applied for this job yourself, with these files. Logged as the
-    tracker logs it (POST /v1/tracker/events with `applied`), so the same
-    follow-up is due AGENT_FOLLOW_UP_DAYS later. Saying it again changes
+    tracker logs it (POST /v1/tracker/events with `applied`), with the version
+    of the files and your note, so the same follow-up is due
+    AGENT_FOLLOW_UP_DAYS later. Saying it again changes
     nothing. 409 unless the application was approved."""
     from ...agent import followups, store
     with needs_database("Applications are kept in the database"):
         try:
-            return followups.mark_applied(application_id)
+            return followups.mark_applied(application_id, (body and body.note) or None)
         except store.ApplicationNotFound as exc:
             raise HTTPException(404, str(exc)) from None
         except followups.NotApplicable as exc:
