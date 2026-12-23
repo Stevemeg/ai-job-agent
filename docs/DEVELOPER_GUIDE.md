@@ -50,7 +50,8 @@ python -m backend.job_scraper.ats_collector        # collect
 python -m backend.job_scraper.dedupe_jobs          # dedup
 python -m backend.job_scraper.run_real_ranking     # rank + save ranked_jobs.json (--log for Postgres)
 streamlit run backend/ui/app.py                    # UI (docs generation also in-app)
-uvicorn backend.api.app:app --reload               # REST API (/docs)
+API_TOKEN=dev uvicorn backend.api.app:app --reload # REST API (/docs); send Authorization: Bearer dev
+python -m backend.api.openapi                      # after an API change: rewrite docs/openapi.json (CI checks it)
 pytest tests/ -q                                   # 68 tests
 python -m backend.resume_engine.resume_tailor --rank 1   # LLM auto-selects:
 python -m backend.resume_engine.cover_letter --rank 1    # Ollama local / Groq if key set

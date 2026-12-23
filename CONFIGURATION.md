@@ -55,8 +55,8 @@ If the key is missing AND Ollama isn't running, document generation shows a frie
 | `AGENT_MIN_SCORE` | env / `.env` (worker) | `20` | Triage: a job's `match_score` must be at least this ([why 20](#why-agent_min_score-is-20)) |
 | `AGENT_MAX_JOB_AGE_DAYS` | env / `.env` (worker) | `14` | Triage: the job must have been seen by a scan within this many days (`last_seen_at`) |
 | `AGENT_MAX_DRAFTS_PER_RUN` | env / `.env` (worker) | `5` | Triage: at most this many new applications per run (`0` drafts nothing) |
-| `AGENT_LOCATIONS` | env / `.env` (worker) | `Bengaluru, Bangalore, Hyderabad, Pune, Chennai, Mumbai, Gurgaon, Gurugram, Noida, Delhi, NCR, India` | Triage: comma-separated. A job's location, or one of its postings', must contain one of these as whole words (case and spacing ignored) |
-| `AGENT_ACCEPT_GLOBAL_REMOTE` | env / `.env` (worker) | `false` | Triage: `true` also accepts remote jobs that don't mention India (plain "Remote", "Remote - USA"). Remote jobs that mention India are always accepted |
+| `AGENT_LOCATIONS` | env / `.env` (worker and API) | `Bengaluru, Bangalore, Hyderabad, Pune, Chennai, Mumbai, Gurgaon, Gurugram, Noida, Delhi, NCR, India` | Triage: comma-separated. A job's location, or one of its postings', must contain one of these as whole words (case and spacing ignored). The API marks and filters jobs with it (`GET /v1/jobs`) |
+| `AGENT_ACCEPT_GLOBAL_REMOTE` | env / `.env` (worker and API) | `false` | Triage: `true` also accepts remote jobs that don't mention India (plain "Remote", "Remote - USA"). Remote jobs that mention India are always accepted |
 | `AGENT_EXCLUDE_TITLE_WORDS` | env / `.env` (worker) | `senior,sr,staff,principal,lead,manager,director,head,architect,vp,distinguished` | Triage: comma-separated. A job whose **title** contains one of these as a whole word (case-insensitive) is not drafted for. `none` turns the filter off. Scoring is unchanged |
 | `AGENT_APPROVAL_TTL_DAYS` | env / `.env` (worker) | `7` | An application nobody approves, edits or declines within this many days of its latest draft expires |
 | `AGENT_MEMORY_MAX_BOOST` | env / `.env` (worker) | `5` | Triage: the most a job's matching `*_prefer` memories can add to its triage **order** key, in score points. Never added to its score, never past `AGENT_MIN_SCORE`. `0` turns the boost off |
@@ -66,8 +66,12 @@ If the key is missing AND Ollama isn't running, document generation shows a frie
 | `AGENT_FOLLOW_UP_DAYS` | env / `.env` (worker and API) | `7` | A follow-up is due this many days after you log `applied`, unless a reply is logged first. Read when `applied` is logged, so the API (or the Tracker UI) process needs it too |
 | `GMAIL_CREDENTIALS_FILE` | env / `.env` (worker) | — | Path of a Google OAuth **Desktop app** client JSON. Gmail drafts are on only when this is set |
 | `GMAIL_TOKEN_FILE` | env / `.env` (worker) | `data/secrets/gmail_token.json` | Where the OAuth token is written and read (gitignored) |
-| `API_TOKEN` | env / `.env` (API) | — | When set, every mutating API endpoint needs `Authorization: Bearer <API_TOKEN>` (401 otherwise). Unset: no check, so the API **refuses to listen beyond localhost** without it (`python -m backend.api --host 0.0.0.0` exits 2; Phase 8). Docker Compose requires it |
-| `AGENT_DAILY_TOKEN_BUDGET` | env / `.env` (worker) | `0` (off) | Tokens per day (midnight to midnight, Asia/Kolkata) the agent may spend. Over it, an application task is deferred to the next day, not failed ([budget](#the-daily-token-budget)). UI and CLI calls count toward it but are never blocked |
+| `API_TOKEN` | env / `.env` (API) | — | The bearer token for scripts: `Authorization: Bearer <API_TOKEN>`. Every operation except `/healthz` and login needs it or a [login session](#login-and-sessions). Unset: no token is valid. Without a token or a login password the API **refuses to listen beyond localhost** (`python -m backend.api --host 0.0.0.0` exits 2). Docker Compose requires it |
+| `APP_ORIGINS` | env / `.env` (API) | `https://localhost,http://localhost:5173` | The origins the web app is served from, comma-separated. A login must come from one of them |
+| `TRUSTED_PROXIES` | env / `.env` (API) | — | Reverse proxies in front of the API (IP addresses or CIDR ranges, comma-separated). `X-Forwarded-For` is believed only from these |
+| `SESSION_IDLE_HOURS` | env / `.env` (API, worker) | `12` | Hours after its last request a login session ends (`0.5` is 30 minutes; the least allowed is 5 minutes) |
+| `SESSION_MAX_DAYS` | env / `.env` (API, worker) | `7` | Days after the login it ends whatever happens |
+| `AGENT_DAILY_TOKEN_BUDGET` | env / `.env` (worker; the API shows it) | `0` (off) | Tokens per day (midnight to midnight, Asia/Kolkata) the agent may spend. Over it, an application task is deferred to the next day, not failed ([budget](#the-daily-token-budget)). UI and CLI calls count toward it but are never blocked |
 | `LOG_FORMAT` | env (worker, scheduler, API) | `json` | `json`: one JSON object per line with `task_id`, `kind`, `application_id`, `thread_id`; `text`: the previous format. Secrets are masked either way |
 | `HEARTBEAT_INTERVAL_S` | env (worker, scheduler) | `15` | How often each worker and scheduler process writes its heartbeat row |
 | `READY_HEARTBEAT_MAX_AGE_S` | env (API) | `120` | `GET /readyz`: a worker and a scheduler leader must have beaten within this many seconds |
@@ -238,8 +242,9 @@ after `RETENTION_DEAD_DAYS`; the LangGraph checkpoints of finished threads
 and finished agent runs), **keeping each thread's latest checkpoint** so
 it can still be read and resumed; job scores of cache keys and profile
 hashes other than the current and the previous one (rows an application
-points at stay); and old usage and heartbeat rows. Run it by hand, or see
-what it would free:
+points at stay); old usage and heartbeat rows; and expired login sessions
+and day-old login throttle counters. Run it by hand, or see what it would
+free:
 
 ```bash
 python -m backend.ops.retention --dry-run
@@ -253,14 +258,38 @@ that did not finish". **Retry** (or `POST
 /v1/applications/{id}/decision/retry`) resumes it where it stopped:
 nothing is done twice and the Gmail draft stays exactly-once.
 
+### Login and sessions
+
+The web app logs in with one password, set on the host with
+`python -m backend.api.set_password` (in Compose: `docker compose exec api
+python -m backend.api.set_password`). It is stored as an argon2id hash, and
+changing it ends every session. How login, cookies and CSRF tokens work:
+[API.md](docs/API.md#authentication).
+
+- `APP_ORIGINS` must list the exact origin in the browser's address bar.
+  Logins from any other are refused with a 403.
+- `TRUSTED_PROXIES`: behind a reverse proxy, every request reaches the API
+  from the proxy's address. Name the proxy here so that the login throttle
+  sees the real client in `X-Forwarded-For`. The header is ignored from
+  everyone else, who could write anything into it. Without this setting all
+  clients behind the proxy share one throttle.
+- Start the API with `python -m backend.api`. A bare `uvicorn` applies its own
+  proxy-header handling first (add `--no-proxy-headers`).
+- A malformed value in any of these settings stops the API at startup.
+
 ### Security
 
-- The API refuses to listen on anything but localhost without
-  `API_TOKEN` (`python -m backend.api`, which the image and compose use,
-  exits 2; a direct `uvicorn --host 0.0.0.0` run fails at startup).
+- Every API operation except `/healthz` and login needs the bearer token or
+  a login session, reads included. With neither configured they all answer
+  401, on localhost too.
+- The API refuses to listen on anything but localhost without `API_TOKEN` or
+  a login password it can confirm (`python -m backend.api`, which the image
+  and compose use, exits 2; a direct `uvicorn --host 0.0.0.0` run fails at
+  startup).
 - Compose requires `API_TOKEN` and publishes the API, the UI and the
   database on `127.0.0.1` only. The UI has no login and can approve
   decisions: publish it on another interface only behind your own auth.
-- Logs never carry `GROQ_API_KEY`, `API_TOKEN`, the database password or
-  the Gmail tokens: both log formats mask them, and the bearer token,
-  Groq key and Google token shapes, wherever they appear.
+- Logs never carry `GROQ_API_KEY`, `API_TOKEN`, the database password, the
+  Gmail tokens, or the login's passwords, session ids and CSRF tokens: both
+  log formats mask them, and the bearer token, Groq key and Google token
+  shapes, wherever they appear.

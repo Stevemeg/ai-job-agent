@@ -31,7 +31,7 @@ v2.1 replaces the Streamlit screens with a React single-page app that uses only 
 
 - **Plan and acceptance criteria:** [V2_1_PLAN.md](V2_1_PLAN.md), phases U0–U6
 - **Architecture and security:** [ADR-002](adr/ADR-002-web-frontend.md)
-- **Branch:** `v2.1-web` · **Done:** U0 (baseline and design record) · **Next:** U1, the backend for the browser · **Release:** v3.0.0 (it breaks the API for scripts)
+- **Branch:** `v2.1-web` · **Done:** U0 (baseline and design record), U1 (the backend for the browser) · **Next:** U2, the frontend scaffold · **Release:** v3.0.0 (it breaks the API for scripts)
 
 ## 📋 Planned — v1.1
 

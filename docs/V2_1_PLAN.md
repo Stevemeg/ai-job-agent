@@ -17,7 +17,7 @@ tests for what it introduces.
 | # | Phase | Acceptance criteria (one line) | Status |
 |---|---|---|---|
 | U0 | Baseline + design record | `v2.1-web` branched from the v2.0.0 code, pytest baseline recorded, ADR-002 and this plan committed, and no files under `backend/` or `tests/` changed. | ✅ Done |
-| U1 | Backend for the browser | Login, logout and sessions work with the cookie and CSRF rules of ADR-002; every operation except `/healthz` needs a session or the bearer token and returns 401 when no credentials are configured; errors are `application/problem+json` with a string `detail`; an SSE stream reports a committed task or application change within 2 seconds; failed decisions, follow-ups due, on-demand documents and a single job have endpoints; and Pydantic is pinned and CI fails when the committed OpenAPI spec is out of date. | Planned |
+| U1 | Backend for the browser | Login, logout and sessions work with the cookie and CSRF rules of ADR-002; every operation except `/healthz` needs a session or the bearer token and returns 401 when no credentials are configured; errors are `application/problem+json` with a string `detail`; an SSE stream reports a committed task or application change within 2 seconds; failed decisions, follow-ups due, on-demand documents and a single job have endpoints; and Pydantic is pinned and CI fails when the committed OpenAPI spec is out of date. | ✅ Done |
 | U2 | Frontend scaffold | `frontend/` builds in strict TypeScript on the generated client, CI lints, type-checks, tests and builds it, and a user can log in, see the app shell and log out on one origin, both through Caddy in Compose and through the Vite dev server. | Planned |
 | U3 | Core screens | In the browser alone a user can upload a resume, correct the profile, browse ranked jobs with the reasons for each match, and review, edit, approve or decline an application, with progress appearing without a page reload. | Planned |
 | U4 | Remaining screens | Overview, skills, gaps, suggestions, career paths, tracker, memory, follow-ups, failed decisions, scans, agent runs and system status are in the SPA; a checklist shows nothing Streamlit does is missing; and Compose no longer runs Streamlit. | Planned |
@@ -41,7 +41,7 @@ offers:
 
 - **Decisions that failed to finish**, as a list (retrying one already has an endpoint).
 - **Follow-ups that are due**, as a list. Today each application only carries a flag.
-- **A tailored resume or a letter on demand** for any ranked job. Streamlit runs this inside the page for up to a minute or more; the API should queue it as a task.
+- **A tailored resume or a letter on demand** for any ranked job. Streamlit runs this inside the page for up to a minute or more; the API queues it. Built as `POST /v1/jobs/{id}/application`: a normal application, so the documents get the same validators and approval, and no second way to generate them exists.
 - **Single-job detail:** one job with its description, plus a stable id on every ranked job, so that a job can have its own page.
 - **The daily token budget and system status** under `/v1`, because `/readyz` is not proxied to the browser.
 - **Response schemas** for the JSON operations that have none, and a security scheme in the spec.

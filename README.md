@@ -79,6 +79,7 @@ It understands the candidate first (health score, skill gaps, career fit), ranks
 - Names the job description uses but your profile doesn't (the employer's product) are flagged as **JD terms**, listed apart in the Inbox
 
 **Operations**
+- An authenticated **HTTP API** ([docs/API.md](docs/API.md)): a login with server-side sessions for browsers, a bearer token for scripts, live updates over SSE, and a committed OpenAPI document
 - `GET /healthz` (liveness) and `GET /readyz` (database, a live worker, a scheduler leader, queue lag, today's token budget)
 - `GET /metrics` in Prometheus text: queue depth and lag, task durations, LLM tokens by step and provider, rate-limit and budget deferrals, the needs_review rate
 - **JSON logs** carrying `task_id`, `application_id` and `thread_id`, with secrets masked
@@ -102,7 +103,7 @@ These are enforced by what code exists and which graph edges exist, not by promp
 3. **Drafts only, after your approval.** Every drafted application stops at an `interrupt()` until you approve, edit or decline it.
 4. **Truthfulness checks on every document:** tailored resumes, cover letters, edits and follow-ups go through the deterministic validators and the claim verifier; flagged content is shown, never silently dropped.
 5. **Legal sourcing only:** public ATS board APIs; no scraping of LinkedIn, Naukri or Indeed, no CAPTCHA bypass, no headless form filling.
-6. **No exposure by accident:** the API refuses to listen beyond localhost without `API_TOKEN`, compose publishes on `127.0.0.1` only, and secrets never reach a log line.
+6. **No exposure by accident:** every API operation but the liveness probe and the login needs credentials, the API refuses to listen beyond localhost when none are configured, compose publishes on `127.0.0.1` only, and secrets never reach a log line.
 
 ##  Design Principles
 
@@ -154,7 +155,7 @@ docker compose exec api python -m backend.database.corpus import data/sample_job
 Then:
 
 1. Open **http://localhost:8501**, upload your resume PDF, and **review what was extracted** — add or correct your education and internships there.
-2. Check the stack: `curl http://localhost:8000/readyz` (200 when the worker and the scheduler leader are alive).
+2. Check the stack: `curl -H "Authorization: Bearer $API_TOKEN" http://localhost:8000/readyz` (200 when the worker and the scheduler leader are alive).
 3. Scans run on `SCAN_CRON` (09:00 IST by default). To run one now:
    `curl -X POST -H "Authorization: Bearer $API_TOKEN" http://localhost:8000/v1/scans`
 4. Drafts land in the **Inbox** tab. Review the flags and claims, then approve, edit or decline. An approval gives you a packet (and, with Gmail configured, one draft in your Gmail). **You** send and submit.
@@ -175,6 +176,7 @@ export DB_HOST=localhost DB_USER=ai_job_agent DB_PASSWORD=... DB_NAME=ai_job_age
 python -m backend.database.corpus import data/sample_jobs.json
 python -m backend.worker          # the queue's consumer
 python -m backend.scheduler       # scans + daily maintenance (run one)
+export API_TOKEN=...              # every request but /healthz needs it, or a login
 python -m backend.api             # 127.0.0.1:8000 (/docs, /readyz, /metrics)
 streamlit run backend/ui/app.py   # the UI and the Inbox
 ```
@@ -189,7 +191,7 @@ The settings you are most likely to change; every one is in **[CONFIGURATION.md]
 
 | Variable | Default | What it does |
 |---|---|---|
-| `API_TOKEN` | — (required in compose) | Bearer token for every mutating endpoint. Without it the API won't listen beyond localhost |
+| `API_TOKEN` | — (required in compose) | Bearer token for scripts: every API operation but `/healthz` and the login needs it or a login session. A browser logs in with the password set by `python -m backend.api.set_password` |
 | `GROQ_API_KEY` / `LLM_PROVIDER` | — / `auto` | Groq (`openai/gpt-oss-120b`) when a key is set, else Ollama; `fake` for tests |
 | `AGENT_ENABLED` | `false` | Every scan queues an agent run (manual runs work either way) |
 | `SCAN_CRON` | `0 9 * * *` | When scans are queued (Asia/Kolkata) |

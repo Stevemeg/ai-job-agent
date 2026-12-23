@@ -2,6 +2,43 @@
 
 All notable changes to this project. Format follows [Keep a Changelog](https://keepachangelog.com/); versions follow [SemVer](https://semver.org/) once releases begin.
 
+## [Unreleased] — v2.1, to be released as 3.0.0
+
+The backend for the web app of [ADR-002](docs/adr/ADR-002-web-frontend.md)
+([plan](docs/V2_1_PLAN.md), phase U1).
+
+### Breaking
+- **Reads need credentials.** Every operation except `GET /healthz` and `POST /v1/auth/login` needs `Authorization: Bearer <API_TOKEN>` or a login session, on localhost too. That includes `GET /readyz` and `GET /metrics`: give your Prometheus scrape job the token.
+- **An unset `API_TOKEN` no longer means an open API.** With neither a token nor a password configured, every other operation is a 401.
+- **Errors are `application/problem+json`** (`type`, `title`, `status`, `detail`), and `detail` is always a string. The flags of a rejected edit moved from `detail.flags` to `flags`; a malformed request's list moved from `detail` to `errors` and no longer repeats the values sent; a 503 from `/readyz` carries `ready` and `checks` next to the problem's members.
+- An `apply_link` that isn't `http(s)` is returned as `null`.
+- The operation ids in the OpenAPI document changed (they are the endpoint functions' names now).
+
+### Added
+- **Login:** `POST /v1/auth/login`, `POST /v1/auth/logout`, `GET /v1/auth/session`, and `python -m backend.api.set_password`. Sessions are kept in Postgres (only a hash of the id), end after 12 idle hours or 7 days, and need a CSRF token for every change. Wrong passwords slow down further attempts and never lock the account.
+- **Jobs:** `GET /v1/jobs` (ranked jobs with ids, dates, filters and their application), `GET /v1/jobs/{id}` (description, postings, the full explanation of the score), and `POST /v1/jobs/{id}/application`, which starts an application for a job the agent did not pick, with the same checks and the same approval.
+- `POST /v1/applications/{id}/retry` drafts a failed application again from its last checkpoint; finished LLM calls are not repeated (kill-tested).
+- `GET /v1/decisions/failed`, `GET /v1/follow-ups/due` and `GET /v1/overview`.
+- **Live updates:** `GET /v1/events` streams which tasks and applications changed (Server-Sent Events), from Postgres triggers.
+- `docs/openapi.json`, the committed OpenAPI document: every operation has a response schema, error schema, security requirement and short operation id. CI fails when it is out of date (`python -m backend.api.openapi --check`).
+- Settings: `APP_ORIGINS`, `TRUSTED_PROXIES`, `SESSION_IDLE_HOURS`, `SESSION_MAX_DAYS`.
+
+### Changed
+- The API listens beyond localhost with a token **or** a password. If neither can be confirmed (for example the database is down and there is no token), it refuses.
+- An uploaded resume must start like a PDF; a renamed file of another kind is a 422 before anything parses it.
+- Request bodies over 11 MB are refused with a 413 before they are read.
+- On SIGTERM the API ends its open event streams at once and gives other requests 4 seconds.
+- `pydantic`, `pydantic-core`, `argon2-cffi` and `argon2-cffi-bindings` are pinned exactly.
+- The daily maintenance also deletes expired login sessions and old throttle counters.
+
+### Fixed
+- Parsing an uploaded resume blocked every other request to the API; it runs in a worker thread now.
+- Two first requests at the same time could fail with a 503 while both created the user's row.
+- Compose did not pass `AGENT_DAILY_TOKEN_BUDGET` to the worker, so the budget set in `.env` had no effect there.
+
+### Security
+- Session ids, CSRF tokens, password hashes and `password` fields are masked in every log line.
+
 ## [2.0.0] — 2026-12-22 · Always-On Agent
 
 v2 turns the request-driven v1 pipeline into a durable, scheduled agent that

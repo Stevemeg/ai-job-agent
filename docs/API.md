@@ -1,6 +1,6 @@
 # API (FastAPI — implemented)
 
-> **Status: implemented** for profile, analysis, rankings, scans, tracker, the agent, its memory and the learning-to-rank export (`backend/api/`). Document-generation endpoints (tailored resume, cover letter) remain CLI-only for now — they need Ollama and are the next candidates for async endpoints.
+> **Status: implemented** for login, profile, analysis, rankings, jobs, scans, tracker, the agent, its memory, live updates and the learning-to-rank export (`backend/api/`). A tailored resume and cover letter for a job of your choice: [start an application for it](#jobs).
 
 Run from project root:
 
@@ -11,9 +11,9 @@ python -m backend.api                      # 127.0.0.1:8000, JSON logs
 ```
 
 `python -m backend.api --host 0.0.0.0` (what the image and compose run)
-**refuses to start without `API_TOKEN`** (exit 2), and a direct
-`uvicorn ... --host 0.0.0.0` run fails at startup: without a token every
-mutating endpoint is open (Phase 8, `backend/api/bind.py`).
+**refuses to start without credentials** (exit 2): `API_TOKEN`, or a login
+password it can confirm in the database. A direct `uvicorn ... --host 0.0.0.0`
+run fails at startup in the same way (`backend/api/bind.py`).
 
 Design rules: routers contain no business logic (every endpoint is a thin adapter over a tested engine function); heavy imports (torch, PyMuPDF, SQLAlchemy) are deferred so the API boots instantly and non-dependent routes work when Postgres/Ollama are down; everything is versioned under `/v1`; `/healthz` exposes `formula_version` so clients can detect scoring-regime changes.
 
@@ -21,10 +21,15 @@ Design rules: routers contain no business logic (every endpoint is a thin adapte
 
 | Method | Path | Backing function | Description |
 |---|---|---|---|
-| GET | `/healthz` | — | Liveness + `formula_version` (no database call) |
-| GET | `/readyz` | `ops.health.readiness` | Readiness of the always-on agent: 200 with the database reachable, a worker heartbeat under 2 minutes, a scheduler leader and the queue lag under `READY_MAX_QUEUE_LAG_S`; 503 otherwise. Every check's detail either way, plus the daily token budget ([details](#health-metrics-and-retries-phase-8)) |
+| GET | `/healthz` | — | Liveness + `formula_version` (no database call). Open |
+| GET | `/readyz` | `ops.health.readiness` | Readiness of the always-on agent: 200 with the database reachable, a worker heartbeat under 2 minutes, a scheduler leader and the queue lag under `READY_MAX_QUEUE_LAG_S`; otherwise a 503 problem with the same `ready` and `checks`. Every check's detail either way, plus the daily token budget ([details](#health-metrics-and-retries-phase-8)) |
 | GET | `/metrics` | `ops.metrics.render` | Prometheus text: queue depth and lag, task durations, rate-limit and budget deferrals, LLM calls and tokens by provider and step, applications and the needs_review rate, heartbeat ages |
-| POST | `/v1/resumes` | `resume_parser.api.parse_resume_pdf` | Upload PDF → parsed profile + parse confidence |
+| POST | `/v1/auth/login` | `auth.passwords`, `auth.sessions` | Start a session ([details](#authentication)). Open |
+| POST | `/v1/auth/logout` | `auth.sessions.delete` | End the session (204) |
+| GET | `/v1/auth/session` | `auth.sessions` | The current session and its CSRF token |
+| GET | `/v1/overview` | `services.overview.overview` | The start page in one read: applications by status, how many await approval, the latest scan and agent run, the queue, worker and scheduler health, today's token budget |
+| GET | `/v1/events` | `api.changes` | Live updates: which tasks and applications changed, as Server-Sent Events ([details](#live-updates)) |
+| POST | `/v1/resumes` | `resume_parser.api.parse_resume_pdf` | Upload PDF → parsed profile + parse confidence. 422 if the file isn't a PDF, 413 over 10 MB |
 | GET | `/v1/profile` | — | Current profile |
 | PUT | `/v1/profile` | `resume_parser.api.save_profile` | Save user-corrected profile (Review & Edit). Phase 8: the profile carries `experience` ({title, company, dates, location, bullets}) |
 | PUT | `/v1/profile/education` | `resume_parser.api.save_profile` | Replace just the education entries (Phase 8) |
@@ -36,6 +41,9 @@ Design rules: routers contain no business logic (every endpoint is a thin adapte
 | POST | `/v1/rankings` | `services.ranking.request_ranking` → worker runs `services.ranking.execute_rank` | Queue a ranking run (202). 409 while one is active; 503 without a database ([details](#rankings-on-the-task-queue)) |
 | GET | `/v1/rankings/status` | `services.ranking.status_from_task` | Poll ranking state |
 | GET | `/v1/rankings` | — | Ranked results (limit/offset/min_score) |
+| GET | `/v1/jobs` | `services.jobs.list_jobs` | Ranked jobs from Postgres, with ids, dates and their application; filters and pages ([details](#jobs)) |
+| GET | `/v1/jobs/{id}` | `services.jobs.get_job` | One job: description, postings, the full explanation of its score |
+| POST | `/v1/jobs/{id}/application` | `services.jobs.start_application` → worker runs the application graph | Start an application for a job the agent did not pick (202). 409 if it has one (`application_id`) or no current score |
 | POST | `/v1/scans` | `services.scan.request_scan` → worker runs `services.scan.run_scan_task` | Queue a scan now: collect, upsert, re-rank new/changed jobs (202). 409 while one is active; 503 without a database ([details](#scans)) |
 | GET | `/v1/scans/latest` | `services.scan.scan_status` | The latest scan's state and, once done, its stats |
 | POST | `/v1/agent/runs` | `agent.run_graph.request_agent_run` → worker runs the agent run graph | Queue an agent run: refresh the ranking, triage, dispatch drafts (202). 409 while one is active or with no profile; 503 without a database ([details](#agent-phase-4-dry-run)) |
@@ -43,8 +51,11 @@ Design rules: routers contain no business logic (every endpoint is a thin adapte
 | GET | `/v1/applications` | `agent.store.list_applications` | Drafted applications, newest first (`status`, `limit`, `offset`, `sort=score\|newest`). `?status=awaiting_approval` is best score first |
 | GET | `/v1/applications/{id}` | `agent.store.get_application` | Status, score, validator reports, task state, artifact list; why it matched, the documents' text, the packet, actions and decisions ([details](#approval-gate-phase-5)) |
 | GET | `/v1/applications/{id}/artifacts/{kind}` | — | Download one drafted file (or the packet) |
+| POST | `/v1/applications/{id}/retry` | `agent.store.retry_application` → worker runs the application graph | Draft a `failed` application again from its last checkpoint (202). 409 for any other status |
 | POST | `/v1/applications/{id}/decision` | `agent.decisions.submit_decision` → worker runs `agent.application_graph.run_decision_task` | Approve / decline / edit the version you reviewed (202). 409 if it isn't awaiting approval at that version or was already decided; 422 for a flagged edit without `acknowledge_flags`; 503 without a database ([details](#approval-gate-phase-5)) |
 | POST | `/v1/applications/{id}/decision/retry` | `agent.decisions.retry_decision` → worker runs `agent.application_graph.run_decision_task` | Phase 8: re-drive the latest decision when its task died **after** it was applied (202, with `retry`). It resumes where it stopped; the packet and the Gmail draft stay exactly-once. 409 when nothing failed or it is being applied |
+| GET | `/v1/decisions/failed` | `agent.decisions.failed_decisions` | Decisions whose task died after they were applied: what the retry above can re-drive |
+| GET | `/v1/follow-ups/due` | `agent.followups.list_follow_ups_due` | Applications whose follow-up is due, oldest first, with the follow-up draft if there is one |
 | GET | `/v1/tracker` | `database.tracker.get_tracked_jobs` | Tracked applications with derived status |
 | POST | `/v1/tracker/events` | `database.events.log_outcome` | Log save/applied/interview/rejected/offer/dismiss. Phase 6: `applied` for a job the agent has an application for queues its follow-up; a later outcome clears a due one ([details](#follow-ups)) |
 | GET | `/v1/memories` | `agent.memory.list_memories` | What the agent remembers: every memory with its provenance (`stated` / `learned`) and evidence (`kind`, `active`, `provenance` filters) ([details](#memory)) |
@@ -53,7 +64,51 @@ Design rules: routers contain no business logic (every endpoint is a thin adapte
 | DELETE | `/v1/memories/{id}` | `agent.memory.delete` | Remove a memory (204, 404) |
 | GET | `/v1/ltr/export` | `ltr.export.export_rows` | The learning-to-rank dataset as CSV ([details](#learning-to-rank-export)); 503 without a database |
 
-**Auth.** With `API_TOKEN` set, every mutating endpoint (`POST`/`PUT`/`PATCH`/`DELETE`) needs `Authorization: Bearer <API_TOKEN>`, else 401. Without it nothing is checked, so the API **refuses to listen beyond localhost without `API_TOKEN`** (Phase 8). Reads stay unauthenticated even with a token, and they include personal documents (`GET /v1/applications/{id}/artifacts/...`), so keep the API off the public internet either way ([DEPLOYMENT.md](DEPLOYMENT.md#approval-gate-and-gmail-drafts)).
+## Authentication
+
+Every operation except `GET /healthz` and `POST /v1/auth/login` needs credentials, reads included and on localhost too (`backend/api/auth.py`, [ADR-002](adr/ADR-002-web-frontend.md)). With neither a password nor a token configured, everything else is a 401. `/docs` and `/openapi.json` stay open on the API's own port.
+
+**Scripts** send `Authorization: Bearer <API_TOKEN>`. A request with this header is judged by it alone: it needs no CSRF token, and a wrong token is a 401 even next to a valid cookie. With `API_TOKEN` unset no token is valid.
+
+**A browser** logs in. Set the password on the host first (at least 12 characters, asked twice without echo; changing it ends every session):
+
+```bash
+python -m backend.api.set_password
+docker compose exec api python -m backend.api.set_password      # with Compose
+```
+
+| Request | Answer |
+|---|---|
+| `POST /v1/auth/login` `{"password": "..."}` | `200 {"csrf_token", "created_at", "expires_at", "idle_expires_at"}`, and the session id in the cookie `aja_session` (`HttpOnly; Secure; SameSite=Lax`), always a new one. `401` wrong password, or none set; `403` unless `Origin` is one of `APP_ORIGINS`; `429` with `Retry-After` after too many attempts; `503` without a database |
+| `GET /v1/auth/session` | The same body for the current session: a reloaded page gets its CSRF token back. `401`: log in |
+| `POST /v1/auth/logout` | `204`; the session is deleted |
+
+- **CSRF.** With the cookie, every `POST`, `PUT`, `PATCH` and `DELETE` must send the session's `csrf_token` in `X-CSRF-Token`. Missing, wrong, or another session's: `403`.
+- **Expiry.** 12 hours after the last request and 7 days after the login ([settings](../CONFIGURATION.md#login-and-sessions)). The last request is recorded once a minute, so the idle limit can come up to a minute early.
+- **Throttle.** Five attempts are free, then each wrong one adds a pause that doubles up to a minute. Many failures from many addresses slow down everyone's attempts, but nobody is locked out: whoever waits for `Retry-After` gets a try. The counters are in Postgres and survive a restart.
+- **Without a database** the bearer token still works, `login` is a 503 and a cookie is a 401. With a configured database that is down, a cookie is a 503.
+
+The `/v1/auth/session` and `/v1/auth/logout` endpoints are about the cookie: with a bearer token they answer 404.
+
+## Errors
+
+Every error, from any endpoint, the router (404, 405) or an unhandled exception (500), is `application/problem+json`:
+
+```json
+{"type": "about:blank", "title": "Conflict", "status": 409,
+ "detail": "This job already has application 12 (awaiting_approval).", "application_id": 12}
+```
+
+`detail` is always a sentence. Machine-readable parts are members of their own: `errors` (a 422 for a malformed request: `[{"loc": ["body", "version"], "msg": "...", "type": "..."}]`, never the value that was sent), `flags` (a flagged edit), `application_id`, and `ready` / `checks` (`/readyz`). A 500 says nothing about its cause; the log does. A request body over 11 MB is a 413.
+
+## The OpenAPI document
+
+[`docs/openapi.json`](openapi.json) is the committed copy of `/openapi.json`; the web client is generated from it. After a change to the API, write it again. CI fails when it is stale.
+
+```bash
+python -m backend.api.openapi            # write docs/openapi.json
+python -m backend.api.openapi --check    # exit 1 if it is out of date
+```
 
 ## Rankings on the task queue
 
@@ -85,6 +140,32 @@ Since Phase 3 a rank run is **incremental**. Each job's matcher output is cached
 | `dead` (attempts exhausted) | `failed` | the last error (`Type: message`) |
 
 Without a database, `/status` never errors: it reports `done` ("loaded from previous run") or `idle` from the ranked file alone. With a configured but unreachable database it returns `503`.
+
+## Jobs
+
+`GET /v1/jobs` lists the jobs ranked for the **current** profile, read from Postgres (`job_scores` and `canonical_jobs`) instead of the ranked file. The order is that of `GET /v1/rankings`: best score first, ties by id. After a new resume it is empty until the next ranking run. `GET /v1/rankings` and `ranked_jobs.json` are unchanged.
+
+| Parameter | Keeps jobs |
+|---|---|
+| `q` | with every word somewhere in the title, the company or the location |
+| `min_score` | at or above it |
+| `company` | of this company: the shown name or the board slug, whole, in any case |
+| `location_eligible` | that `AGENT_LOCATIONS` accepts (`true`) or doesn't (`false`), by their own location or a posting's |
+| `application_state` | with no application (`none`), with one (`any`), or with one in this status |
+| `limit` (50, at most 200), `offset` | one page; `total` counts the matches on all pages |
+
+```http
+GET /v1/jobs?q=engineer&location_eligible=true&application_state=none
+-> 200 {"total": 41, "items": [{"id": 1204, "title": "AI Engineer", "company": "gitlab", "company_display": "GitLab", "location": "Bengaluru, India", "seniority": "Junior", "apply_link": "https://...", "first_seen_at": "...", "last_seen_at": "...", "location_eligible": true, "match_score": 29.4, "score_breakdown": {...}, "strong_matches": [...], "likely_matches": [...], "missing_skills": [...], "application_id": null, "application_status": null}, ...]}
+```
+
+`first_seen_at` and `last_seen_at` are the collector's sightings. The boards' own posting dates are not collected.
+
+`GET /v1/jobs/{id}` adds `description`, `tags`, `postings` and the state of the score: `passed` (`false`: a hard filter rejected it, so the score fields are null), `scored_at`, and `score_is_current` (`false` once the posting changed after it was scored, or if it never was for this profile).
+
+**`POST /v1/jobs/{id}/application`** starts an application for a job the agent did not pick. It is an ordinary application: the same graph, validators, claim verifier and approval. Triage's filters (score, location, seniority, age, earlier events, memories) decide what the agent may pick by itself, so they don't apply here. `202 {"application_id", "task_id", "job_id", "match_score"}`; `409` with `application_id` if the job already has one; `409` if it has no current score (rank first); `404` for an unknown job or without a profile.
+
+**Links.** An `apply_link` comes from a third party. Every response gives it only if it is `http(s)`, else `null`.
 
 ## Scans
 
@@ -167,7 +248,9 @@ GET  /v1/applications/7/artifacts/cover_letter_txt -> 200 text/plain (X-Artifact
 | `email_drafted` | ...and one Gmail draft was created for the JD's contact address (never sent) |
 | `declined` | You declined |
 | `expired` | Nobody decided within `AGENT_APPROVAL_TTL_DAYS` |
-| `failed` | The drafting task died; `error` has the last error |
+| `failed` | The drafting task died; `error` has the last error. [Retry it](#agent-phase-4-dry-run) |
+
+**`POST /v1/applications/{id}/retry`** drafts a `failed` application again: `202 {"application_id", "task_id", "retry": 1}`. Its graph resumes at the step that failed, so no finished LLM call is repeated. The new task has three attempts of its own (idempotency key `application:<id>:retry:<n>`), and `task` in `GET /v1/applications/{id}` is always the latest one. `409` for any other status; of two retries at once one gets the 202. A failed *decision* has [its own retry](#health-metrics-and-retries-phase-8).
 
 Phase 4's `drafted` and `needs_review` are gone: the migration moved those rows to `awaiting_approval` (with the `needs_review` flag). Artifact kinds are `resume_docx`, `cover_letter_docx`, `cover_letter_txt`, `jd_requirements` and `packet`. An unknown kind, an application with no such file yet, or a file deleted from disk returns 404. `?status=` must be one of the statuses above (otherwise 422).
 
@@ -190,14 +273,14 @@ In **one transaction** it locks the application, checks it is `awaiting_approval
 
 - **approve:** logs an `approved` event (source `user`), writes `packet.json` (the documents with their sha256, the apply link, a job summary, why it matched, the gaps, the validator verdict) as the `packet` artifact → `ready_to_apply`. If the JD names a contact address (not no-reply / privacy / accommodation / support / ...) **and** Gmail is configured, it creates **one** Gmail draft with both `.docx` files attached → `email_drafted`.
 - **decline:** `declined` plus a `declined` event with your reason.
-- **edit:** your paragraphs and bullets are re-checked by the truthfulness validators (no LLM). If any edited text is flagged, the request is **422** with `{"detail": {"message": ..., "flags": [{"document": "cover_letter", "paragraph": 3, "flags": ["Google"]}, ...]}}` unless `acknowledge_flags` is true. An acknowledged edit is kept as you wrote it, flagged in the report, and sets `needs_review`. The worker re-renders the documents, persists them as **version + 1** (still `awaiting_approval`, with a new expiry) and the graph waits again.
+- **edit:** your paragraphs and bullets are re-checked by the truthfulness validators (no LLM). If any edited text is flagged, the request is **422** with `{"detail": "The edit has unverified claims; ...", "flags": [{"document": "cover_letter", "paragraph": 3, "flags": ["Google"]}, ...]}` (abridged; see [errors](#errors)) unless `acknowledge_flags` is true. An acknowledged edit is kept as you wrote it, flagged in the report, and sets `needs_review`. The worker re-renders the documents, persists them as **version + 1** (still `awaiting_approval`, with a new expiry) and the graph waits again.
 - **expire:** an `approval_expiry` task (due `AGENT_APPROVAL_TTL_DAYS` after each version is drafted, key `expiry:<id>:<version>`) records `expire` (source `expiry`) only if that version is still awaiting with no decision. The worker then sets `expired` and logs a `declined` event with source `expiry`. Otherwise it does nothing.
 
 ```http
 POST /v1/applications/7/decision {"action": "approve", "version": 1}   -> 202 {"approval_id": 3, "task_id": 41, "application_id": 7, "decision": "approve", "version": 1, "source": "user"}
 POST /v1/applications/7/decision {"action": "approve", "version": 1}   -> 409 {"detail": "Version 1 of application 7 already has a decision."}
 POST /v1/applications/8/decision {"action": "edit", "version": 2, ...} -> 409 {"detail": "Application 8 is at version 3, not 2; reload it."}
-POST /v1/applications/9/decision {"action": "edit", "version": 1, "edits": {...}} -> 422 {"detail": {"message": "The edit has unverified claims; ...", "flags": [...]}}
+POST /v1/applications/9/decision {"action": "edit", "version": 1, "edits": {...}} -> 422 {"detail": "The edit has unverified claims; ...", "flags": [...]}
 GET  /v1/applications/7  -> 200 {..., "status": "ready_to_apply", "packet": {"job": {"apply_link": "...", "summary": "..."}, "documents": {...}, "why_match": {...}, "gaps": [...], ...}, "actions": [{"action": "packet", "status": "done", ...}], "approvals": [{"decision": "approve", "source": "user", "application_version": 1, ...}], "documents": {"cover_letter_paragraphs": [...], "resume_projects": [{"title": "...", "bullets": [...]}]}, "match": {"score_breakdown": {...}, "explanation": {"strong_matches": [...], "missing_skills": [...]}}}
 ```
 
@@ -251,7 +334,7 @@ Phase 7, both validators (`backend/resume_engine/truthtext.py`): the text and th
 
 ## Health, metrics and retries (Phase 8)
 
-`GET /readyz`:
+`GET /readyz` (like `/metrics`, it needs credentials; `/healthz` doesn't):
 
 ```json
 {"ready": true, "checks": {
@@ -273,6 +356,29 @@ idempotency key is `decision:<approval_id>:retry:<n>`; the error on the
 application is cleared when it succeeds. A decision that died **before**
 it was applied is still removed (decide again) and is not retryable.
 
+## Live updates
+
+`GET /v1/events` is a stream of [Server-Sent Events](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events) that says which tasks and applications changed, right after the change is committed (`backend/api/changes.py`):
+
+```
+event: application
+data: {"type":"application","id":12}
+
+event: task
+data: {"type":"task","id":88}
+
+event: resync
+data: {"type":"resync","id":null}
+```
+
+- An event names a row, not its contents: read it through its normal endpoint. Tasks are announced when they are created and when their status or attempts change; applications when they are created and when `status`, `version`, `needs_review`, `error` or `follow_up_due` change. A worker's heartbeat is not an event.
+- **`resync`** means events may have been missed (the client fell more than 100 changes behind, or the API lost its database connection for a moment): refetch what is on screen. Do the same whenever the stream (re)connects, because nothing is kept for a client that is away.
+- The browser's `EventSource` sends the cookie by itself and reconnects after an interruption, but it gives up on an error status. On a `401` log in again; on a `503` (no database, or the API is stopping) open a new one after `Retry-After`.
+- A session's streams end at once when it logs out or the password changes, and within 15 seconds when it expires. An open stream doesn't count as activity.
+- A comment line every 15 idle seconds keeps proxies from closing the connection.
+
+The events come from Postgres triggers (`LISTEN`/`NOTIFY`), so they cover the worker, the scheduler and every CLI. The API needs a direct connection to Postgres for them: a transaction-pooling proxy such as PgBouncer doesn't pass notifications on.
+
 ## Learning-to-rank export
 
 `GET /v1/ltr/export` (and `python -m backend.ltr.export --out data/ltr/outcomes.csv`) returns one CSV row per (user, job) with a decision or an outcome. **Export only:** nothing is trained yet; training starts once there are at least **50** labelled rows (`X-Training-Minimum`; `X-Labelled-Outcomes` is the row count). An empty database returns the header only.
@@ -289,15 +395,7 @@ it was applied is still removed (decide again) and is not retryable.
 | `events` | the labelled events in order, e.g. `approved>applied>interview` |
 | `first_event_at`, `label_at`, `last_event_at` | UTC ISO 8601 timestamps |
 
-Impressions, clicks, saves and `drafted` are not decisions: a job with only those has no row. It is a read, so it needs no `API_TOKEN`; it holds your decisions, so keep the API private.
-
-## Endpoints (planned)
-
-| Method | Path | Backing function | Notes |
-|---|---|---|---|
-| POST | `/v1/documents/resume` | `resume_engine.resume_tailor` | Async; needs Ollama |
-| POST | `/v1/documents/cover-letter` | `resume_engine.cover_letter` | Async; needs Ollama |
-| — | Auth (register/login/JWT) | — | With multi-user; `users` table exists |
+Impressions, clicks, saves and `drafted` are not decisions: a job with only those has no row. It holds your decisions, so like every read it needs credentials.
 
 ## Example
 
@@ -319,6 +417,6 @@ GET /v1/profile/health
 
 ## Design Notes
 
-- Ranking and document generation are **async jobs** (returns 202) because they take minutes and must not block a request thread. Ranking runs on the Postgres task queue and the worker (above); the 202 body's `detail` names the task id. Document generation is next.
-- Auth: single-user today (`users` table already exists). `API_TOKEN` guards the mutating endpoints (above); JWT is planned with multi-user.
+- Ranking and document generation are **async jobs** (returns 202) because they take minutes and must not block a request thread. Both run on the Postgres task queue and the worker (above); the 202 body names the task id.
+- Auth: single-user ([above](#authentication)). The login is not the profile's `users` row: that one follows the resume's email.
 - Versioning: `/v1` prefix from day one; score-formula changes bump a `formula_version` field in responses (the events table already snapshots scores for exactly this reason).
