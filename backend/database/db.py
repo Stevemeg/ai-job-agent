@@ -1,6 +1,6 @@
 """
 db.py — Postgres connection layer + ORM models for users, canonical_jobs,
-events, tasks, job_scores, applications, application_artifacts, approvals,
+events, tasks, job_scores, rankings, applications, application_artifacts, approvals,
 application_actions, agent_memories, llm_rate_limits, process_heartbeats,
 llm_usage and the login's auth_credentials, auth_sessions and
 login_throttle.
@@ -378,6 +378,20 @@ class JobScore(Base):
                        server_default=func.now())
 
 
+class Ranking(Base):
+    """One completed ranking of the corpus: job_scores holds every score of
+    this profile under this scoring regime (services/scoring.py). Written
+    when a rank execution finishes, so scores of a run that is still going
+    are never taken for a whole ranking. GET /v1/jobs shows the current
+    profile's, else the latest one."""
+    __tablename__ = "rankings"
+
+    profile_hash = Column(Text, primary_key=True)
+    cache_key = Column(Text, primary_key=True)
+    ranked_at = Column(TIMESTAMP(timezone=True), nullable=False,
+                       server_default=func.now())
+
+
 # v2 agent (backend/agent). An application is one job the agent triaged
 # for one user, drafts documents for, and then waits on the user for:
 #   queued -> drafting -> awaiting_approval -> approved -> ready_to_apply
@@ -622,9 +636,30 @@ def init_db():
         return
     with get_engine().begin() as conn:
         _take_migration_lock(conn)
+        ranked_before = _scores_without_rankings(conn)
         Base.metadata.create_all(conn)
         _run_migrations(conn)
+        if ranked_before:
+            _adopt_latest_ranking(conn)
     _initialized = True
+
+
+def _scores_without_rankings(conn):
+    """A database from before the rankings table (v3.0.0), with scores."""
+    return conn.execute(text(
+        "SELECT to_regclass('job_scores') IS NOT NULL "
+        "AND to_regclass('rankings') IS NULL")).scalar()
+
+
+def _adopt_latest_ranking(conn):
+    """Once, when the rankings table is created: the newest scores were
+    written by a ranking that finished before the upgrade. Older ones are
+    not adopted, because maintenance may have pruned them to a few rows."""
+    conn.execute(text(
+        "INSERT INTO rankings (profile_hash, cache_key, ranked_at) "
+        "SELECT profile_hash, cache_key, MAX(scored_at) FROM job_scores "
+        "GROUP BY profile_hash, cache_key ORDER BY MAX(scored_at) DESC LIMIT 1 "
+        "ON CONFLICT DO NOTHING"))
 
 
 def _take_migration_lock(conn):

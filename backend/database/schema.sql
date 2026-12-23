@@ -1,4 +1,4 @@
--- Schema: users, canonical_jobs, events, tasks, job_scores, applications,
+-- Schema: users, canonical_jobs, events, tasks, job_scores, rankings, applications,
 -- application_artifacts, approvals, application_actions, agent_memories.
 --
 -- WHY canonical_jobs exists as a real table (not just JSON):
@@ -165,6 +165,17 @@ CREATE TABLE IF NOT EXISTS job_scores (
 -- Every rank execution reads all rows of one (profile, cache key).
 CREATE INDEX IF NOT EXISTS idx_job_scores_profile_formula
     ON job_scores (profile_hash, cache_key);
+
+-- v2.1: one row per completed ranking, so that scores of a run still going
+-- are never taken for a whole one. GET /v1/jobs shows the current profile's
+-- ranking, else the latest. Existing databases get it from init_db(), with
+-- the newest scores adopted as the latest ranking.
+CREATE TABLE IF NOT EXISTS rankings (
+    profile_hash        TEXT NOT NULL,
+    cache_key           TEXT NOT NULL,
+    ranked_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (profile_hash, cache_key)
+);
 
 -- v2 agent (Phase 4, backend/agent): one row per job the agent triaged for
 -- a user and drafts a tailored resume + cover letter for. The run graph's

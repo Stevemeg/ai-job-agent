@@ -164,7 +164,8 @@ ApplicationState = Literal["none", "any", "queued", "drafting", "awaiting_approv
 
 
 class JobSummary(BaseModel):
-    """A job ranked for the current profile."""
+    """A ranked job. In a list, its scores belong to the profile that
+    JobPage.ranking tells about."""
     id: int
     title: str
     company: str                   # the ATS board slug (the corpus key)
@@ -186,9 +187,18 @@ class JobSummary(BaseModel):
     application_status: Optional[ApplicationStatus] = None
 
 
+class RankingInfo(BaseModel):
+    """Whether the scores belong to the current profile."""
+    # current: yes. outdated: the profile or the scoring code changed since;
+    # they are the most recent ranking's. none: nothing was ranked yet.
+    state: Literal["current", "outdated", "none"]
+    ranked_at: Optional[datetime] = None    # when that ranking finished
+
+
 class JobPage(BaseModel):
     items: list[JobSummary]
     total: int                     # matching jobs, on all pages
+    ranking: RankingInfo
 
 
 class JobPosting(BaseModel):
@@ -492,6 +502,7 @@ class TokenBudget(BaseModel):
 class Overview(BaseModel):
     applications: dict[ApplicationStatus, int]      # every status, zeros included
     awaiting_approval: int
+    ranking: RankingInfo
     last_scan: ScanStatus
     last_agent_run: AgentRunStatus
     queue: QueueHealth

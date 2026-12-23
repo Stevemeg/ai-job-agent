@@ -65,7 +65,8 @@ def test_the_order_and_the_scores_are_those_of_the_rankings_on_the_sample_corpus
     jobs += [{**j, "company": j["company"].upper(), "clean_description": "Another text."}
              for j in jobs[:15] if j["company"].upper() != j["company"]]
     corpus.upsert_jobs(jobs)
-    assert c.get("/v1/jobs").json() == {"items": [], "total": 0}         # not ranked yet
+    assert c.get("/v1/jobs").json() == {"items": [], "total": 0, "ranking": {
+        "state": "none", "ranked_at": None}}                             # not ranked yet
     _rank()
     ranked = _all_pages(c, "/v1/rankings", 40)
     listed = _all_pages(c, "/v1/jobs", 33, "items")
@@ -133,13 +134,13 @@ def test_the_filters_and_the_total(c, monkeypatch):
     assert len(page["items"]) == 1 and page["total"] == len(everything)
 
 
-def test_another_profile_or_no_profile_has_no_list(c, agent_env, profile, monkeypatch, tmp_path):
+def test_without_a_score_for_the_profile_a_job_has_none_and_without_a_profile_no_list(
+        c, agent_env, profile, monkeypatch, tmp_path):
     corpus.upsert_jobs([_job("AI Engineer")])
     _rank()
     job_id = c.get("/v1/jobs").json()["items"][0]["id"]
     agent_env.profile_file.write_text(json.dumps({**profile, "name": "Someone Else"}),
                                       encoding="utf-8")
-    assert c.get("/v1/jobs").json() == {"items": [], "total": 0}          # rank again first
     detail = c.get(f"/v1/jobs/{job_id}").json()
     assert detail["match_score"] is None and detail["score_is_current"] is False
     monkeypatch.setattr(deps, "PROFILE_FILE", tmp_path / "none.json")
@@ -147,6 +148,116 @@ def test_another_profile_or_no_profile_has_no_list(c, agent_env, profile, monkey
     assert c.get(f"/v1/jobs/{job_id}").json()["description"]              # still readable
     with agent_env.pg.connect() as conn:                   # reading created no user
         assert conn.execute(text("SELECT COUNT(*) FROM users")).scalar() == 0
+
+
+# ---- the state of the ranking -------------------------------------------------------------
+def _change_profile(agent_env, **changes):
+    stored = json.loads(agent_env.profile_file.read_text(encoding="utf-8"))
+    agent_env.profile_file.write_text(json.dumps({**stored, **changes}), encoding="utf-8")
+
+
+def _states(c):
+    """The state, the same in both responses."""
+    jobs, overview = c.get("/v1/jobs").json()["ranking"], c.get("/v1/overview").json()["ranking"]
+    assert jobs == overview
+    return jobs["state"], jobs["ranked_at"]
+
+
+def test_the_ranking_is_none_then_current_then_outdated_then_current(c, agent_env):
+    corpus.upsert_jobs([_job("AI Engineer"), _job("ML Engineer", company="beta")])
+    assert _states(c) == ("none", None)
+    _rank()
+    before = c.get("/v1/jobs").json()
+    state, ranked_at = _states(c)
+    assert state == "current" and ranked_at and before["total"] == 2
+
+    _change_profile(agent_env, name="Someone Else")
+    after = c.get("/v1/jobs").json()
+    assert after["ranking"] == {"state": "outdated", "ranked_at": ranked_at}
+    assert (after["items"], after["total"]) == (before["items"], 2)       # still the old list
+    assert c.get("/v1/jobs", params={"q": "ml"}).json()["total"] == 1     # filters still work
+    assert _states(c) == ("outdated", ranked_at)
+    # No ranking started by itself, and an application needs a current score.
+    with agent_env.pg.connect() as conn:
+        assert conn.execute(text("SELECT COUNT(*) FROM tasks")).scalar() == 0
+    r = c.post(f"/v1/jobs/{before['items'][0]['id']}/application")
+    assert r.status_code == 409 and "no current score" in r.json()["detail"]
+
+    _rank()
+    assert _states(c)[0] == "current" and _states(c)[1] > ranked_at
+
+
+def test_outdated_shows_the_latest_ranking_not_the_latest_scores(c, agent_env, profile):
+    """A, then B, then A again: the last run scores nothing new, but it is
+    the most recent ranking."""
+    corpus.upsert_jobs([_job("AI Engineer")])
+    _rank()
+    a = c.get("/v1/jobs").json()["items"]
+    _change_profile(agent_env, skills=[{"skill": "Accounting"}])
+    _rank()
+    b = c.get("/v1/jobs").json()["items"]
+    assert a[0]["match_score"] != b[0]["match_score"]
+    agent_env.profile_file.write_text(json.dumps(profile), encoding="utf-8")
+    assert _rank()["scored"] == 0
+    _change_profile(agent_env, name="A third one")
+    body = c.get("/v1/jobs").json()
+    assert body["ranking"]["state"] == "outdated" and body["items"] == a
+
+
+def test_changed_scoring_code_outdates_the_ranking_too(c, monkeypatch):
+    from backend.services import scoring
+    corpus.upsert_jobs([_job("AI Engineer")])
+    _rank()
+    monkeypatch.setattr(scoring, "cache_key", lambda: "2:abcdefabcdef")
+    body = c.get("/v1/jobs").json()
+    assert body["ranking"]["state"] == "outdated" and body["total"] == 1
+
+
+def test_an_unfinished_ranking_is_not_shown_as_the_current_one(c, agent_env, monkeypatch):
+    from backend.services import scoring
+    corpus.upsert_jobs([_job(f"AI Engineer {n}", company=f"c{n}") for n in range(4)])
+    _rank()
+    _change_profile(agent_env, name="Someone Else")
+    real, monkeyed = scoring.matcher_scorer, []
+
+    def dies_at_the_third(profile):
+        score = real(profile)
+
+        def one(job):
+            monkeyed.append(job)
+            if len(monkeyed) == 3:
+                raise KeyboardInterrupt
+            return score(job)
+        return one
+    monkeypatch.setattr(ranking, "_make_scorer", dies_at_the_third)
+    real_run = scoring.rank_incrementally
+    monkeypatch.setattr(scoring, "rank_incrementally",
+                        lambda *a, **kw: real_run(*a, **{**kw, "batch": 1}))
+    with pytest.raises(KeyboardInterrupt):
+        _rank()
+    with agent_env.pg.connect() as conn:                   # two of four are scored
+        assert conn.execute(text("SELECT COUNT(*) FROM job_scores")).scalar() == 4 + 2
+    body = c.get("/v1/jobs").json()
+    assert body["ranking"]["state"] == "outdated" and body["total"] == 4
+
+
+def test_a_save_that_changes_nothing_leaves_the_file_and_the_scores_alone(
+        c, agent_env, monkeypatch):
+    from backend.resume_parser import api as parser_api
+    monkeypatch.setattr(parser_api, "PROFILE_FILE", agent_env.profile_file)
+    corpus.upsert_jobs([_job("AI Engineer")])
+    _rank()
+    before = agent_env.profile_file.read_bytes()
+    shown = c.get("/v1/profile").json()                    # has fields the file leaves out
+    assert set(shown) - set(json.loads(before))
+    assert c.put("/v1/profile", json=shown).status_code == 200
+    assert c.put("/v1/profile/education", json=shown["education"]).status_code == 200
+    assert c.put("/v1/profile/experience", json=[]).status_code == 200
+    assert agent_env.profile_file.read_bytes() == before
+    assert not agent_env.profile_file.with_suffix(".json.bak").exists()
+    assert _states(c)[0] == "current" and _rank()["scored"] == 0
+    c.put("/v1/profile", json={**shown, "phone": "+91 8888888888"})
+    assert agent_env.profile_file.read_bytes() != before and _states(c)[0] == "outdated"
 
 
 # ---- one job -----------------------------------------------------------------------------

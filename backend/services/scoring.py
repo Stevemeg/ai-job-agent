@@ -223,6 +223,51 @@ def save_scores(conn: Any, p_hash: str, key: str,
 
 
 # --------------------------------------------------------------------------
+# rankings: which (profile, cache key) has a whole set of scores
+# --------------------------------------------------------------------------
+def record_ranking(p_hash: str, key: str) -> None:
+    """A rank execution for this profile and cache key has finished."""
+    from sqlalchemy import text
+    from ..database.db import get_engine
+    with get_engine().begin() as conn:
+        conn.execute(text(
+            "INSERT INTO rankings (profile_hash, cache_key) VALUES (:p, :k) "
+            "ON CONFLICT (profile_hash, cache_key) DO UPDATE SET ranked_at = now()"),
+            {"p": p_hash, "k": key})
+
+
+def latest_ranking(conn: Any) -> Any:
+    """The most recent ranking (profile_hash, cache_key, ranked_at), or None."""
+    from sqlalchemy import text
+    return conn.execute(text(
+        "SELECT profile_hash, cache_key, ranked_at FROM rankings "
+        "ORDER BY ranked_at DESC, profile_hash, cache_key LIMIT 1")).mappings().first()
+
+
+def ranking_for(conn: Any, profile: dict | None) -> tuple[dict, Any]:
+    """What there is to show for `profile`: the API's {"state", "ranked_at"}
+    and the ranking whose scores to read (None: there is none).
+
+    current    this profile was ranked with the scoring code as it is now
+    outdated   it wasn't (the profile or the code changed since), so it is
+               the most recent ranking, made for something else
+    none       nothing was ever ranked, or there is no profile"""
+    from sqlalchemy import text
+    if profile is None:
+        return {"state": "none", "ranked_at": None}, None
+    row = conn.execute(text(
+        "SELECT profile_hash, cache_key, ranked_at FROM rankings "
+        "WHERE profile_hash = :p AND cache_key = :k"),
+        {"p": profile_hash(profile), "k": cache_key()}).mappings().first()
+    state = "current"
+    if row is None:
+        row, state = latest_ranking(conn), "outdated"
+    if row is None:
+        return {"state": "none", "ranked_at": None}, None
+    return {"state": state, "ranked_at": row["ranked_at"]}, row
+
+
+# --------------------------------------------------------------------------
 # assembly + the incremental run
 # --------------------------------------------------------------------------
 def ranked_entry(job: dict, scored: Scored) -> dict:

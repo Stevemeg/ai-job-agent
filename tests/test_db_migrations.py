@@ -183,7 +183,7 @@ def test_schema_sql_and_orm_models_stay_in_sync(pg, monkeypatch):
         conn.execute(text(
             "DROP TABLE auth_credentials, auth_sessions, login_throttle, "
             "llm_usage, process_heartbeats, llm_rate_limits, agent_memories, application_actions, approvals, "
-            "application_artifacts, applications, job_scores, events, canonical_jobs, "
+            "application_artifacts, applications, rankings, job_scores, events, canonical_jobs, "
             "users, tasks"))
     monkeypatch.setattr(db, "_initialized", False)
     db.init_db()
@@ -390,6 +390,31 @@ def test_phase2_database_gains_job_scores_idempotently(pg, monkeypatch):
         conn.execute(text("DELETE FROM canonical_jobs"))
     with pg.connect() as conn:
         assert conn.execute(text("SELECT count(*) FROM job_scores")).scalar() == 0
+
+
+def test_a_v2_database_adopts_its_newest_scores_as_the_latest_ranking_once(pg, monkeypatch):
+    monkeypatch.setattr(db, "_initialized", False)
+    db.init_db()
+
+    def rankings():
+        with pg.connect() as conn:
+            return [tuple(r) for r in conn.execute(text(
+                "SELECT profile_hash, cache_key FROM rankings"))]
+    assert rankings() == []                                  # nothing scored: nothing adopted
+    with pg.begin() as conn:
+        conn.execute(text("INSERT INTO canonical_jobs (id, company, title, normalized_title) "
+                          "VALUES (1, 'acme', 'AI Engineer', 'ai engineer')"))
+        for p, age in (("old", 9), ("newest", 1), ("older", 5)):
+            conn.execute(text(
+                "INSERT INTO job_scores (job_id, profile_hash, cache_key, content_hash, passed, "
+                "scored_at) VALUES (1, :p, 'k', 'c', false, now() - make_interval(days => :a))"),
+                {"p": p, "a": age})
+    _run_init_twice(monkeypatch)
+    assert rankings() == []        # the table was there: these belong to an unfinished ranking
+    with pg.begin() as conn:
+        conn.execute(text("DROP TABLE rankings"))            # as v2.0.0 left it
+    _run_init_twice(monkeypatch)
+    assert rankings() == [("newest", "k")]
 
 
 # job_scores exactly as Phase 3 first shipped it: keyed on the bare

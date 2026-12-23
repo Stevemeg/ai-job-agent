@@ -3,14 +3,18 @@ jobs.py -- ranked jobs with an identity, read from Postgres.
 
 GET /v1/rankings serves the ranked file as the last rank run wrote it: no
 job ids, no descriptions, no link to an application. This reads the same
-scores where they are kept (job_scores, for the current profile and
-scoring.cache_key()) joined to canonical_jobs and to the user's
-applications, so a page can list, filter and open jobs.
+scores where they are kept (job_scores) joined to canonical_jobs and to the
+user's applications, so a page can list, filter and open jobs.
 
 Unfiltered, list_jobs() has the order of the ranked file: the first job per
 company and title in id order, the ones that passed the hard filters, best
-score first, ties by id (scoring.assemble; a test compares the two). The
-list is empty until the current profile has been ranked.
+score first, ties by id (scoring.assemble; a test compares the two).
+
+Every profile save changes the profile's hash, and a new ranking takes
+minutes and a lot of memory, so none starts by itself. Until then the list
+shows the most recent ranking and says that it is outdated
+(scoring.ranking_for). One job and a new application don't fall back: they
+go by the current profile's score only.
 
 start_application() is the person's own pick: a normal application for a
 job the agent did not choose. It goes through store.dispatch(), so the same
@@ -137,7 +141,8 @@ def list_jobs(profile: dict, *, text: str | None = None, min_score: float = 0.0,
               company: str | None = None, location_eligible: bool | None = None,
               application_state: str | None = None, limit: int = 50,
               offset: int = 0) -> dict:
-    """{"items": one page, "total": how many match}, best score first.
+    """{"items": one page, "total": how many match, "ranking": {"state",
+    "ranked_at"}}, best score first.
 
     text: every word must appear in the title, company or location.
     company: the board slug or the display name, whole, in any case.
@@ -145,10 +150,14 @@ def list_jobs(profile: dict, *, text: str | None = None, min_score: float = 0.0,
     its postings). application_state: "none", "any", or a status."""
     from sqlalchemy import text as sql
     from ..database.db import get_engine, init_db
-    from .scoring import first_seen
+    from .scoring import first_seen, ranking_for
     init_db()
-    params = _params(profile)
     with get_engine().connect() as conn:
+        ranking, shown = ranking_for(conn, profile)
+        if shown is None:
+            return {"items": [], "total": 0, "ranking": ranking}
+        params = {**_params(profile), "profile_hash": shown["profile_hash"],
+                  "cache_key": shown["cache_key"]}
         rows = conn.execute(sql(_LIST), params).mappings().all()
         scored = conn.execute(sql(_SCORED), params).mappings().all()
     # A duplicate that lost its place to an earlier row can still have a
@@ -161,7 +170,7 @@ def list_jobs(profile: dict, *, text: str | None = None, min_score: float = 0.0,
         company=(company or "").strip() or None, location_eligible=location_eligible,
         application_state=application_state)]
     jobs.sort(key=lambda j: j["match_score"], reverse=True)         # stable: ties by id
-    return {"items": jobs[offset:offset + limit], "total": len(jobs)}
+    return {"items": jobs[offset:offset + limit], "total": len(jobs), "ranking": ranking}
 
 
 def _read(job_id: int, profile: dict | None) -> Any:

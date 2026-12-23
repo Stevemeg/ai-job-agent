@@ -29,8 +29,11 @@ def list_jobs(q: Optional[str] = Query(None, max_length=200, description=(
                   "none, any, or an application status.")),
               limit: int = Query(50, ge=1, le=200),
               offset: int = Query(0, ge=0)):
-    """The jobs ranked for the current profile, best score first (the order
-    of GET /v1/rankings). Empty until the current profile is ranked."""
+    """The ranked jobs, best score first (the order of GET /v1/rankings).
+    `ranking.state` says for which profile: `current`, this one; `outdated`,
+    the one of the most recent ranking, because the profile (or the scoring
+    code) changed since; `none`, nothing was ranked yet. Rank again with
+    POST /v1/rankings; that never happens by itself."""
     with needs_database(NO_DATABASE):
         return jobs.list_jobs(load_profile(), text=q, min_score=min_score, company=company,
                               location_eligible=location_eligible,

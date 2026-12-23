@@ -25,8 +25,11 @@ runs report only), and the worker runs run(). It removes:
   job_scores       rows for a cache key or a profile hash other than the
                    current and the previous one (current: what the code and
                    the profile give now; previous: the most recently scored
-                   other one), except rows an application points at (its
-                   "why it matched" and the events' score snapshots read them).
+                   other one) and the latest completed ranking's, which GET
+                   /v1/jobs shows while a new profile isn't ranked yet;
+                   except rows an application points at (its "why it matched"
+                   and the events' score snapshots read them). The rankings
+                   rows of removed scores go with them.
   llm_usage        rows older than RETENTION_LLM_USAGE_DAYS (90).
   heartbeats       processes not seen for RETENTION_HEARTBEAT_DAYS (7).
   auth_sessions    login sessions past their idle or absolute expiry.
@@ -195,9 +198,14 @@ def _keep(conn, column: str, current: str | None) -> list[str]:
 
 def prune_job_scores(dry_run: bool) -> dict:
     from ..database.db import get_engine
+    from ..services.scoring import latest_ranking
     key, profile_hash = _current_scoring()
     with get_engine().begin() as conn:
         keys, hashes = _keep(conn, "cache_key", key), _keep(conn, "profile_hash", profile_hash)
+        latest = latest_ranking(conn)
+        if latest is not None:
+            keys = list(dict.fromkeys([*keys, latest["cache_key"]]))
+            hashes = list(dict.fromkeys([*hashes, latest["profile_hash"]]))
         if not keys or not hashes:                     # no scores at all
             return {"job_scores": 0, "kept_cache_keys": keys,
                     "kept_profile_hashes": [h[:12] for h in hashes]}
@@ -206,6 +214,8 @@ def prune_job_scores(dry_run: bool) -> dict:
             AND NOT EXISTS (SELECT 1 FROM applications a WHERE a.job_id = s.job_id
                             AND a.profile_hash = s.profile_hash AND a.cache_key = s.cache_key)
             """, {"keys": keys, "hashes": hashes}, dry_run)
+        _count_or_delete(conn, "rankings", "cache_key <> ALL(:keys) OR "
+                         "profile_hash <> ALL(:hashes)", {"keys": keys, "hashes": hashes}, dry_run)
     return {"job_scores": freed, "kept_cache_keys": keys,
             "kept_profile_hashes": [h[:12] for h in hashes]}
 

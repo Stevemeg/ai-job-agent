@@ -1814,6 +1814,9 @@
             "title": "Items",
             "type": "array"
           },
+          "ranking": {
+            "$ref": "#/components/schemas/RankingInfo"
+          },
           "total": {
             "title": "Total",
             "type": "integer"
@@ -1821,7 +1824,8 @@
         },
         "required": [
           "items",
-          "total"
+          "total",
+          "ranking"
         ],
         "title": "JobPage",
         "type": "object"
@@ -1877,7 +1881,7 @@
         "type": "object"
       },
       "JobSummary": {
-        "description": "A job ranked for the current profile.",
+        "description": "A ranked job. In a list, its scores belong to the profile that\nJobPage.ranking tells about.",
         "properties": {
           "application_id": {
             "anyOf": [
@@ -2246,6 +2250,9 @@
           "queue": {
             "$ref": "#/components/schemas/QueueHealth"
           },
+          "ranking": {
+            "$ref": "#/components/schemas/RankingInfo"
+          },
           "scheduler": {
             "$ref": "#/components/schemas/SchedulerHealth"
           },
@@ -2259,6 +2266,7 @@
         "required": [
           "applications",
           "awaiting_approval",
+          "ranking",
           "last_scan",
           "last_agent_run",
           "queue",
@@ -2609,6 +2617,37 @@
           },
           "ranked_count": {
             "anyOf": [
+      "RankingInfo": {
+        "description": "Whether the scores belong to the current profile.",
+        "properties": {
+          "ranked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ranked At"
+          },
+          "state": {
+            "enum": [
+              "current",
+              "outdated",
+              "none"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "RankingInfo",
+        "type": "object"
+      },
               {
                 "type": "integer"
               },
@@ -4776,7 +4815,7 @@
     },
     "/v1/jobs": {
       "get": {
-        "description": "The jobs ranked for the current profile, best score first (the order\nof GET /v1/rankings). Empty until the current profile is ranked.",
+        "description": "The ranked jobs, best score first (the order of GET /v1/rankings).\n`ranking.state` says for which profile: `current`, this one; `outdated`,\nthe one of the most recent ranking, because the profile (or the scoring\ncode) changed since; `none`, nothing was ranked yet. Rank again with\nPOST /v1/rankings; that never happens by itself.",
         "operationId": "list_jobs",
         "parameters": [
           {
@@ -5696,7 +5735,7 @@
     },
     "/v1/overview": {
       "get": {
-        "description": "Applications by status, the latest scan and agent run, the queue,\nthe worker and the scheduler, and today's token budget.",
+        "description": "Applications by status, whether the ranking is up to date, the latest\nscan and agent run, the queue, the worker and the scheduler, and today's\ntoken budget.",
         "operationId": "get_overview",
         "responses": {
           "200": {
