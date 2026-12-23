@@ -40,7 +40,7 @@ test('log in, watch the status change, log out everywhere', async ({ context, pa
   await expect(second.getByText('Live', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Log out' }).click()
   await expect(page).toHaveURL('/login')
-  await expect(second).toHaveURL('/login')
+  await expect(second).toHaveURL('/login?next=%2Fstatus')
   await expect(second.getByText('Your session has ended.')).toBeVisible()
 
   // And the address is no way in.
