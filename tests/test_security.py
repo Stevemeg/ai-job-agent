@@ -237,6 +237,17 @@ def test_compose_accepts_a_password_instead_of_the_token_and_binds_loopback():
             assert port.startswith("127.0.0.1:"), (name, port)
 
 
+def test_compose_trusts_only_caddys_fixed_address_and_keeps_it_from_the_database():
+    yaml = pytest.importorskip("yaml")
+    compose = Path(__file__).resolve().parents[1] / "docker-compose.yml"
+    services = yaml.safe_load(compose.read_text(encoding="utf-8"))["services"]
+    address = services["web"]["networks"]["edge"]["ipv4_address"]
+    assert services["api"]["environment"]["TRUSTED_PROXIES"] == f"${{TRUSTED_PROXIES:-{address}}}"
+    assert list(services["web"]["networks"]) == ["edge"]
+    assert [name for name, service in services.items()
+            if "edge" in (service.get("networks") or [])] == ["api", "web"]
+
+
 def test_compose_gives_the_api_and_the_worker_the_same_shared_settings():
     """The API shows what the worker acts on (locations, the token budget),
     and the worker deletes the sessions the API considers expired."""
