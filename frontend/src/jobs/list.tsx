@@ -143,6 +143,9 @@ function JobsError({ error, noProfile }: { error: ReactNode; noProfile: boolean 
       <p className="mt-1 text-muted-foreground">
         Jobs are scored against your profile, so upload a resume first.
       </p>
+      <Link to="/profile" className={cn('mt-4', buttonVariants({ variant: 'outline' }))}>
+        Upload a resume
+      </Link>
     </div>
   )
 }

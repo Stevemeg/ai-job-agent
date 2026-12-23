@@ -6,11 +6,17 @@ import { Dialog } from './ui/dialog'
 interface LeaveDialogProps {
   /** What the button that goes says. */
   leave: string
+  text?: string
   onLeave: () => void
   onStay: () => void
 }
 
-export function LeaveDialog({ leave, onLeave, onStay }: LeaveDialogProps) {
+export function LeaveDialog({
+  leave,
+  text = 'If you leave now, they are gone.',
+  onLeave,
+  onStay,
+}: LeaveDialogProps) {
   return (
     <Dialog
       title="Your changes are not saved"
@@ -24,7 +30,7 @@ export function LeaveDialog({ leave, onLeave, onStay }: LeaveDialogProps) {
         </>
       }
     >
-      <p>If you leave now, they are gone.</p>
+      <p>{text}</p>
     </Dialog>
   )
 }

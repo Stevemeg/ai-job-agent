@@ -1,12 +1,24 @@
 /** The bar at the bottom of the sheet, and what replaces it after each step
  * (docs/design/u3/screens/InboxStates.png). */
+import { cn } from 'cn'
 import type { ReactNode, Ref } from 'react'
 import type { ApiError } from '@/api/errors'
 import { Alert } from '@/components/ui/alert'
 
-export function Bar({ children }: { children: ReactNode }) {
+interface BarProps {
+  children: ReactNode
+  /** The page keeps the navigation at the bottom of a phone. */
+  aboveNavigation?: boolean
+}
+
+export function Bar({ children, aboveNavigation = false }: BarProps) {
   return (
-    <footer className="sticky bottom-0 mt-auto flex flex-col gap-3 border-t bg-card px-5 py-4 md:px-8">
+    <footer
+      className={cn(
+        'sticky bottom-0 mt-auto flex flex-col gap-3 border-t bg-card px-5 py-4 md:px-8',
+        aboveNavigation && 'max-md:bottom-15',
+      )}
+    >
       {children}
     </footer>
   )

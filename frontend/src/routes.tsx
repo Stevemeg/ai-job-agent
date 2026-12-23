@@ -11,6 +11,7 @@ import { INBOX } from '@/inbox/tabs'
 import { InboxPage } from '@/pages/inbox'
 import { JobsPage, NoJobOpen } from '@/pages/jobs'
 import { LoginPage } from '@/pages/login'
+import { PROFILE, ProfilePage } from '@/pages/profile'
 import { StatusPage } from '@/pages/status'
 
 export const routes: RouteObject[] = [
@@ -43,6 +44,7 @@ export const routes: RouteObject[] = [
               { path: ':id', element: <JobSheet />, handle: { ownBar: true } satisfies RouteHandle },
             ],
           },
+          { path: PROFILE, element: <ProfilePage /> },
           { path: '/status', element: <StatusPage /> },
           { path: '*', element: <NotFoundState /> },
         ],

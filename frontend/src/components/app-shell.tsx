@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { cn } from 'cn'
-import { Activity, BriefcaseBusiness, Inbox, type LucideIcon } from 'lucide-react'
+import { Activity, BriefcaseBusiness, Inbox, UserRound, type LucideIcon } from 'lucide-react'
 import { useEffect } from 'react'
 import { NavLink, Outlet, useMatches } from 'react-router'
 import { live } from '@/api/live'
@@ -21,6 +21,7 @@ interface NavPage {
 const PAGES: NavPage[] = [
   { to: INBOX, label: 'Inbox', icon: Inbox },
   { to: JOBS, label: 'Jobs', icon: BriefcaseBusiness },
+  { to: '/profile', label: 'Profile', icon: UserRound },
   { to: '/status', label: 'Status', icon: Activity },
 ]
 

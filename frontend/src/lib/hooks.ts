@@ -30,6 +30,17 @@ export const useIsPhone = (): boolean => useMediaQuery('(width < 48rem)')
 /** The list and what is chosen in it are side by side (Tailwind's desk). */
 export const useIsDesk = (): boolean => useMediaQuery('(width >= 68.75rem)')
 
+/** Moves the focus to the element with this id once it is drawn. */
+export function useFocusLater(): (id: string) => void {
+  const [target, setTarget] = useState<{ id: string }>()
+  useEffect(() => {
+    if (target) document.getElementById(target.id)?.focus()
+  }, [target])
+  return (id) => {
+    setTarget({ id })
+  }
+}
+
 export function useDocumentTitle(title: string): void {
   useEffect(() => {
     document.title = `${title} · Job Agent`
