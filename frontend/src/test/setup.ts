@@ -1,16 +1,24 @@
 import '@testing-library/jest-dom/vitest'
 import { cleanup } from '@testing-library/react'
-import { afterAll, afterEach, beforeAll, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, vi } from 'vitest'
+import { live } from '@/api/live'
 import { queryClient } from '@/api/query-client'
 import { resetSession } from '@/api/session'
+import { FakeEventSource } from './event-source'
 import { server } from './server'
 
 beforeAll(() => {
   server.listen({ onUnhandledFrame: 'error' })
 })
 
+beforeEach(() => {
+  FakeEventSource.opened = []
+  vi.stubGlobal('EventSource', FakeEventSource)
+})
+
 afterEach(() => {
   cleanup()
+  live.stop()
   vi.useRealTimers()
   server.resetHandlers()
   resetSession()
