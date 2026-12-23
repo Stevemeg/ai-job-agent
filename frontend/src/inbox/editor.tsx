@@ -2,15 +2,16 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { flagsOf, useSaveEdits, type ApplicationDetail } from '@/api/applications'
 import { LeaveDialog, LeaveGuard } from '@/components/leave-guard'
+import { Actions, Bar, Failure, Panel } from '@/components/panel'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { inList } from '@/lib/words'
 import { editField, editsOf, keepField, keepsAll, moveDraft, problemOf, refuse, setDraft } from './drafts'
 import type { Draft, Field } from './drafts'
 import { Note } from './notes'
-import { Actions, Bar, Failure, Panel } from './panel'
 import { stageOf } from './stage'
 import { tabPath, type Tab } from './tabs'
 
@@ -214,18 +215,15 @@ function EditField({ at, field, readOnly, onChange, onKeep }: EditFieldProps) {
               </Note>
             ))}
           </div>
-          <label className="flex min-h-11 cursor-pointer items-center gap-3">
-            <input
-              type="checkbox"
-              checked={field.kept}
-              disabled={readOnly}
-              onChange={(event) => {
-                onKeep(event.target.checked)
-              }}
-              className="size-5.5 scroll-mb-40 accent-primary"
-            />
+          <Checkbox
+            checked={field.kept}
+            disabled={readOnly}
+            onChange={(event) => {
+              onKeep(event.target.checked)
+            }}
+          >
             Keep it anyway. It is true.
-          </label>
+          </Checkbox>
         </div>
       )}
     </div>

@@ -8,14 +8,14 @@ import {
   type ApplicationDetail,
 } from '@/api/applications'
 import type { ApiError } from '@/api/errors'
+import { Actions, Bar, Failure, Panel } from '@/components/panel'
+import { PostingLink } from '@/components/split'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { formatDay } from '@/lib/format'
 import { useIsPhone } from '@/lib/hooks'
 import { capitalize, explainError } from '@/lib/words'
-import { PostingLink } from './documents'
 import { currentDecision } from './groups'
-import { Actions, Bar, Failure, Panel } from './panel'
 import { stageOf } from './stage'
 
 export const companyOf = (application: { company: string; company_display?: string | null }) =>

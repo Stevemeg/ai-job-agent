@@ -2,37 +2,30 @@
  * decision about it. */
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { cn } from 'cn'
-import { ChevronLeft } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { Link, NavLink, useLocation, useNavigate, useParams } from 'react-router'
+import { NavLink, useNavigate, useParams } from 'react-router'
 import { applicationQuery, inboxQuery, useDecide, type ApplicationDetail } from '@/api/applications'
+import { useNoWorker } from '@/api/worker'
+import { Bar, Panel } from '@/components/panel'
 import { formatScore, ScoreExplanation } from '@/components/score'
+import {
+  ARRIVED,
+  BackLink,
+  Sheet,
+  SheetHeader,
+  useFocusOnArrival,
+  type Back,
+} from '@/components/split'
 import { ErrorState, LoadingState, NotFoundState } from '@/components/states'
-import { Button, buttonVariants } from '@/components/ui/button'
-import { useDocumentTitle, useIsDesk, useIsPhone } from '@/lib/hooks'
+import { Button } from '@/components/ui/button'
+import { useDocumentTitle, useIsPhone } from '@/lib/hooks'
 import { companyOf, DecisionBar, StagePanel } from './decision'
-import { Letter, PostingLink, ResumeChanges } from './documents'
+import { Letter, ResumeChanges } from './documents'
 import { editsOf, setDraft, startDraft, useDraft } from './drafts'
 import { Editor } from './editor'
 import { groupQueue, nextWaiting } from './groups'
-import { Bar, Panel } from './panel'
 import { isWorking, stageOf } from './stage'
 import { INBOX, tabFrom, tabPath, TABS, type Tab } from './tabs'
-import { useNoWorker } from './working'
-
-/** In the history entry: the page was opened by a decision, so the focus goes
- * to its title. */
-export const ARRIVED = { arrived: true }
-
-export function useFocusOnArrival<T extends HTMLElement>() {
-  const target = useRef<T>(null)
-  const state: unknown = useLocation().state
-  const arrived = typeof state === 'object' && state !== null && 'arrived' in state
-  useEffect(() => {
-    if (arrived) target.current?.focus()
-  }, [arrived])
-  return target
-}
 
 export function ApplicationSheet() {
   const { id = '', tab: param } = useParams()
@@ -44,7 +37,7 @@ export function ApplicationSheet() {
 
 function LoadedSheet({ id, tab }: { id: number; tab: Tab }) {
   const application = useQuery(applicationQuery(id))
-  if (application.data) return <Sheet latest={application.data} tab={tab} />
+  if (application.data) return <OpenApplication latest={application.data} tab={tab} />
   if (application.isPending) {
     return (
       <div className="p-5 md:p-8">
@@ -55,7 +48,7 @@ function LoadedSheet({ id, tab }: { id: number; tab: Tab }) {
   if (application.error.status === 404) return <NotFoundState />
   return (
     <div className="flex flex-col items-start gap-3 p-5 md:p-8">
-      <BackLink />
+      <BackLink {...BACK} />
       <ErrorState
         error={application.error}
         retrying={application.isFetching}
@@ -67,26 +60,12 @@ function LoadedSheet({ id, tab }: { id: number; tab: Tab }) {
   )
 }
 
-/** Below the desk's width the list is a page of its own. */
-function BackLink() {
-  const desk = useIsDesk()
-  if (desk) return null
-  return (
-    <Link
-      to={INBOX}
-      className={cn(buttonVariants({ variant: 'link', size: 'inline' }), 'self-start no-underline')}
-    >
-      <ChevronLeft aria-hidden />
-      Inbox
-    </Link>
-  )
-}
+const BACK: Back = { to: INBOX, label: 'Inbox' }
 
-function Sheet({ latest, tab }: { latest: ApplicationDetail; tab: Tab }) {
+function OpenApplication({ latest, tab }: { latest: ApplicationDetail; tab: Tab }) {
   const { id } = latest
   const navigate = useNavigate()
   const queries = useQueryClient()
-  const desk = useIsDesk()
   const phone = useIsPhone()
   const title = useFocusOnArrival<HTMLHeadingElement>()
   const panelTitle = useRef<HTMLHeadingElement>(null)
@@ -104,11 +83,8 @@ function Sheet({ latest, tab }: { latest: ApplicationDetail; tab: Tab }) {
   const [editing, setEditing] = useState(false)
   const open = draft && (editing || editsOf(draft)) ? draft : undefined
 
-  const noWorker = useNoWorker(id, isWorking(stage))
+  const noWorker = useNoWorker(isWorking(stage), applicationQuery(id).queryKey)
   useDocumentTitle(`${shown.title}, ${companyOf(shown)}`)
-  useEffect(() => {
-    if (!desk) window.scrollTo(0, 0)
-  }, [desk])
 
   // After a decision the focus follows it: to what it led to, and after an
   // edit back to the title. Whatever else changes leaves it where it is.
@@ -144,7 +120,7 @@ function Sheet({ latest, tab }: { latest: ApplicationDetail; tab: Tab }) {
     )
   }
 
-  const Title = desk ? 'h2' : 'h1'
+  const where = [companyOf(shown), shown.location].filter(Boolean).join(', ')
   const match = (
     <ScoreExplanation
       score={shown.match_score}
@@ -153,21 +129,14 @@ function Sheet({ latest, tab }: { latest: ApplicationDetail; tab: Tab }) {
     />
   )
   return (
-    <article className="flex min-h-dvh flex-col bg-card desk:h-dvh desk:overflow-y-auto">
-      <header className="flex flex-col border-b px-5 pt-2 md:px-8 desk:pt-6">
-        <BackLink />
-        <div className="flex flex-wrap items-start justify-between gap-x-6">
-          <div className="min-w-0 max-desk:mt-1 md:flex-1 md:basis-80">
-            <Title ref={title} tabIndex={-1} className="text-2xl leading-tight font-bold">
-              {shown.title}
-            </Title>
-            <p className="mt-1 text-muted-foreground">
-              {[companyOf(shown), shown.location].filter(Boolean).join(', ')}.
-              {!phone && ` Match score ${formatScore(shown.match_score)}.`}
-            </p>
-          </div>
-          {shown.apply_link && <PostingLink href={shown.apply_link} look="link" />}
-        </div>
+    <Sheet>
+      <SheetHeader
+        back={BACK}
+        title={shown.title}
+        titleRef={title}
+        about={`${where}.${phone ? '' : ` Match score ${formatScore(shown.match_score)}.`}`}
+        posting={shown.apply_link}
+      >
         <nav aria-label="Application" className="mt-2 md:mt-4">
           <ul className="flex flex-wrap gap-x-6">
             {TABS.map(({ tab: other, label, short }) => (
@@ -190,7 +159,7 @@ function Sheet({ latest, tab }: { latest: ApplicationDetail; tab: Tab }) {
             ))}
           </ul>
         </nav>
-      </header>
+      </SheetHeader>
       {open ? (
         <Editor
           application={latest}
@@ -258,6 +227,6 @@ function Sheet({ latest, tab }: { latest: ApplicationDetail; tab: Tab }) {
           )}
         </>
       )}
-    </article>
+    </Sheet>
   )
 }

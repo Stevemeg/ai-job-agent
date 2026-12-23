@@ -1,17 +1,19 @@
 /** The list beside the sheet, or a page of its own on a smaller screen. */
 import { cn } from 'cn'
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { NavLink } from 'react-router'
 import { useRetryDecision, useRetryDraft, type Application } from '@/api/applications'
 import { PageTitle } from '@/components/page'
 import { formatScore } from '@/components/score'
+import { LIST, LIST_ITEM, LIST_ROW, ListChanged } from '@/components/split'
 import { Button } from '@/components/ui/button'
 import { formatAgo, formatDay } from '@/lib/format'
 import { useIsDesk } from '@/lib/hooks'
+import { useInUse, useSteady } from '@/lib/steady'
 import { explainError } from '@/lib/words'
 import { companyOf } from './decision'
 import { NothingWaiting } from './empty'
-import { GROUPS, groupQueue, type Group, type Queue } from './groups'
+import { GROUPS, groupQueue, type Group } from './groups'
 import { stageOf } from './stage'
 import { tabPath } from './tabs'
 
@@ -19,63 +21,9 @@ const ORDER: Group[] = ['waiting', 'ready', 'drafting', 'unfinished']
 
 /** Which rows there are and where. A row's own text may change under the
  * pointer; the row may not move. */
-const layoutOf = (queue: Queue): string =>
-  JSON.stringify(ORDER.map((group) => queue[group].map(({ id }) => id)))
-
-/** Whether the pointer or the keyboard is in the list. */
-function useInUse(list: RefObject<HTMLElement | null>): boolean {
-  const [pointed, setPointed] = useState(false)
-  const [focused, setFocused] = useState(false)
-  useEffect(() => {
-    const element = list.current
-    if (!element) return
-    const listening = new AbortController()
-    const on = <Type extends keyof HTMLElementEventMap>(
-      type: Type,
-      listener: (event: HTMLElementEventMap[Type]) => void,
-    ) => {
-      element.addEventListener(type, listener, { signal: listening.signal })
-    }
-    on('pointerenter', (event) => {
-      // A finger has left when it is lifted, which not every browser says.
-      setPointed(event.pointerType !== 'touch')
-    })
-    on('pointerleave', () => {
-      setPointed(false)
-    })
-    // Only the keyboard's: a click also leaves the focus here, for good.
-    on('focusin', ({ target }) => {
-      setFocused(target instanceof Element && target.matches(':focus-visible'))
-    })
-    on('focusout', () => {
-      setFocused(false)
-    })
-    return () => {
-      listening.abort()
-    }
-  }, [list])
-  return pointed || focused
-}
-
-/** The queue as it was, while someone is in it and the rows would move. */
-function useSteadyQueue(applications: Application[] | undefined, busy: boolean) {
-  const [shown, setShown] = useState(applications)
-  /** What the user did here may move the rows. */
-  const [letGo, setLetGo] = useState(false)
-  const queue = groupQueue(shown ?? [])
-  const moved =
-    shown !== undefined && layoutOf(groupQueue(applications ?? [])) !== layoutOf(queue)
-  if (applications !== shown && (!moved || !busy || letGo)) {
-    setShown(applications)
-    if (moved && letGo) setLetGo(false)
-  }
-  return {
-    queue,
-    changed: moved && busy && !letGo,
-    letGo: () => {
-      setLetGo(true)
-    },
-  }
+function layoutOf(applications: Application[]): string {
+  const queue = groupQueue(applications)
+  return JSON.stringify(ORDER.map((group) => queue[group].map(({ id }) => id)))
 }
 
 interface QueueListProps {
@@ -88,7 +36,8 @@ interface QueueListProps {
 export function QueueList({ applications, children }: QueueListProps) {
   const desk = useIsDesk()
   const list = useRef<HTMLDivElement>(null)
-  const { queue, changed, letGo } = useSteadyQueue(applications, useInUse(list))
+  const { shown, changed, letGo } = useSteady(applications, layoutOf, useInUse(list))
+  const queue = groupQueue(shown ?? [])
   const groups = ORDER.filter((group) => queue[group].length > 0)
   const waiting = queue.waiting.length > 0
   return (
@@ -99,16 +48,7 @@ export function QueueList({ applications, children }: QueueListProps) {
       <div className="px-3">
         <PageTitle>{waiting ? GROUPS.waiting : 'Inbox'}</PageTitle>
       </div>
-      <div role="status" className={cn(!changed && 'sr-only')}>
-        {changed && (
-          <div className="mx-3 flex flex-wrap items-center justify-between gap-x-3 rounded-md bg-muted px-3 py-1">
-            The list has changed.
-            <Button variant="link" size="inline" onClick={letGo}>
-              Show it
-            </Button>
-          </div>
-        )}
-      </div>
+      <ListChanged changed={changed} onShow={letGo} />
       {!applications && <div className="px-3">{children}</div>}
       {applications && !waiting && !desk && (
         <div className="px-3">
@@ -120,9 +60,9 @@ export function QueueList({ applications, children }: QueueListProps) {
           {group !== 'waiting' && (
             <h2 className="px-3 text-lg leading-tight font-semibold">{GROUPS[group]}</h2>
           )}
-          <ul className={cn(group === 'waiting' && '-mt-3 divide-y divide-border-strong')}>
+          <ul className={cn(group === 'waiting' && ['-mt-3', LIST])}>
             {queue[group].map((application) => (
-              <li key={application.id} className="has-aria-[current=page]:border-transparent">
+              <li key={application.id} className={LIST_ITEM}>
                 {group === 'waiting' ? (
                   <WaitingRow application={application} />
                 ) : group === 'unfinished' ? (
@@ -145,12 +85,10 @@ export function QueueList({ applications, children }: QueueListProps) {
   )
 }
 
-const ROW = 'rounded-md px-3 aria-[current=page]:bg-card hover:bg-accent'
-
 function WaitingRow({ application }: { application: Application }) {
   const { id, title, location, match_score, open_points } = application
   return (
-    <NavLink to={tabPath(id, 'letter')} className={cn(ROW, 'flex gap-3 py-3.5')}>
+    <NavLink to={tabPath(id, 'letter')} className={cn(LIST_ROW, 'flex gap-3 py-3.5')}>
       <span className="min-w-0 flex-1">
         <span className="block font-semibold">{title}</span>
         <span className="block text-muted-foreground">
@@ -175,7 +113,7 @@ function WaitingRow({ application }: { application: Application }) {
 /** The other groups: the title and the company in one line, and what is up. */
 function Row({ application, children }: { application: Application; children: ReactNode }) {
   return (
-    <NavLink to={tabPath(application.id, 'letter')} className={cn(ROW, 'block py-1.5')}>
+    <NavLink to={tabPath(application.id, 'letter')} className={cn(LIST_ROW, 'block py-1.5')}>
       <span className="block font-medium">
         {application.title}, {companyOf(application)}
       </span>

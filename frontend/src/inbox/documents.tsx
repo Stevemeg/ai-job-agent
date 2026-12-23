@@ -2,7 +2,7 @@
 import { useRef, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import type { ApplicationDetail, OpenPoint } from '@/api/applications'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { Button } from '@/components/ui/button'
 import { capitalize, inList, inWords, quoted } from '@/lib/words'
 import { MarkedText } from './marked-text'
 import { describePoints, Margin, Note } from './notes'
@@ -221,19 +221,5 @@ export function ResumeChanges({ application }: { application: ApplicationDetail 
         })}
       </div>
     </>
-  )
-}
-
-/** Opens in a tab of its own: the application stays where it is. */
-export function PostingLink({ href, look }: { href: string; look: 'link' | 'default' | 'outline' }) {
-  return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noreferrer"
-      className={buttonVariants({ variant: look, size: look === 'link' ? 'inline' : 'default' })}
-    >
-      Open the job posting
-    </a>
   )
 }
