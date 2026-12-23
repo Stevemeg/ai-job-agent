@@ -258,6 +258,26 @@ def test_the_set_password_command(browser, monkeypatch, capsys):
     assert "can't hide" in capsys.readouterr().err
 
 
+def test_the_set_password_command_reads_a_pipe(browser, monkeypatch, capsys):
+    import io
+    from types import SimpleNamespace
+    from backend.api import set_password
+    c = browser()
+    log_in(c)
+
+    def pipe(raw):
+        monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: False,
+                                                         buffer=io.BytesIO(raw)))
+        return set_password.main(["--stdin"])
+    assert pipe(b"too short\n") == 1 and pipe(b"two lines of\na password") == 1
+    assert "nothing changed" in capsys.readouterr().err
+    assert not _refused(c)
+    assert pipe("a piped p\u00e4ssword\n".encode()) == 0
+    out = capsys.readouterr()
+    assert "Sessions ended: 1" in out.out and "piped" not in out.out + out.err
+    assert _refused(c) and log_in(c, "a piped p\u00e4ssword").status_code == 200
+
+
 def test_a_password_lets_the_api_listen_beyond_localhost(browser, pg):
     browser()
     assert bind.refusal("0.0.0.0", {}) is None

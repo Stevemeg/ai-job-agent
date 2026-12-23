@@ -205,3 +205,19 @@ def test_set_password_needs_a_terminal_and_a_database(monkeypatch, capsys):
     monkeypatch.setattr("sys.stdin", type("Tty", (), {"isatty": lambda self: True})())
     assert set_password.main([]) == 2
     assert "no database configured" in capsys.readouterr().err
+
+
+def test_set_password_from_stdin_takes_one_line_and_never_an_argument(monkeypatch, capsys):
+    from backend.api import set_password
+    assert [set_password._one_line(raw) for raw in (
+        b"a long password", b"a long password\n", b"\xef\xbb\xbfa long password\r\n",
+        b" spaces count \n", b"two\nlines", b"\xff\xfe", b"")] == [
+        "a long password", "a long password", "a long password", " spaces count ",
+        None, None, ""]
+    monkeypatch.setattr("sys.stdin", type("Tty", (), {"isatty": lambda self: True})())
+    assert set_password.main(["--stdin"]) == 2                    # it would echo
+    assert "leave it out" in capsys.readouterr().err
+    for argv in (["a long password"], ["--password", "a long password"], ["--stdin=secret"]):
+        with pytest.raises(SystemExit) as refused:
+            set_password.main(argv)
+        assert refused.value.code == 2
