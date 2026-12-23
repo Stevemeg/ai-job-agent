@@ -6,15 +6,37 @@ import { look, SIZES } from './look'
 import { expect, logIn, test } from './support'
 
 type Schemas = components['schemas']
+type Application = Schemas['ApplicationDetail']
 
 interface Screen {
   name: string
   path: string
   /** Is there once the screen is. */
   ready: (page: Page) => ReturnType<Page['getByRole']>
+  /** For a state that the seed can't hold still: what the browser is told. */
+  told?: (page: Page) => Promise<void>
   /** What leads to it from the path. */
   open?: (page: Page) => Promise<void>
 }
+
+/** The API's answers about one application, changed on their way. */
+async function tell(page: Page, id: number, change: () => Partial<Application>): Promise<void> {
+  const changed = <T extends { id: number }>(application: T) =>
+    application.id === id ? { ...application, ...change() } : application
+  await page.route(/\/api\/v1\/applications(\/\d+)?(\?.*)?$/, async (route) => {
+    const response = await route.fetch()
+    const answer = (await response.json()) as Application | Application[]
+    await route.fulfill({ response, json: Array.isArray(answer) ? answer.map(changed) : changed(answer) })
+  })
+}
+
+const approval = (state: Schemas['LastDecision']['state']): Schemas['LastDecision'] => ({
+  decision: 'approve',
+  version: 1,
+  state,
+  source: 'user',
+  decided_at: new Date().toISOString(),
+})
 
 const heading = (name: string | RegExp) => (page: Page) => page.getByRole('heading', { name }).first()
 const button = (name: string | RegExp) => (page: Page) => page.getByRole('button', { name })
@@ -26,7 +48,8 @@ async function screensOf(request: APIRequestContext): Promise<Screen[]> {
     if (!job) throw new Error(`${company} is not in the seed`)
     return job
   }
-  const application = (company: string, tab = '') => `/inbox/${at(company).application_id}${tab}`
+  const idOf = (company: string) => at(company).application_id ?? 0
+  const application = (company: string, tab = '') => `/inbox/${idOf(company)}${tab}`
   return [
     { name: 'inbox', path: '/inbox', ready: (page) => page.getByRole('link', { name: /^AI Engineer/ }) },
     { name: 'letter', path: application('Kaveri Health'), ready: button(/^Approve/) },
@@ -59,6 +82,63 @@ async function screensOf(request: APIRequestContext): Promise<Screen[]> {
     { name: 'drafting', path: application('Orrin Systems'), ready: heading('Being drafted') },
     { name: 'failed', path: application('Plumb Analytics'), ready: heading('This draft did not finish') },
     { name: 'declined', path: application('Marram Foods'), ready: heading('You declined this one') },
+    {
+      name: 'empty',
+      path: '/inbox',
+      ready: heading('Nothing is waiting for you'),
+      told: async (page) => {
+        await page.route(/\/api\/v1\/applications\?/, (route) => route.fulfill({ json: [] }))
+        await page.route(/\/api\/v1\/overview$/, async (route) => {
+          const response = await route.fetch()
+          const overview = (await response.json()) as Schemas['Overview']
+          await route.fulfill({ response, json: { ...overview, waiting_for_you: 0 } })
+        })
+      },
+    },
+    {
+      name: 'building',
+      path: application('Northlane Robotics'),
+      ready: heading('Building your files'),
+      told: (page) =>
+        tell(page, idOf('Northlane Robotics'), () => ({
+          status: 'approved',
+          last_decision: approval('applying'),
+        })),
+    },
+    {
+      name: 'halfway',
+      path: application('Rivulet'),
+      ready: heading('Approved, but the email draft was not made'),
+      told: (page) =>
+        tell(page, idOf('Rivulet'), () => ({
+          error: 'HttpError: Gmail said 500',
+          last_decision: approval('failed'),
+        })),
+    },
+    {
+      name: 'expired',
+      path: application('Tessera Labs'),
+      ready: heading('This draft expired'),
+      told: (page) => tell(page, idOf('Tessera Labs'), () => ({ status: 'expired' })),
+    },
+    {
+      name: 'changed',
+      path: application('Kaveri Health'),
+      ready: button('Show version 2'),
+      told: async (page) => {
+        let version = 1
+        await tell(page, idOf('Kaveri Health'), () => ({ version }))
+        await page.route(/\/decision$/, async (route) => {
+          version = 2
+          await route.fulfill({
+            status: 409,
+            contentType: 'application/problem+json',
+            json: { title: 'Conflict', status: 409, detail: 'Version 2 is the current one.' },
+          })
+        })
+      },
+      open: (page) => page.getByRole('button', { name: /^Approve/ }).click(),
+    },
     {
       name: 'unsaved',
       path: '/profile',
@@ -96,13 +176,15 @@ for (const size of SIZES) {
     await expect(page.getByLabel('Password')).toBeVisible()
     await look(page, 'login')
     await logIn(page)
-    refusals.push({ status: 422, path: /\/decision$/ })
+    refusals.push({ status: 422, path: /\/decision$/ }, { status: 409, path: /\/decision$/ })
     for (const screen of await screensOf(page.request)) {
       await test.step(screen.name, async () => {
+        await screen.told?.(page)
         await page.goto(screen.path)
         await screen.open?.(page)
         await expect(screen.ready(page)).toBeVisible()
         await look(page, screen.name)
+        await page.unrouteAll({ behavior: 'ignoreErrors' })
       })
     }
   })
