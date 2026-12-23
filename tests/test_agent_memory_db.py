@@ -267,7 +267,7 @@ def test_avoid_memories_exclude_and_are_counted(pg, user):
     picked = _triage(user, _set(("company_avoid", "ACME", 1, True),
                                 ("title_avoid", "frontend", 1, True)), stats=stats)
     assert [c["title"] for c in picked] == ["ML Engineer"]
-    assert stats == {"location": 0, "title": 0, "memory": 2}
+    assert stats == {"considered": 3, "location": 0, "title": 0, "memory": 2, "over_cap": 0}
 
 
 def test_prefer_memories_reorder_only(pg, user):

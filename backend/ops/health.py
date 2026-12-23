@@ -80,7 +80,8 @@ def _scheduler(max_age: float) -> dict:
     return {"ok": leader is not None, "alive": len(rows),
             "leader": leader["process_id"] if leader else None,
             "age_s": round(float(leader["age_s"]), 1) if leader else None,
-            "max_age_s": max_age}
+            "max_age_s": max_age,
+            "next_scan_at": (leader["info"] or {}).get("next_scan_at") if leader else None}
 
 
 QUEUE_SQL = """

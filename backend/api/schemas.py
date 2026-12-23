@@ -344,6 +344,10 @@ class AgentRunResult(BaseModel):
     # Phase 6: jobs over the score gate that triage left out, by rule
     # ({"location": n, "title": n, "memory": n})
     excluded: dict[str, int] = Field(default_factory=dict)
+    # The whole sum: considered = location + title + memory + over_cap + triaged.
+    # Null for runs from before v3.0.0, and for a skipped one.
+    considered: Optional[int] = None        # passed the score gate, before the other rules
+    over_cap: Optional[int] = None          # left after the rules, but over the run's cap
     # Phase 6: {"active": memories applied, "learned": learn() stats,
     # "boosted": candidates a memory moved up}
     memory: Optional[dict[str, Any]] = None
@@ -728,6 +732,8 @@ class SchedulerHealth(BaseModel):
     leader: Optional[str] = None
     age_s: Optional[float] = None
     max_age_s: Optional[float] = None
+    # When the job boards are read next: what the leader itself says. Null: unknown.
+    next_scan_at: Optional[datetime] = None
 
 
 class TokenBudget(BaseModel):

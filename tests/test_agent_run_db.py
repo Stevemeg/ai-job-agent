@@ -177,7 +177,8 @@ def test_triage_skips_seniority_titles_and_says_why(pg, user):
     picked = store.triage(user_id=user, profile_hash=PROFILE_HASH, cache_key=CACHE_KEY,
                           min_score=80, max_age_days=14, cap=50, stats=stats)
     assert [c["title"] for c in picked] == ["Leading-edge AI Engineer", "AI Engineer"]
-    assert stats == {"location": 1, "title": 2, "memory": 0}   # location is checked first
+    assert stats == {"considered": 5, "location": 1, "title": 2, "memory": 0,
+                     "over_cap": 0}                      # location is checked first
     # The scores are untouched: the filter is triage-only.
     with pg.connect() as conn:
         assert conn.execute(text("SELECT count(*) FROM job_scores WHERE passed")
@@ -201,7 +202,11 @@ def test_the_cap_counts_jobs_the_title_filter_keeps(pg, user):
     stats = {}
     store.triage(user_id=user, profile_hash=PROFILE_HASH, cache_key=CACHE_KEY,
                  min_score=80, max_age_days=14, cap=1, stats=stats)
-    assert stats == {"location": 0, "title": 3, "memory": 0}
+    assert stats == {"considered": 6, "location": 0, "title": 3, "memory": 0, "over_cap": 2}
+    # Nothing may start: still nothing is picked, and the sum still adds up.
+    assert store.triage(user_id=user, profile_hash=PROFILE_HASH, cache_key=CACHE_KEY,
+                        min_score=80, max_age_days=14, cap=0, stats=stats) == []
+    assert stats == {"considered": 6, "location": 0, "title": 3, "memory": 0, "over_cap": 3}
 
 
 def test_dispatch_records_the_posting_and_reads_use_it(pg, user):
@@ -308,6 +313,40 @@ def test_a_run_honours_agent_exclude_title_words(agent_env, monkeypatch):
     # A custom list replaces the default one.
     _, run, task = _run_agent(monkeypatch, AGENT_EXCLUDE_TITLE_WORDS="intern")
     assert [d["title"] for d in task["result"]["dispatched"]] == ["Senior AI Engineer"]
+
+
+def test_a_runs_numbers_add_up(agent_env, monkeypatch):
+    from backend.agent import memory
+    from backend.api.schemas import AgentRunStatus
+    from backend.database.owner import owner_id
+    from backend.services import ranking
+    memory.create_stated(owner_id(ranking.load_profile_if_present()), kind="company_avoid",
+                         value="avoided")
+    jd = "Build RAG pipelines with FAISS and LLMs."
+    corpus.upsert_jobs([{**job, "clean_description": jd} for job in (
+        *(_job(f"AI Engineer {i}") for i in range(5)),
+        *(_job(f"AI Engineer US {i}", location="Austin, TX") for i in range(4)),
+        *(_job(f"Senior AI Engineer {i}") for i in range(3)),
+        *(_job(f"AI Engineer {i}", company="avoided") for i in range(2)))])
+
+    def numbers(task):
+        r = AgentRunStatus.model_validate(run_graph.agent_run_status(task)).result
+        assert r.considered == sum(r.excluded.values()) + r.over_cap + r.triaged
+        return {"considered": r.considered, **r.excluded, "over_cap": r.over_cap,
+                "triaged": r.triaged}
+    _, run, task = _run_agent(monkeypatch, AGENT_MAX_DRAFTS_PER_RUN=2)
+    assert run.outcome == "succeeded", run.error
+    assert numbers(task) == {"considered": 14, "location": 4, "title": 3, "memory": 2,
+                             "over_cap": 3, "triaged": 2}
+    # The next run doesn't see the two jobs that have an application by now.
+    _, _, task = _run_agent(monkeypatch, AGENT_MAX_DRAFTS_PER_RUN=50)
+    assert numbers(task) == {"considered": 12, "location": 4, "title": 3, "memory": 2,
+                             "over_cap": 0, "triaged": 3}
+    # What a run from before v3 stored has no such numbers: null, never a guess.
+    old = {k: v for k, v in task["result"].items() if k not in ("considered", "over_cap")}
+    r = AgentRunStatus.model_validate(run_graph.agent_run_status({**task, "result": old})).result
+    assert (r.considered, r.over_cap) == (None, None)
+    assert (r.triaged, r.excluded["location"]) == (3, 4)
 
 
 def test_a_run_refreshes_triages_and_dispatches(agent_env, profile, monkeypatch):

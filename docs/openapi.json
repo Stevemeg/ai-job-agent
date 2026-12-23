@@ -14,6 +14,17 @@
             ],
             "title": "Cache Key"
           },
+          "considered": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Considered"
+          },
           "dispatched": {
             "items": {
               "$ref": "#/components/schemas/DispatchedApplication"
@@ -43,6 +54,17 @@
               }
             ],
             "title": "Memory"
+          },
+          "over_cap": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Over Cap"
           },
           "profile_hash": {
             "anyOf": [
@@ -3876,6 +3898,18 @@
               }
             ],
             "title": "Max Age S"
+          },
+          "next_scan_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Scan At"
           },
           "ok": {
             "title": "Ok",

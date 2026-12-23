@@ -7,6 +7,7 @@ import logging
 import random
 import threading
 import time
+from datetime import datetime, timezone
 
 import pytest
 
@@ -15,6 +16,7 @@ pytest.importorskip("sqlalchemy")
 from sqlalchemy import text                       # noqa: E402
 
 from backend import taskqueue                     # noqa: E402
+from backend.api.schemas import SchedulerHealth  # noqa: E402
 from backend.database import db                   # noqa: E402
 from backend.ops import health, heartbeat, logs, metrics   # noqa: E402
 from backend.worker import Worker                 # noqa: E402
@@ -169,7 +171,18 @@ def test_the_scheduler_leader_beats_as_leader(pg, monkeypatch):
     t.start()
     _wait(lambda: any(r["is_leader"] for r in heartbeat.recent("scheduler")), what="leader")
     heartbeat.beat("h:1:w", "worker", state="idle")
-    assert health.readiness()[1]["checks"]["scheduler"]["leader"] == service.process_id
+    said = health.readiness()[1]["checks"]["scheduler"]
+    assert said["leader"] == service.process_id
+    # The next reading of the job boards, from the job it stored: 03:00 in
+    # Kolkata. Not from this process's environment, which says otherwise.
+    monkeypatch.setenv("SCAN_CRON", "0 17 * * *")
+    said = SchedulerHealth.model_validate(health.components()["scheduler"])
+    assert said.next_scan_at > datetime.now(timezone.utc)
+    assert said.next_scan_at.strftime("%H:%M %Z") == "21:30 UTC"
+    service.scheduler.pause_job(scheduler.JOB_ID)
+    _wait(lambda: health.components()["scheduler"]["next_scan_at"] is None, what="paused")
+    service.scheduler.resume_job(scheduler.JOB_ID)
+    _wait(lambda: health.components()["scheduler"]["next_scan_at"], what="resumed")
     service.stop()
     t.join(15)
     assert code == [scheduler.EXIT_OK]
@@ -177,6 +190,16 @@ def test_the_scheduler_leader_beats_as_leader(pg, monkeypatch):
         row = conn.execute(text("SELECT state, is_leader FROM process_heartbeats "
                                 "WHERE process_id = :p"), {"p": service.process_id}).one()
     assert tuple(row) == ("stopped", False)
+    assert health.components()["scheduler"]["next_scan_at"] is None
+
+
+def test_a_heartbeat_without_the_next_scan_means_unknown(pg):
+    db.init_db()
+    assert SchedulerHealth.model_validate(health.components()["scheduler"]).next_scan_at is None
+    heartbeat.beat("h:1:s", "scheduler", state="standby", info={"next_scan_at": None})
+    heartbeat.beat("h:2:s", "scheduler", state="leader", is_leader=True)     # a v2 scheduler
+    said = SchedulerHealth.model_validate(health.components()["scheduler"])
+    assert said.ok and said.next_scan_at is None
 
 
 # ---- log context -----------------------------------------------------------------------------

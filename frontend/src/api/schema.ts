@@ -778,6 +778,8 @@ export interface components {
         AgentRunResult: {
             /** Cache Key */
             cache_key?: string | null;
+            /** Considered */
+            considered?: number | null;
             /** Dispatched */
             dispatched?: components["schemas"]["DispatchedApplication"][];
             /** Excluded */
@@ -790,6 +792,8 @@ export interface components {
             memory?: {
                 [key: string]: unknown;
             } | null;
+            /** Over Cap */
+            over_cap?: number | null;
             /** Profile Hash */
             profile_hash?: string | null;
             /** Refresh */
@@ -2121,6 +2125,8 @@ export interface components {
             leader?: string | null;
             /** Max Age S */
             max_age_s?: number | null;
+            /** Next Scan At */
+            next_scan_at?: string | null;
             /** Ok */
             ok: boolean;
         };

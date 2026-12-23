@@ -109,12 +109,15 @@ def triage(*, user_id: int, profile_hash: str, cache_key: str,
     Each candidate carries the posting its application will use
     (`posting`, None for the job's own location), the resulting
     `location` and `apply_link`, and `memory_effects` (the boosting
-    memories, or None). `stats`, if given, gets how many jobs over the
-    score gate each rule left out ({"location": n, "title": n,
-    "memory": n})."""
+    memories, or None). `stats`, if given, gets the whole sum: `considered`
+    jobs passed the score gate; each rule left out {"location": n,
+    "title": n, "memory": n} of them; `over_cap` passed every rule and are
+    over the cap. considered = location + title + memory + over_cap +
+    len(result)."""
     if stats is not None:
-        stats.update(location=0, title=0, memory=0)
-    if cap <= 0:
+        stats.update(considered=0, location=0, title=0, memory=0, over_cap=0)
+    cap = max(cap, 0)
+    if cap == 0 and stats is None:
         return []
     policy = policy or LocationPolicy()
     title_policy = title_policy or TitlePolicy()
@@ -128,6 +131,8 @@ def triage(*, user_id: int, profile_hash: str, cache_key: str,
         # (a *_prefer boost) and the exclusion counts cover every job.
         picked = []                       # (order key, SQL position, candidate)
         for position, r in enumerate(rows):
+            if stats is not None:
+                stats["considered"] += 1
             fit = job_eligibility(r["location"], r["postings"], policy)
             if not fit.eligible:
                 if stats is not None:
@@ -156,6 +161,8 @@ def triage(*, user_id: int, profile_hash: str, cache_key: str,
                 "location_match": fit.match, "posting": fit.posting,
                 "memory_effects": effects}))
     picked.sort(key=lambda p: (-p[0], p[1]))
+    if stats is not None:
+        stats["over_cap"] = max(len(picked) - cap, 0)
     return [c for _, _, c in picked[:cap]]
 
 
