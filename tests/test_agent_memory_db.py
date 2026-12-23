@@ -295,6 +295,40 @@ def test_prefer_memories_reorder_only(pg, user):
     assert _scores(pg) == before                               # job_scores untouched
 
 
+def test_a_company_typed_by_its_name_is_the_one_triage_knows(pg, user):
+    named = {**_job("ML Engineer", company="doordashusa"), "company_display": "DoorDash"}
+    _seed(pg, [named, _job("ML Engineer", company="acme")],
+          {("doordashusa", "ML Engineer"): 60, ("acme", "ML Engineer"): 40})
+    made = memory.create_stated(user, kind="company_avoid", value="Door Dash")
+    assert made["value"] == "doordashusa"
+    assert [c["company"] for c in _triage(user, memory.MemorySet.load(user, max_boost=5.0))] \
+        == ["acme"]
+    # The name is for showing; the same company again is a conflict.
+    assert memory.with_names([made])[0]["display_value"] == "DoorDash"
+    with pytest.raises(memory.MemoryConflict):
+        memory.create_stated(user, kind="company_avoid", value="DoorDash")
+    # Editing resolves names too; what no job has stays as it was typed.
+    assert memory.update(user, made["id"], value="Tarn Software")["value"] == "Tarn Software"
+    assert memory.update(user, made["id"], value="DoorDash")["value"] == "doordashusa"
+    # Only companies have names.
+    word = memory.create_stated(user, kind="title_avoid", value="DoorDash")
+    assert memory.with_names([word])[0]["display_value"] == word["value"] == "DoorDash"
+
+
+def test_the_decisions_behind_a_memory_have_the_companies_names(pg, user):
+    jobs = [{**_job(f"Role {i}", company="doordashusa"), "company_display": "DoorDash"}
+            for i in range(2)]
+    ids = _seed(pg, jobs, {})
+    for i in range(2):
+        _decide(pg, user, ids[("doordashusa", f"Role {i}")], "decline")
+    memory.learn(user)
+    [m] = memory.with_names(memory.list_memories(user, kind="company_avoid"))
+    assert (m["value"], m["display_value"]) == ("doordashusa", "DoorDash")
+    assert [d["company_display"] for d in m["evidence"]["declined"]] == ["DoorDash"] * 2
+    # What is stored is as it was, so learning finds nothing to update.
+    assert memory.learn(user)["updated"] == 0
+
+
 def test_the_boost_is_capped_and_ties_keep_score_order(pg, user):
     _seed(pg, [_job("AI Engineer", company="a"), _job("ML Engineer", company="b")],
           {("a", "AI Engineer"): 30, ("b", "ML Engineer"): 20})

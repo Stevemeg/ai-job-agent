@@ -45,7 +45,8 @@ def list_memories(kind: Optional[str] = Query(None),
     from ...database.db import MEMORY_KINDS
     if kind is not None and kind not in MEMORY_KINDS:
         raise HTTPException(422, f"kind must be one of {', '.join(MEMORY_KINDS)}")
-    return memory.list_memories(_user_id(), kind=kind, active=active, provenance=provenance)
+    return memory.with_names(memory.list_memories(_user_id(), kind=kind, active=active,
+                                                  provenance=provenance))
 
 
 @router.post("", response_model=MemoryRecord, status_code=201,
@@ -54,10 +55,11 @@ def create_memory(body: MemoryCreate):
     from ...agent import memory
     user_id = _user_id()
     try:
-        return memory.create_stated(user_id, kind=body.kind, value=body.value,
+        made = memory.create_stated(user_id, kind=body.kind, value=body.value,
                                     weight=body.weight, via="api")
     except memory.MemoryRequestError as exc:
         raise _fail(exc)
+    return memory.with_names([made])[0]
 
 
 @router.patch("/{memory_id}", response_model=MemoryRecord,
@@ -66,10 +68,11 @@ def update_memory(memory_id: int, body: MemoryUpdate):
     from ...agent import memory
     user_id = _user_id()
     try:
-        return memory.update(user_id, memory_id, value=body.value, weight=body.weight,
-                             active=body.active)
+        changed = memory.update(user_id, memory_id, value=body.value, weight=body.weight,
+                                active=body.active)
     except memory.MemoryRequestError as exc:
         raise _fail(exc)
+    return memory.with_names([changed])[0]
 
 
 @router.delete("/{memory_id}", status_code=204)

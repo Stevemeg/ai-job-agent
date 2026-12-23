@@ -1,5 +1,5 @@
 import { Navigate, type RouteObject } from 'react-router'
-import { AGENT } from '@/agent/tabs'
+import { AGENT, MEMORY } from '@/agent/tabs'
 import type { RouteHandle } from '@/components/app-shell'
 import { RequireSession } from '@/components/require-session'
 import { CrashState, NotFoundState } from '@/components/states'
@@ -13,6 +13,7 @@ import { AgentPage } from '@/pages/agent'
 import { InboxPage } from '@/pages/inbox'
 import { JobsPage, NoJobOpen } from '@/pages/jobs'
 import { LoginPage } from '@/pages/login'
+import { MemoryPage } from '@/pages/memory'
 import { PROFILE, ProfilePage } from '@/pages/profile'
 import { NoTrackedJobOpen, TrackerPage } from '@/pages/tracker'
 import { AddJob } from '@/tracker/add'
@@ -64,6 +65,7 @@ export const routes: RouteObject[] = [
           },
           { path: PROFILE, element: <ProfilePage /> },
           { path: AGENT, element: <AgentPage /> },
+          { path: MEMORY, element: <MemoryPage /> },
           { path: '/status', element: <Navigate to={AGENT} replace /> },
           { path: '*', element: <NotFoundState /> },
         ],

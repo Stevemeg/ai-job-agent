@@ -198,6 +198,54 @@ def list_memories(user_id: int, *, kind: str | None = None, active: bool | None 
         return [_row(r) for r in conn.execute(text(sql), params).mappings()]
 
 
+def _company_names(conn) -> dict[str, tuple[str, str]]:
+    """{company_key(slug): (slug, the name to show)} of the corpus."""
+    from ..job_scraper.company_names import display_name
+    return {company_key(r.company): (r.company, display_name(r.company, r.name))
+            for r in conn.execute(text(
+                "SELECT company, max(company_display) AS name FROM canonical_jobs "
+                "GROUP BY company ORDER BY company"))}
+
+
+def with_names(memories: list[dict]) -> list[dict]:
+    """Each with "display_value", and "company_display" in the decisions
+    behind it: the names of companies, whose slugs are what is stored. The
+    value itself stays what triage matches on."""
+    from ..job_scraper.company_names import display_name
+    if not memories:
+        return []
+    with get_engine().connect() as conn:
+        known = _company_names(conn)
+
+    def name(company: Any) -> str:
+        found = known.get(company_key(company))
+        return found[1] if found else display_name(company)
+
+    def named(m: dict) -> dict:
+        evidence = dict(m["evidence"] or {})
+        for side in ("approved", "declined"):
+            if evidence.get(side):
+                evidence[side] = [{**item, "company_display": name(item.get("company"))}
+                                  for item in evidence[side]]
+        is_company = m["kind"].startswith("company_")
+        return {**m, "evidence": evidence,
+                "display_value": name(m["value"]) if is_company else m["value"]}
+
+    return [named(m) for m in memories]
+
+
+def _as_stored(conn, kind: str, value: str) -> str:
+    """A company's name, typed as it is shown ("DoorDash"), as the slug
+    triage compares with ("doordashusa"). Anything else as it is."""
+    if not kind.startswith("company_"):
+        return value
+    known = _company_names(conn)
+    key = company_key(value)
+    if key in known:
+        return value
+    return next((slug for slug, name in known.values() if company_key(name) == key), value)
+
+
 def get_memory(user_id: int, memory_id: int) -> dict | None:
     init_db()
     with get_engine().connect() as conn:
@@ -245,6 +293,7 @@ def create_stated(user_id: int, *, kind: str, value: Any, weight: Any = None,
     w = STATED_DEFAULT_WEIGHT if weight is None else _clean_weight(weight)
     init_db()
     with get_engine().begin() as conn:
+        value = _as_stored(conn, kind, value)
         existing = conn.execute(text(
             f"SELECT {_COLUMNS} FROM agent_memories WHERE user_id = :u AND kind = :k "
             "AND lower(value) = lower(:v) FOR UPDATE"),
@@ -283,7 +332,8 @@ def update(user_id: int, memory_id: int, *, value: Any = None, weight: Any = Non
                          {"id": memory_id, "u": user_id}).mappings().first()
         if m is None:
             raise MemoryNotFound(f"No memory {memory_id}.")
-        new_value = m["value"] if value is None else _clean_value(m["kind"], value)
+        new_value = (m["value"] if value is None else
+                     _as_stored(conn, m["kind"], _clean_value(m["kind"], value)))
         new_weight = float(m["weight"]) if weight is None else _clean_weight(weight)
         new_active = m["active"] if active is None else bool(active)
         edited = new_value != m["value"] or new_weight != float(m["weight"])

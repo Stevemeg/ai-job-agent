@@ -2685,6 +2685,17 @@
             "title": "Created At",
             "type": "string"
           },
+          "display_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Value"
+          },
           "evidence": {
             "additionalProperties": true,
             "title": "Evidence",

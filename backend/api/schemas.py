@@ -777,6 +777,7 @@ class MemoryRecord(BaseModel):
     id: int
     kind: str                      # company_avoid | title_avoid | *_prefer | note
     value: str
+    display_value: Optional[str] = None     # to show: a company's name, not its slug
     provenance: str                # stated (you) | learned (from your decisions)
     evidence: dict[str, Any] = Field(default_factory=dict)  # approvals/events, reasons
     weight: float                  # *_prefer: triage boost points; *_avoid: times seen

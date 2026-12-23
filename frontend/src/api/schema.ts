@@ -1722,6 +1722,8 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Display Value */
+            display_value?: string | null;
             /** Evidence */
             evidence?: {
                 [key: string]: unknown;
