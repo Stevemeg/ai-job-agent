@@ -27,6 +27,9 @@ export function useMediaQuery(query: string): boolean {
  * is in another place there; how it looks is a matter of classes. */
 export const useIsPhone = (): boolean => useMediaQuery('(width < 48rem)')
 
+/** The list and what is chosen in it are side by side (Tailwind's desk). */
+export const useIsDesk = (): boolean => useMediaQuery('(width >= 68.75rem)')
+
 export function useDocumentTitle(title: string): void {
   useEffect(() => {
     document.title = `${title} · Job Agent`

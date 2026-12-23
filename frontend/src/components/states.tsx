@@ -55,7 +55,7 @@ export function NotFoundState() {
       <PageTitle>Page not found</PageTitle>
       <p className="text-muted-foreground">There is nothing at this address.</p>
       <Link to={HOME} className={cn('self-start', buttonVariants({ variant: 'outline' }))}>
-        Go to Status
+        Go to the inbox
       </Link>
     </Page>
   )

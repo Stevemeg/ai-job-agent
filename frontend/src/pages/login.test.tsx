@@ -51,8 +51,8 @@ describe('the form', () => {
     const passwords = onLogin(ok)
     const app = renderApp('/login')
     await submit('correct horse')
-    expect(await screen.findByRole('heading', { name: 'Status' })).toBeVisible()
-    expect(app.location()).toBe('/status')
+    expect(await screen.findByRole('heading', { name: 'Inbox' })).toBeVisible()
+    expect(app.location()).toBe('/inbox')
     expect(passwords).toEqual([{ password: 'correct horse' }])
   })
 
@@ -60,7 +60,7 @@ describe('the form', () => {
     onLogin(ok)
     renderApp('/login')
     await submit('correct horse')
-    await screen.findByRole('heading', { name: 'Status' })
+    await screen.findByRole('heading', { name: 'Inbox' })
     await waitFor(() => {
       expect(queryClient.getMutationCache().getAll()).toEqual([])
     })
@@ -72,7 +72,7 @@ describe('the form', () => {
       onLogin(ok)
       renderApp('/login')
       await submit()
-      expect(await screen.findByText('2 waiting for you')).toBeVisible()
+      expect(await screen.findByText('Nothing is waiting for you')).toBeVisible()
     } finally {
       onlineManager.setOnline(true)
     }
@@ -88,7 +88,7 @@ describe('the form', () => {
     expect(button()).toBeDisabled()
     expect(button()).toHaveTextContent('Logging in…')
     await userEvent.type(await field(), '{Enter}')
-    await screen.findByRole('heading', { name: 'Status' })
+    await screen.findByRole('heading', { name: 'Inbox' })
     expect(passwords).toHaveLength(1)
   })
 
@@ -112,7 +112,7 @@ describe('a login that fails', () => {
     expect(input).toHaveFocus()
     onLogin(ok)
     await submit()
-    expect(await screen.findByRole('heading', { name: 'Status' })).toBeVisible()
+    expect(await screen.findByRole('heading', { name: 'Inbox' })).toBeVisible()
   })
 
   test('no password set: shows the command', async () => {
@@ -145,7 +145,7 @@ describe('a login that fails', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Server unreachable')
     onLogin(ok)
     await submit()
-    expect(await screen.findByRole('heading', { name: 'Status' })).toBeVisible()
+    expect(await screen.findByRole('heading', { name: 'Inbox' })).toBeVisible()
   })
 
   test.each([
@@ -192,7 +192,7 @@ describe('too many attempts', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     onLogin(ok)
     await user.type(input, '{Enter}')
-    expect(await screen.findByRole('heading', { name: 'Status' })).toBeVisible()
+    expect(await screen.findByRole('heading', { name: 'Inbox' })).toBeVisible()
   })
 
   test('wait a little when the server does not say how long', async () => {
@@ -227,8 +227,8 @@ describe('the way back', () => {
     const before = window.location.href
     const app = renderApp(`/login?${new URLSearchParams({ next }).toString()}`)
     await submit()
-    await screen.findByRole('heading', { name: 'Status' })
-    expect(app.location()).toBe('/status')
+    await screen.findByRole('heading', { name: 'Inbox' })
+    expect(app.location()).toBe('/inbox')
     await waitFor(() => {
       expect(window.location.href).toBe(before)
     })

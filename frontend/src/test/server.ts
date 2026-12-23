@@ -32,4 +32,5 @@ export const server = setupServer(
   http.get(api('/v1/auth/session'), () => HttpResponse.json(sessionInfo())),
   http.post(api('/v1/auth/logout'), () => new HttpResponse(null, { status: 204 })),
   http.get(api('/v1/overview'), () => HttpResponse.json(overview())),
+  http.get(api('/v1/applications'), () => HttpResponse.json([])),
 )

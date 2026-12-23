@@ -1,8 +1,11 @@
+import { useQuery } from '@tanstack/react-query'
 import { cn } from 'cn'
-import { Activity, type LucideIcon } from 'lucide-react'
+import { Activity, Inbox, type LucideIcon } from 'lucide-react'
 import { useEffect } from 'react'
 import { NavLink, Outlet, useMatches } from 'react-router'
 import { live } from '@/api/live'
+import { overviewQuery } from '@/api/queries'
+import { INBOX } from '@/inbox/tabs'
 import { useIsPhone } from '@/lib/hooks'
 import { Account } from './account'
 import { ConnectionState } from './connection-state'
@@ -14,7 +17,10 @@ interface NavPage {
 }
 
 /** Only pages that exist. */
-const PAGES: NavPage[] = [{ to: '/status', label: 'Status', icon: Activity }]
+const PAGES: NavPage[] = [
+  { to: INBOX, label: 'Inbox', icon: Inbox },
+  { to: '/status', label: 'Status', icon: Activity },
+]
 
 /** A route's `handle`, for the shell around it. */
 export interface RouteHandle {
@@ -65,6 +71,8 @@ export function AppShell() {
 
 /** A menu at the side, or a bar at the bottom of a phone. */
 function Navigation() {
+  const { data } = useQuery(overviewQuery)
+  const waiting = data?.waiting_for_you ?? 0
   return (
     <nav
       aria-label="Main"
@@ -85,8 +93,23 @@ function Navigation() {
                 )
               }
             >
-              <Icon aria-hidden className="md:hidden" />
-              {label}
+              <span className="relative md:hidden">
+                <Icon aria-hidden />
+                {to === INBOX && waiting > 0 && (
+                  <span
+                    aria-hidden
+                    className="absolute -top-1 left-4 min-w-5 rounded-full bg-nav-current px-1 text-center text-xs leading-normal font-semibold text-nav-current-foreground tabular-nums"
+                  >
+                    {waiting}
+                  </span>
+                )}
+              </span>
+              {label}{' '}
+              {to === INBOX && waiting > 0 && (
+                <span className="tabular-nums max-md:sr-only">
+                  {waiting} <span className="sr-only">waiting for you</span>
+                </span>
+              )}
             </NavLink>
           </li>
         ))}

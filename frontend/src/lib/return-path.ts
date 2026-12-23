@@ -3,7 +3,7 @@
  * ?next=. Anyone can write that parameter into a link, so only a path on
  * this origin is accepted.
  */
-export const HOME = '/status'
+export const HOME = '/inbox'
 export const LOGIN = '/login'
 
 export function safeReturnPath(next: string | null, origin = window.location.origin): string {

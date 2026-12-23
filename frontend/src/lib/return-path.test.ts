@@ -76,6 +76,6 @@ describe('loginPath', () => {
   })
 
   test('says nothing about the page one lands on anyway', () => {
-    expect(loginPath({ pathname: '/status', search: '', hash: '' })).toBe('/login')
+    expect(loginPath({ pathname: '/inbox', search: '', hash: '' })).toBe('/login')
   })
 })

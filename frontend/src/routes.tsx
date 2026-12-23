@@ -1,7 +1,12 @@
 import { Navigate, type RouteObject } from 'react-router'
+import type { RouteHandle } from '@/components/app-shell'
 import { RequireSession } from '@/components/require-session'
 import { CrashState, NotFoundState } from '@/components/states'
+import { ApplicationSheet } from '@/inbox/sheet'
+import { EmptyInbox } from '@/inbox/empty'
 import { HOME, LOGIN } from '@/lib/return-path'
+import { INBOX } from '@/inbox/tabs'
+import { InboxPage } from '@/pages/inbox'
 import { LoginPage } from '@/pages/login'
 import { StatusPage } from '@/pages/status'
 
@@ -15,7 +20,19 @@ export const routes: RouteObject[] = [
         errorElement: <CrashState />,
         children: [
           { index: true, element: <Navigate to={HOME} replace /> },
-          { path: HOME, element: <StatusPage /> },
+          {
+            path: INBOX,
+            element: <InboxPage />,
+            children: [
+              { index: true, element: <EmptyInbox /> },
+              {
+                path: ':id/:tab?',
+                element: <ApplicationSheet />,
+                handle: { ownBar: true } satisfies RouteHandle,
+              },
+            ],
+          },
+          { path: '/status', element: <StatusPage /> },
           { path: '*', element: <NotFoundState /> },
         ],
       },

@@ -18,12 +18,13 @@ const emit = (type: Parameters<FakeEventSource['emit']>[0]) => {
   })
 }
 const statusPage = () => screen.findByRole('heading', { name: 'Status', level: 1 })
+const inboxPage = () => screen.findByRole('heading', { name: 'Inbox', level: 1 })
 const loginPage = () => screen.findByLabelText('Password')
 
 describe('the shell', () => {
   test('links only to pages that exist', async () => {
     renderApp('/')
-    await statusPage()
+    await inboxPage()
     const links = within(screen.getByRole('navigation')).getAllByRole('link')
     expect(links.length).toBeGreaterThan(0)
     for (const link of links) {
@@ -48,8 +49,8 @@ describe('the shell', () => {
     renderApp('/nowhere')
     expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeVisible()
     expect(document.title).toBe('Page not found · Job Agent')
-    await userEvent.click(screen.getByRole('link', { name: 'Go to Status' }))
-    expect(await statusPage()).toBeVisible()
+    await userEvent.click(screen.getByRole('link', { name: 'Go to the inbox' }))
+    expect(await inboxPage()).toBeVisible()
   })
 
   test('switches and remembers the theme', async () => {
