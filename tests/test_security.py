@@ -225,11 +225,12 @@ def test_a_direct_uvicorn_run_on_0000_fails_at_startup(monkeypatch):
         assert c.get("/healthz").status_code == 200
 
 
-def test_compose_requires_the_token_and_binds_loopback():
+def test_compose_accepts_a_password_instead_of_the_token_and_binds_loopback():
+    """The token is optional; the launcher refuses when neither is there."""
     yaml = pytest.importorskip("yaml")
     compose = Path(__file__).resolve().parents[1] / "docker-compose.yml"
     services = yaml.safe_load(compose.read_text(encoding="utf-8"))["services"]
-    assert services["api"]["environment"]["API_TOKEN"].startswith("${API_TOKEN:?")
+    assert services["api"]["environment"]["API_TOKEN"] == "${API_TOKEN:-}"
     assert services["api"]["command"].startswith("python -m backend.api ")
     for name, service in services.items():
         for port in service.get("ports") or []:

@@ -1,5 +1,7 @@
 # Full stack: PostgreSQL + FastAPI + Streamlit + the task worker + the scan scheduler.
 #
+#   # first run only: the login password (asked twice, at least 12 characters)
+#   docker compose run --rm --build api python -m backend.api.set_password
 #   docker compose up --build
 #   # first run only: seed the DB corpus the worker ranks against
 #   docker compose exec api python -m backend.database.corpus import data/sample_jobs.json
@@ -8,9 +10,10 @@
 #   API:  http://localhost:8000/docs  (GET /readyz, GET /metrics)
 #   DB:   localhost:5432 (ai_job_agent / see .env)
 #
-# Security (Phase 8): API_TOKEN must be set in .env -- the API refuses to
-# listen beyond localhost without it, and compose stops with a message if
-# it is missing. Published ports bind 127.0.0.1 only: the UI has no login
+# Security: the API needs a login password (above) or API_TOKEN in .env.
+# Without either it refuses to listen beyond localhost: its container exits
+# and restarts, and `docker compose logs api` says why.
+# Published ports bind 127.0.0.1 only: the UI has no login
 # and can approve decisions, and the database has a default password.
 # Publish them on other interfaces deliberately, behind your own auth.
 #
@@ -62,11 +65,9 @@ services:
       DB_USER: ${DB_USER:-ai_job_agent}
       DB_PASSWORD: ${DB_PASSWORD:-dev_password_change_me}
       DB_NAME: ${DB_NAME:-ai_job_agent}
-      # Bearer token for scripts (reads and writes). Required: at the first
-      # start no login password is set yet, and without either the API
-      # refuses to listen on 0.0.0.0. The web app logs in with the password:
-      #   docker compose exec api python -m backend.api.set_password
-      API_TOKEN: ${API_TOKEN:?set API_TOKEN in .env -- the API refuses to listen beyond localhost without it}
+      # Bearer token for scripts. Optional: the API starts with this or with
+      # a login password (set_password, at the top of this file).
+      API_TOKEN: ${API_TOKEN:-}
       # Login (CONFIGURATION.md). Empty: the defaults.
       APP_ORIGINS: ${APP_ORIGINS:-}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}

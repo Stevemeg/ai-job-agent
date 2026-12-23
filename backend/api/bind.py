@@ -57,7 +57,8 @@ def refusal(host: str | None, env: dict | None = None) -> str | None:
     if reason is None:
         return None
     return (f"refusing to listen on {host} without credentials: API_TOKEN is not set and "
-            f"{reason}. Run `python -m backend.api.set_password`, or set API_TOKEN "
+            f"{reason}. Run `python -m backend.api.set_password` (with Compose: `docker "
+            "compose run --rm api python -m backend.api.set_password`), or set API_TOKEN "
             "(e.g. python -c \"import secrets; print(secrets.token_urlsafe(32))\"), "
             "or bind 127.0.0.1.")
 

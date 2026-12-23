@@ -143,9 +143,12 @@ Docker Compose runs the whole stack: Postgres, the API, the UI, the worker and t
 git clone https://github.com/Stevemeg/ai-job-agent.git
 cd ai-job-agent
 cp .env.example .env
-#   API_TOKEN      required (python -c "import secrets; print(secrets.token_urlsafe(32))")
 #   GROQ_API_KEY   drafting needs an LLM (Ollama on the host isn't reachable from containers)
 #   AGENT_ENABLED  true: every scan drafts for the best new matches
+#   API_TOKEN      for scripts (python -c "import secrets; print(secrets.token_urlsafe(32))")
+
+# First run only: choose the login password. The API doesn't start without it (or API_TOKEN)
+docker compose run --rm --build api python -m backend.api.set_password
 docker compose up --build -d
 
 # First run only: seed the corpus the worker ranks against (or collect the full one later)
@@ -155,7 +158,7 @@ docker compose exec api python -m backend.database.corpus import data/sample_job
 Then:
 
 1. Open **http://localhost:8501**, upload your resume PDF, and **review what was extracted** — add or correct your education and internships there.
-2. Check the stack: `curl -H "Authorization: Bearer $API_TOKEN" http://localhost:8000/readyz` (200 when the worker and the scheduler leader are alive).
+2. Check the stack (with `API_TOKEN` set): `curl -H "Authorization: Bearer $API_TOKEN" http://localhost:8000/readyz` (200 when the worker and the scheduler leader are alive).
 3. Scans run on `SCAN_CRON` (09:00 IST by default). To run one now:
    `curl -X POST -H "Authorization: Bearer $API_TOKEN" http://localhost:8000/v1/scans`
 4. Drafts land in the **Inbox** tab. Review the flags and claims, then approve, edit or decline. An approval gives you a packet (and, with Gmail configured, one draft in your Gmail). **You** send and submit.
@@ -191,7 +194,7 @@ The settings you are most likely to change; every one is in **[CONFIGURATION.md]
 
 | Variable | Default | What it does |
 |---|---|---|
-| `API_TOKEN` | — (required in compose) | Bearer token for scripts: every API operation but `/healthz` and the login needs it or a login session. A browser logs in with the password set by `python -m backend.api.set_password` |
+| `API_TOKEN` | — | Bearer token for scripts: every API operation but `/healthz` and the login needs it or a login session. A browser logs in with the password set by `python -m backend.api.set_password` |
 | `GROQ_API_KEY` / `LLM_PROVIDER` | — / `auto` | Groq (`openai/gpt-oss-120b`) when a key is set, else Ollama; `fake` for tests |
 | `AGENT_ENABLED` | `false` | Every scan queues an agent run (manual runs work either way) |
 | `SCAN_CRON` | `0 9 * * *` | When scans are queued (Asia/Kolkata) |
