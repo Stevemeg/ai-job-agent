@@ -20,6 +20,9 @@ U1 and U2).
 - **Jobs:** `GET /v1/jobs` (ranked jobs with ids, dates, filters and their application), `GET /v1/jobs/{id}` (description, postings, the full explanation of the score), and `POST /v1/jobs/{id}/application`, which starts an application for a job the agent did not pick, with the same checks and the same approval.
 - `POST /v1/applications/{id}/retry` drafts a failed application again from its last checkpoint; finished LLM calls are not repeated (kill-tested).
 - `GET /v1/decisions/failed`, `GET /v1/follow-ups/due` and `GET /v1/overview`.
+- **What the inbox needs:** `open_points`, `last_decision` and `applied_at` on every application, `points` (what the profile doesn't back up, and where) and `follow_up_days` in the detail, `GET /v1/applications?open=true`, `waiting_for_you` in the overview, and `POST /v1/applications/{id}/applied`, which logs that you applied and schedules the follow-up as the tracker does.
+- Response schemas for the claims, the validators' reports, the resume projects, the match, the packet and the parser's confidence, which were free-form objects. The values are the same.
+- `X-Background-Refresh`: a request with this header is checked against the session but doesn't keep it alive, so a page that updates itself doesn't stay logged in forever.
 - **Live updates:** `GET /v1/events` streams which tasks and applications changed (Server-Sent Events), from Postgres triggers.
 - `docs/openapi.json`, the committed OpenAPI document: every operation has a response schema, error schema, security requirement and short operation id. CI fails when it is out of date (`python -m backend.api.openapi --check`).
 - Settings: `APP_ORIGINS`, `TRUSTED_PROXIES`, `SESSION_IDLE_HOURS`, `SESSION_MAX_DAYS`.

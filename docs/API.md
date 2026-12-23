@@ -27,7 +27,7 @@ Design rules: routers contain no business logic (every endpoint is a thin adapte
 | POST | `/v1/auth/login` | `auth.passwords`, `auth.sessions` | Start a session ([details](#authentication)). Open |
 | POST | `/v1/auth/logout` | `auth.sessions.delete` | End the session (204) |
 | GET | `/v1/auth/session` | `auth.sessions` | The current session and its CSRF token |
-| GET | `/v1/overview` | `services.overview.overview` | The start page in one read: applications by status, how many await approval, the latest scan and agent run, the queue, worker and scheduler health, today's token budget |
+| GET | `/v1/overview` | `services.overview.overview` | The start page in one read: applications by status, how many await approval and how many of those still wait for you (`waiting_for_you`), the latest scan and agent run, the queue, worker and scheduler health, today's token budget |
 | GET | `/v1/events` | `api.changes` | Live updates: which tasks and applications changed, as Server-Sent Events ([details](#live-updates)) |
 | POST | `/v1/resumes` | `resume_parser.api.parse_resume_pdf` | Upload PDF → parsed profile + parse confidence. 422 if the file isn't a PDF, 413 over 10 MB |
 | GET | `/v1/profile` | — | Current profile |
@@ -48,12 +48,13 @@ Design rules: routers contain no business logic (every endpoint is a thin adapte
 | GET | `/v1/scans/latest` | `services.scan.scan_status` | The latest scan's state and, once done, its stats |
 | POST | `/v1/agent/runs` | `agent.run_graph.request_agent_run` → worker runs the agent run graph | Queue an agent run: refresh the ranking, triage, dispatch drafts (202). 409 while one is active or with no profile; 503 without a database ([details](#agent-phase-4-dry-run)) |
 | GET | `/v1/agent/runs/latest` | `agent.run_graph.agent_run_status` | The latest agent run's state and, once done, what it triaged and dispatched |
-| GET | `/v1/applications` | `agent.store.list_applications` | Drafted applications, newest first (`status`, `limit`, `offset`, `sort=score\|newest`). `?status=awaiting_approval` is best score first |
-| GET | `/v1/applications/{id}` | `agent.store.get_application` | Status, score, validator reports, task state, artifact list; why it matched, the documents' text, the packet, actions and decisions ([details](#approval-gate-phase-5)) |
+| GET | `/v1/applications` | `agent.store.list_applications` | Drafted applications, newest first (`status`, `limit`, `offset`, `sort=score\|newest`). `?status=awaiting_approval` is best score first; `?open=true` is what the inbox lists ([details](#what-the-inbox-reads)) |
+| GET | `/v1/applications/{id}` | `agent.store.get_application` | Status, score, validator reports, task state, artifact list; why it matched, the documents' text, the open points in it, the packet, actions and decisions ([details](#approval-gate-phase-5)) |
 | GET | `/v1/applications/{id}/artifacts/{kind}` | — | Download one drafted file (or the packet) |
 | POST | `/v1/applications/{id}/retry` | `agent.store.retry_application` → worker runs the application graph | Draft a `failed` application again from its last checkpoint (202). 409 for any other status |
 | POST | `/v1/applications/{id}/decision` | `agent.decisions.submit_decision` → worker runs `agent.application_graph.run_decision_task` | Approve / decline / edit the version you reviewed (202). 409 if it isn't awaiting approval at that version or was already decided; 422 for a flagged edit without `acknowledge_flags`; 503 without a database ([details](#approval-gate-phase-5)) |
 | POST | `/v1/applications/{id}/decision/retry` | `agent.decisions.retry_decision` → worker runs `agent.application_graph.run_decision_task` | Phase 8: re-drive the latest decision when its task died **after** it was applied (202, with `retry`). It resumes where it stopped; the packet and the Gmail draft stay exactly-once. 409 when nothing failed or it is being applied |
+| POST | `/v1/applications/{id}/applied` | `agent.followups.mark_applied` | You applied yourself, with these files. Logged as the tracker logs `applied`, with the same [follow-up](#follow-ups). Saying it again changes nothing; 409 unless it was approved |
 | GET | `/v1/decisions/failed` | `agent.decisions.failed_decisions` | Decisions whose task died after they were applied: what the retry above can re-drive |
 | GET | `/v1/follow-ups/due` | `agent.followups.list_follow_ups_due` | Applications whose follow-up is due, oldest first, with the follow-up draft if there is one |
 | GET | `/v1/tracker` | `database.tracker.get_tracked_jobs` | Tracked applications with derived status |
@@ -85,7 +86,7 @@ printf '%s' "$PASSWORD" | python -m backend.api.set_password --stdin  # from a s
 | `POST /v1/auth/logout` | `204`; the session is deleted |
 
 - **CSRF.** With the cookie, every `POST`, `PUT`, `PATCH` and `DELETE` must send the session's `csrf_token` in `X-CSRF-Token`. Missing, wrong, or another session's: `403`.
-- **Expiry.** 12 hours after the last request and 7 days after the login ([settings](../CONFIGURATION.md#login-and-sessions)). The last request is recorded once a minute, so the idle limit can come up to a minute early.
+- **Expiry.** 12 hours after the last request and 7 days after the login ([settings](../CONFIGURATION.md#login-and-sessions)). The last request is recorded once a minute, so the idle limit can come up to a minute early. What a page fetches by itself is not a request in this sense: send `X-Background-Refresh` (any value) with it, and the session is checked but not kept alive. The header can only make a session end sooner. Opening `GET /v1/events` never counts.
 - **Throttle.** Five attempts are free, then each wrong one adds a pause that doubles up to a minute. Many failures from many addresses slow down everyone's attempts, but nobody is locked out: whoever waits for `Retry-After` gets a try. The counters are in Postgres and survive a restart.
 - **Without a database** the bearer token still works, `login` is a 503 and a cookie is a 401. With a configured database that is down, a cookie is a 503.
 
@@ -297,6 +298,22 @@ GET  /v1/applications/7  -> 200 {..., "status": "ready_to_apply", "packet": {"jo
 
 The Streamlit **Inbox** tab (database mode only) shows the same queue and calls the same `submit_decision()`.
 
+### What the inbox reads
+
+`GET /v1/applications?open=true` lists what still has something to do: being drafted, waiting for a decision, approved but not applied for yet, or failed. Each entry, and the detail, carries:
+
+- **`open_points`**: how many things in the current documents the profile doesn't back up. The detail lists them in `points`, in reading order (`backend/agent/open_points.py` is the one definition):
+
+  | `kind` | What | `text` |
+  |---|---|---|
+  | `claim` | A claim the verifier found no support for | In the verifier's words, so it may not occur in the document |
+  | `flag` | A word or number the validator could not verify, or one in resume bullets that you edited and kept | An exact string from the text |
+  | `posting_name` | Such a word that the job posting uses | An exact string from the text |
+
+  `paragraph` counts the letter's paragraphs from 1; `project` and `bullet` count `documents.resume_projects` and its bullets. A rewritten project that the validator refused is not an open point, because the resume has the original bullets instead.
+- **`last_decision`**: `{decision, version, state, source, decided_at}`, or null. `state` is `applying` until the worker has carried it out (the application is still `awaiting_approval` until then), `done`, or `failed` when it stopped halfway and [can be retried](#approval-gate-phase-5).
+- **`applied_at`**: when you said that you applied.
+
 ## Memory
 
 What the agent remembers about your preferences (`backend/agent/memory.py`). **Triage only:** a memory never changes a score, the score gate, `job_scores` or any ranking output.
@@ -326,7 +343,7 @@ DELETE /v1/memories/4                                                   -> 204
 
 ## Follow-ups
 
-When you log `applied` (`POST /v1/tracker/events`, the Tracker, the CLI) for a job the agent has an application for, a `follow_up` task is queued **in the same transaction**, due `AGENT_FOLLOW_UP_DAYS` (7) later, key `follow_up:<application_id>` (once per application). When it runs:
+When you log `applied` (`POST /v1/applications/{id}/applied`, `POST /v1/tracker/events`, the Tracker, the CLI) for a job the agent has an application for, a `follow_up` task is queued **in the same transaction**, due `AGENT_FOLLOW_UP_DAYS` (7) later, key `follow_up:<application_id>` (once per application). When it runs:
 
 - if an `interview`, `rejected`, `offer` or `dismiss` was logged for the job after `applied`, it does nothing;
 - otherwise the application's `follow_up_due` becomes `true` (`GET /v1/applications`, the Inbox's **Follow-ups due**), and only if the job description names a contact address **and** Gmail is configured, it creates **one** follow-up Gmail draft (never sent): a fixed template (title, company, your name and contact lines; checked by the cover-letter validator), `In-Reply-To` the approval's draft if there was one. Exactly once: the `gmail_follow_up` action row is committed with the Message-ID `<aja-followup-<application_id>@ai-job-agent>` before Gmail is called, and a retry looks the draft up first (`tests/test_follow_up_kill.py` kills a worker in that window).
