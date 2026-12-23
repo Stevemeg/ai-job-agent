@@ -57,6 +57,7 @@ cp .env.example .env          # set GROQ_API_KEY, AGENT_ENABLED, and API_TOKEN i
 docker compose run --rm --build api python -m backend.api.set_password
 
 docker compose up --build
+# Web: https://localhost         (the new web app: login and Status so far)
 # UI:  http://localhost:8501
 # API: http://localhost:8000/docs   (every request but /healthz needs API_TOKEN or a login)
 # DB:  localhost:5432
@@ -66,18 +67,36 @@ docker compose exec api python -m backend.database.corpus import data/sample_job
 #   (or data/jobs.json after running the collector)
 ```
 
-One shared image serves the API, UI, **worker** and **scheduler** (same engines, different command). Design notes:
+One shared image serves the API, UI, **worker** and **scheduler** (same engines, different command); the web app has its own ([below](#the-web-app)). Design notes:
 
 - `./data` and `./uploads` are **bind-mounted** — profiles, corpora, and rankings persist on the host and stay shared with host-side CLI runs
 - The embedding model caches in a named `models` volume (`HF_HOME=/models`) — the ~90 MB download happens once, not per container
 - The API waits for Postgres via healthcheck (`condition: service_healthy`); its own `/healthz` backs the container healthcheck. **Phase 8:** the worker and scheduler healthchecks run `python -m backend.ops.health worker|scheduler` (this container's heartbeat under 2 minutes), the UI's hits Streamlit's `/_stcore/health`, and `GET /readyz` is the whole stack's readiness (with the bearer token)
-- **Security:** the API needs a login password or `API_TOKEN`; either will do. With neither it won't listen on 0.0.0.0: its container exits and restarts, and `docker compose logs api` says what to run. The API, UI and database are published on `127.0.0.1` only — the UI has no login and can approve decisions. Publish elsewhere deliberately, behind your own auth
+- **Security:** the API needs a login password or `API_TOKEN`; either will do. With neither it won't listen on 0.0.0.0: its container exits and restarts, and `docker compose logs api` says what to run. The web app, API, UI and database are published on `127.0.0.1` only — the UI has no login and can approve decisions. Publish elsewhere deliberately, behind your own auth
 - **Phase 8 operations:** logs are JSON lines carrying `task_id` / `application_id` / `thread_id` (`LOG_FORMAT=text` for the old format); the scheduler queues a daily `maintenance` task (`MAINTENANCE_CRON`) that prunes old tasks, finished threads' checkpoints and stale job scores ([CONFIGURATION.md](../CONFIGURATION.md#maintenance-and-retention)); `AGENT_DAILY_TOKEN_BUDGET` caps the agent's daily LLM spend
 - `requirements-docker.txt` is a curated runtime set, not the dev-machine freeze — smaller, Linux-clean image
 - **Ollama stays host-side** (resume tailoring / cover letters are CLI workflows); `backend/database/docker-compose.yml` still works standalone for DB-only development
 - Credentials override via `.env` at the repo root (`DB_USER` / `DB_PASSWORD` / `DB_NAME`)
 - The `worker` service runs `python -m backend.worker`. It waits for a healthy database, shares `./data` (profile in, `ranked_jobs.json` out) and the `models` cache with the API. `stop_grace_period: 45s` is deliberately longer than the worker's `--grace 30`, so a `docker compose stop` lets the current task finish instead of being SIGKILLed
 - The `scheduler` service runs `python -m backend.scheduler` ([Scan scheduler](#scan-scheduler)). It waits for a healthy database and needs no volumes. `SCAN_CRON` / `SCAN_MISFIRE_GRACE_S` pass through from `.env`. Run **one** copy. A second copy is harmless (it waits in standby), but it adds nothing
+
+### The web app
+
+The `web` service is Caddy with the built frontend (`frontend/Dockerfile`). Page and API are one origin, `https://localhost`, as [ADR-002](adr/ADR-002-web-frontend.md) wants it: no CORS, and a session cookie that no other site can use.
+
+- **What gets through.** Caddy passes `/api/v1/*` and `/api/healthz` to the API without the `/api`. Every other `/api` path is a 404; `/docs`, `/openapi.json`, `/readyz` and `/metrics` stay on `127.0.0.1:8000`.
+- **The certificate** comes from Caddy's own certificate authority, so a browser warns at first. To trust it on this machine, copy it out and import it as a trusted root (Windows: `certutil -user -addstore Root root.crt`; macOS: `security add-trusted-cert -k ~/Library/Keychains/login.keychain-db root.crt`; Firefox has its own list in its settings):
+
+  ```bash
+  docker compose cp web:/data/caddy/pki/authorities/local/root.crt .
+  ```
+
+  The authority lives in the `caddy_data` volume; without the volume there is a new one to trust. Its key can sign for any site, so keep that volume to yourself.
+- **Port 443 is taken?** Set `WEB_PORT=8443` and `APP_ORIGINS=https://localhost:8443` in `.env`. A login from an address that is not in `APP_ORIGINS` is a 403.
+- **The login throttle sees the real client.** Caddy drops an `X-Forwarded-For` it is sent and writes its own. The API believes only Caddy (`TRUSTED_PROXIES`), which has the fixed address `172.30.57.10` on a network of its own, `edge`. It shares that network with the API alone and can't reach the database. If `172.30.57.0/24` collides with one of your networks, change the subnet and the address in `docker-compose.yml` and set `TRUSTED_PROXIES` to match.
+- **Headers.** A strict Content-Security-Policy (this origin only, nothing inline), `nosniff`, `frame-ancestors 'none'` and `Referrer-Policy: same-origin`. No HSTS: on `localhost` it would force HTTPS on every other program there.
+- **Caching.** Files under `/assets` have a hash in their name and are cached for a year. Everything else, `index.html` included, is not stored. API answers are neither stored nor compressed, and the event stream passes unbuffered.
+- Without the API the page still opens and says that the server can't be reached.
 
 ## Task worker
 
@@ -148,7 +167,7 @@ Phase 5 adds two more task kinds on the same worker: `application_decision` (que
 ## Single-Host Server Deployment (small-team demo)
 
 ```
-[Caddy/nginx TLS] → [docker compose up]   (UI 8501, API 8000, Postgres internal)
+[Caddy/nginx TLS] → [docker compose up]   (web 443, UI 8501, API 8000, Postgres internal)
                      [ollama serve]        (host, GPU strongly recommended)
 ```
 
@@ -156,10 +175,12 @@ Add before exposing publicly: an auth proxy in front of Streamlit (it has no aut
 
 ### Exposing the API
 
+The `web` service does all of this for `https://localhost`. For a real host name or another proxy:
+
 - **TLS in front.** The session cookie is `Secure`: a browser sends it only over HTTPS (Chrome and Firefox also to `http://localhost`). Proxy only `/v1/` to the API. `/docs`, `/readyz` and `/metrics` stay on its own port.
 - **Tell the API about the proxy.** `APP_ORIGINS` is the public origin (`https://jobs.example.com`), else every login is a 403. `TRUSTED_PROXIES` is the proxy's address or network, else all visitors share one login throttle ([CONFIGURATION.md](../CONFIGURATION.md#login-and-sessions)).
 - **Run it with `python -m backend.api`** (the image does). A bare `uvicorn` rewrites the client address from proxy headers by itself; add `--no-proxy-headers` if you must.
-- **Live updates.** `GET /v1/events` is a response that stays open. Caddy passes it on as it is; nginx honours the `X-Accel-Buffering: no` it carries. A proxy's read timeout must be longer than the 15-second keep-alive. The API opens one extra Postgres connection per process for it, and that connection must be direct: through a transaction pooler (PgBouncer, or Neon's `-pooler` host) no notification arrives.
+- **Live updates.** `GET /v1/events` is a response that stays open. Caddy passes it on as it is; nginx honours the `X-Accel-Buffering: no` it carries. A proxy's read timeout must be longer than the 15-second keep-alive. Don't compress it. The API opens one extra Postgres connection per process for it, and that connection must be direct: through a transaction pooler (PgBouncer, or Neon's `-pooler` host) no notification arrives.
 - **Stopping.** On SIGTERM open streams end at once and other requests get 4 seconds, well inside Docker's 10.
 - **Metrics.** Prometheus needs the token:
 

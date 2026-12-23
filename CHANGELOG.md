@@ -4,8 +4,9 @@ All notable changes to this project. Format follows [Keep a Changelog](https://k
 
 ## [Unreleased] — v2.1, to be released as 3.0.0
 
-The backend for the web app of [ADR-002](docs/adr/ADR-002-web-frontend.md)
-([plan](docs/V2_1_PLAN.md), phase U1).
+The backend and the first screens of the web app of
+[ADR-002](docs/adr/ADR-002-web-frontend.md) ([plan](docs/V2_1_PLAN.md), phases
+U1 and U2).
 
 ### Breaking
 - **Reads need credentials.** Every operation except `GET /healthz` and `POST /v1/auth/login` needs `Authorization: Bearer <API_TOKEN>` or a login session, on localhost too. That includes `GET /readyz` and `GET /metrics`: give your Prometheus scrape job the token.
@@ -24,9 +25,14 @@ The backend for the web app of [ADR-002](docs/adr/ADR-002-web-frontend.md)
 - Settings: `APP_ORIGINS`, `TRUSTED_PROXIES`, `SESSION_IDLE_HOURS`, `SESSION_MAX_DAYS`.
 - `ranking` in `GET /v1/jobs` and `GET /v1/overview`: whether the scores belong to the current profile (`current`, `outdated`, `none`). After a profile change the list keeps showing the most recent ranking, marked as outdated, instead of nothing. A new table, `rankings`, records completed rankings.
 - `python -m backend.api.set_password --stdin`, for scripts and CI.
+- **The web app** (`frontend/`): React 19 in strict TypeScript, on types generated from `docs/openapi.json`. So far a login, the app shell (navigation, theme, connection state, logout) and a Status page that updates live. Streamlit is unchanged and still has everything else.
+- **Compose service `web`:** Caddy serves the web app on `https://localhost` and passes only `/api/v1/*` and `/api/healthz` to the API, with a strict Content-Security-Policy. `WEB_PORT` moves it to another port.
+- CI jobs `frontend` (types, lint, unit tests, build) and `web-smoke` (the Compose stack in Chromium, Firefox and WebKit).
 
 ### Changed
 - **Compose no longer requires `API_TOKEN`:** a login password will do. On a first run set it before `docker compose up`: `docker compose run --rm --build api python -m backend.api.set_password`.
+- Compose sets `TRUSTED_PROXIES` to the address of its own Caddy.
+- `GET /v1/events` sends a comment line as soon as it opens. Firefox and Safari reported the stream as open only after the first ping, 15 seconds later.
 - Saving a profile that says the same as the stored one no longer rewrites the file, which outdated every score and replaced the backup.
 - The API listens beyond localhost with a token **or** a password. If neither can be confirmed (for example the database is down and there is no token), it refuses.
 - An uploaded resume must start like a PDF; a renamed file of another kind is a 422 before anything parses it.

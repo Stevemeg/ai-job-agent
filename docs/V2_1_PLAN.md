@@ -18,7 +18,7 @@ tests for what it introduces.
 |---|---|---|---|
 | U0 | Baseline + design record | `v2.1-web` branched from the v2.0.0 code, pytest baseline recorded, ADR-002 and this plan committed, and no files under `backend/` or `tests/` changed. | ✅ Done |
 | U1 | Backend for the browser | Login, logout and sessions work with the cookie and CSRF rules of ADR-002; every operation except `/healthz` needs a session or the bearer token and returns 401 when no credentials are configured; errors are `application/problem+json` with a string `detail`; an SSE stream reports a committed task or application change within 2 seconds; failed decisions, follow-ups due, on-demand documents and a single job have endpoints; and Pydantic is pinned and CI fails when the committed OpenAPI spec is out of date. | ✅ Done |
-| U2 | Frontend scaffold | `frontend/` builds in strict TypeScript on the generated client, CI lints, type-checks, tests and builds it, and a user can log in, see the app shell and log out on one origin, both through Caddy in Compose and through the Vite dev server. | Planned |
+| U2 | Frontend scaffold | `frontend/` builds in strict TypeScript on the generated client, CI lints, type-checks, tests and builds it, and a user can log in, see the app shell and log out on one origin, both through Caddy in Compose and through the Vite dev server. | ✅ Done |
 | U3 | Core screens | In the browser alone a user can upload a resume, correct the profile, browse ranked jobs with the reasons for each match, and review, edit, approve or decline an application, with progress appearing without a page reload. | Planned |
 | U4 | Remaining screens | Overview, skills, gaps, suggestions, career paths, tracker, memory, follow-ups, failed decisions, scans, agent runs and system status are in the SPA; a checklist shows nothing Streamlit does is missing; and Compose no longer runs Streamlit. | Planned |
 | U5 | Quality / E2E | Playwright drives upload → draft → approve → packet against the real stack with the fake LLM in CI; every screen passes automated accessibility checks and works by keyboard and at phone width; the CSP is enforced; and tests cover CSRF, session expiry, the login rate limit and unauthenticated reads. | Planned |
@@ -47,7 +47,33 @@ Left open on purpose, for later phases:
 
 - Compose still required `API_TOKEN`, although a login password would do. (U2 changed that.)
 - Jobs carry the dates the collector first and last saw them. The boards' own posting dates are not collected, so there is no "posted" date.
-- A browser's `EventSource` gives up on an error status, so the SPA (U3) has to open a new stream after a 401 or a 503 itself.
+- A browser's `EventSource` gives up on an error status, so the SPA has to open a new stream after a 401 or a 503 itself. (It does since U2.)
+
+## U2 record
+
+At the end of U2, 2026-12-23:
+
+| Suite | Result |
+|---|---|
+| Backend without a database | 792 passed |
+| Backend with Postgres 16 | 314 passed, 1 skipped (POSIX only; it runs in CI) |
+| Frontend unit tests (`npm test`) | 179 passed |
+| Browser tests on the real stack (`npm run e2e`) | 35 passed: login to logout in Chromium, Firefox and WebKit, screenshots, and Caddy's rules |
+
+The built app is 426 kB, 136 kB compressed.
+
+What U2 decided beyond its criteria:
+
+- **ESLint 10, TypeScript 5.9.** The newest TypeScript is 7, which the type generator and typescript-eslint don't support yet. `eslint-plugin-jsx-a11y` declares ESLint 9 as its newest; its rules were tried on 10 and work, so `package.json` overrides that limit instead of using a version without support.
+- **No Radix overlays.** Dialogs, menus and selects of shadcn/ui can add `<style>` elements at runtime (scroll locking), which the CSP blocks. The components so far are plain elements; U3 needs a dialog and should start from the native `<dialog>`.
+- **`/api/v1` answers are not compressed.** They can hold the CSRF token next to text others wrote.
+- **The event stream starts with a comment line.** Firefox and WebKit fire `open` only when something arrives, which was the 15-second ping.
+
+Left open on purpose, for later phases:
+
+- The look is neutral. A visual design comes before U3 and replaces `frontend/src/styles/tokens.css`.
+- A refetch that follows an event counts as activity in the session, so a tab left open on Status stays logged in while tasks keep changing, up to `SESSION_MAX_DAYS`.
+- Playwright's WebKit is close to Safari but not the same program. Safari itself was not tested.
 
 ## Additions to U1's scope
 

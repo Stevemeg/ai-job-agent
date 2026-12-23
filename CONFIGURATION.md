@@ -68,7 +68,9 @@ If the key is missing AND Ollama isn't running, document generation shows a frie
 | `GMAIL_TOKEN_FILE` | env / `.env` (worker) | `data/secrets/gmail_token.json` | Where the OAuth token is written and read (gitignored) |
 | `API_TOKEN` | env / `.env` (API) | — | The bearer token for scripts: `Authorization: Bearer <API_TOKEN>`. Every operation except `/healthz` and login needs it or a [login session](#login-and-sessions). Unset: no token is valid. Without a token or a login password the API **refuses to listen beyond localhost** (`python -m backend.api --host 0.0.0.0` exits 2) |
 | `APP_ORIGINS` | env / `.env` (API) | `https://localhost,http://localhost:5173` | The origins the web app is served from, comma-separated. A login must come from one of them |
-| `TRUSTED_PROXIES` | env / `.env` (API) | — | Reverse proxies in front of the API (IP addresses or CIDR ranges, comma-separated). `X-Forwarded-For` is believed only from these |
+| `WEB_PORT` | `.env` (Compose) | `443` | The port of the web app on `127.0.0.1`. With another one set `APP_ORIGINS` too: `https://localhost:8443` |
+| `API_URL` | env (`npm run dev`) | `http://127.0.0.1:8000` | Where the web app's dev server finds the API |
+| `TRUSTED_PROXIES` | env / `.env` (API) | — (Compose: `172.30.57.10`, its Caddy) | Reverse proxies in front of the API (IP addresses or CIDR ranges, comma-separated). `X-Forwarded-For` is believed only from these |
 | `SESSION_IDLE_HOURS` | env / `.env` (API, worker) | `12` | Hours after its last request a login session ends (`0.5` is 30 minutes; the least allowed is 5 minutes) |
 | `SESSION_MAX_DAYS` | env / `.env` (API, worker) | `7` | Days after the login it ends whatever happens |
 | `AGENT_DAILY_TOKEN_BUDGET` | env / `.env` (worker; the API shows it) | `0` (off) | Tokens per day (midnight to midnight, Asia/Kolkata) the agent may spend. Over it, an application task is deferred to the next day, not failed ([budget](#the-daily-token-budget)). UI and CLI calls count toward it but are never blocked |
@@ -274,7 +276,9 @@ history. It is stored as an argon2id hash, and changing it ends every session. H
   from the proxy's address. Name the proxy here so that the login throttle
   sees the real client in `X-Forwarded-For`. The header is ignored from
   everyone else, who could write anything into it. Without this setting all
-  clients behind the proxy share one throttle.
+  clients behind the proxy share one throttle. In Compose it is already the
+  `web` service's Caddy: name single addresses, not whole Docker networks,
+  because every container in such a network could then claim to be anyone.
 - Start the API with `python -m backend.api`. A bare `uvicorn` applies its own
   proxy-header handling first (add `--no-proxy-headers`).
 - A malformed value in any of these settings stops the API at startup.
@@ -288,7 +292,7 @@ history. It is stored as an argon2id hash, and changing it ends every session. H
   a login password it can confirm (`python -m backend.api`, which the image
   and compose use, exits 2; a direct `uvicorn --host 0.0.0.0` run fails at
   startup).
-- Compose publishes the API, the UI and the
+- Compose publishes the web app, the API, the UI and the
   database on `127.0.0.1` only. The UI has no login and can approve
   decisions: publish it on another interface only behind your own auth.
 - Logs never carry `GROQ_API_KEY`, `API_TOKEN`, the database password, the

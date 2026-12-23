@@ -137,7 +137,7 @@ The queue owns durability *between* tasks (leases, retries, idempotency); LangGr
 
 ##  Quickstart
 
-Docker Compose runs the whole stack: Postgres, the API, the UI, the worker and the scheduler.
+Docker Compose runs the whole stack: Postgres, the API, the UI, the worker, the scheduler and the new web app.
 
 ```bash
 git clone https://github.com/Stevemeg/ai-job-agent.git
@@ -163,6 +163,8 @@ Then:
    `curl -X POST -H "Authorization: Bearer $API_TOKEN" http://localhost:8000/v1/scans`
 4. Drafts land in the **Inbox** tab. Review the flags and claims, then approve, edit or decline. An approval gives you a packet (and, with Gmail configured, one draft in your Gmail). **You** send and submit.
 
+The new web app is at **https://localhost**. It is being built ([plan](docs/V2_1_PLAN.md)): so far it has the login and a live **Status** page; everything else is still in the UI on port 8501. The browser warns about the certificate until you [trust it](docs/DEPLOYMENT.md#the-web-app). If port 443 is taken, set `WEB_PORT=8443` and `APP_ORIGINS=https://localhost:8443` in `.env`.
+
 Gmail drafts are optional: see [CONFIGURATION.md](CONFIGURATION.md#approvals-and-gmail-drafts-phase-5). Deployment notes: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ##  Running Without Docker
@@ -187,6 +189,32 @@ streamlit run backend/ui/app.py   # the UI and the Inbox
 **The DB-less demo:** without `DB_HOST` / `DATABASE_URL`, `streamlit run backend/ui/app.py` runs v1's career-intelligence app on JSON files alone (the bundled 120-job sample): parsing, review, health score, gaps, careers, ranking, tailoring. No queue, no agent, no Inbox.
 
 CLIs that still work on their own: `python -m backend.job_scraper.ats_collector` (collect), `python -m backend.resume_engine.resume_tailor --rank 1`, `python -m backend.resume_engine.cover_letter --rank 1`, `python -m backend.ops.retention --dry-run`, `python -m backend.ltr.export`.
+
+### Developing the web app
+
+`frontend/` is a React 19 single-page app in strict TypeScript (Vite, TanStack Query, Tailwind, shadcn/ui). It needs the Node version in `frontend/.nvmrc` and a running API with a login password:
+
+```bash
+python -m backend.api.set_password   # once
+python -m backend.api                # 127.0.0.1:8000
+
+cd frontend
+npm ci
+npm run dev                          # http://localhost:5173, /api goes to the API
+```
+
+- Another API address: `API_URL=http://127.0.0.1:8010 npm run dev` (PowerShell: `$env:API_URL = 'http://127.0.0.1:8010'` first).
+- Use Chrome or Firefox here. Safari refuses the login's `Secure` cookie over plain HTTP: test it on the Compose stack's `https://localhost`.
+- The dev server sends no Content-Security-Policy; Caddy does. Inline styles and scripts work here and break there, so check a new component on the Compose stack (CI does too).
+
+| Command | What it does |
+|---|---|
+| `npm run lint` · `npm run typecheck` · `npm test` | ESLint, the type check, the unit tests (Vitest, with the API played by MSW) |
+| `npm run api:types` | Writes `src/api/schema.ts` from `docs/openapi.json`, after an API change. `npm run api:check` fails when it is out of date |
+| `npm run build` · `npm run size` | The production build and its size |
+| `npm run e2e` | Playwright against a running stack; CI's `web-smoke` job shows the setup |
+
+Every color, font, size, radius and spacing step is a variable in `src/styles/tokens.css`. Components only use the names, and a test checks that.
 
 ##  Configuration
 
@@ -304,6 +332,7 @@ AI_JOB_AGENT/
 │   ├── analysis/            # Pure career-intelligence functions
 │   ├── ltr/                 # Learning-to-rank export
 │   └── ui/                  # Streamlit: router, views (Inbox, Review & Edit, ...), theme
+├── frontend/                # The web app: React + TypeScript, served by Caddy (ADR-002)
 ├── tests/                   # Unit, Postgres, golden and kill tests; fixtures
 ├── docs/                    # Architecture, ADR-001, V2 plan, engines, API, audits
 ├── data/                    # sample_jobs.json (others gitignored: profile, corpus, drafts)
@@ -314,7 +343,7 @@ Folder-by-folder purpose: **[docs/DEVELOPER_GUIDE.md](docs/DEVELOPER_GUIDE.md)**
 
 ## 🛠 Technologies
 
-Python 3.11 · LangGraph + langgraph-checkpoint-postgres · APScheduler 3 · PostgreSQL 16 + SQLAlchemy (psycopg2) + psycopg 3 · FastAPI · Streamlit · sentence-transformers (`all-MiniLM-L6-v2`) · PyMuPDF · Node.js + docx.js (ATS-safe documents) · Docker Compose · GitHub Actions
+Python 3.11 · LangGraph + langgraph-checkpoint-postgres · APScheduler 3 · PostgreSQL 16 + SQLAlchemy (psycopg2) + psycopg 3 · FastAPI · Streamlit · sentence-transformers (`all-MiniLM-L6-v2`) · PyMuPDF · Node.js + docx.js (ATS-safe documents) · React 19 + TypeScript + Vite, served by Caddy · Docker Compose · GitHub Actions
 
 **LLM:** Groq `openai/gpt-oss-120b` (JSON mode, reasoning effort low) when `GROQ_API_KEY` is set, Ollama locally otherwise, and a deterministic fake provider for CI. Same prompts, same validators and verifier either way — see [CONFIGURATION.md](CONFIGURATION.md).
 
