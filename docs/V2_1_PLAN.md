@@ -83,7 +83,7 @@ At the end of U3, 2026-12-23. The design is in [design/u3/](design/u3/DESIGN.md)
 |---|---|
 | Backend without a database | 814 passed |
 | Backend with Postgres 16 | 324 passed, 1 skipped (POSIX only; it runs in CI) |
-| Frontend unit tests (`npm test`) | 333 passed |
+| Frontend unit tests (`npm test`) | 334 passed |
 | Browser tests on the real stack (`npm run e2e`) | 44 passed: login to logout, and an application from draft to files, in Chromium, Firefox and WebKit; 29 screens and states in both themes at 390 and 1360 px; a resume upload; and Caddy's rules |
 
 axe finds no serious or critical problem on any screen. The built app is 511 kB, 161 kB compressed, plus two fonts of 47 kB and 132 kB.
@@ -94,6 +94,7 @@ Where the app departs from the design, and why:
 - **"Worth a second look" lists sections, not fields.** The parser says how sure it is of its contact, skills, projects and education, with warnings.
 - **The resume tab says that your skills were put in another order,** because they are.
 - **The theme and, on a phone, the logout stay.** The design doesn't show them.
+- **On a phone the link to the job posting is on the Match tab.** The letter's design has none, and you may want to read the posting before you decide.
 - **More buttons on Profile:** adding a degree, a project or a skill, and discarding changes.
 
 What U3 decided beyond its criteria:
