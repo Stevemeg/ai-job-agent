@@ -1,0 +1,26 @@
+import { QueryClient } from '@tanstack/react-query'
+import { ApiError } from './errors'
+
+/** What a stream event can be about (docs/API.md, "Live updates"). */
+export type ChangeType = 'task' | 'application'
+
+declare module '@tanstack/react-query' {
+  interface Register {
+    defaultError: ApiError
+    queryMeta: {
+      /** The changes after which this query's data is old (src/api/live.ts). */
+      refreshOn?: readonly ChangeType[]
+    }
+  }
+}
+
+const MAX_RETRIES = 2
+
+/** A 4xx answers the same the next time; a 5xx or no answer may not. */
+export function shouldRetry(failures: number, error: ApiError): boolean {
+  return failures < MAX_RETRIES && (error.unreachable || error.status >= 500)
+}
+
+export const queryClient = new QueryClient({
+  defaultOptions: { queries: { retry: shouldRetry } },
+})
