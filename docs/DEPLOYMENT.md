@@ -50,14 +50,16 @@ Docker Desktop does not auto-start on Windows by default — enable "Start Docke
 ## One-Command Full Stack (Docker Compose)
 
 ```bash
-cp .env.example .env          # set API_TOKEN (required), GROQ_API_KEY, AGENT_ENABLED
+cp .env.example .env          # set GROQ_API_KEY, AGENT_ENABLED, and API_TOKEN if scripts call the API
+
+# First run only: the login password (asked twice, at least 12 characters).
+# It starts the database, and nothing else, to store it.
+docker compose run --rm --build api python -m backend.api.set_password
+
 docker compose up --build
 # UI:  http://localhost:8501
 # API: http://localhost:8000/docs   (every request but /healthz needs API_TOKEN or a login)
 # DB:  localhost:5432
-
-# The web app's login password (asked twice, at least 12 characters)
-docker compose exec api python -m backend.api.set_password
 
 # First run only: seed the database corpus the worker ranks against
 docker compose exec api python -m backend.database.corpus import data/sample_jobs.json
@@ -69,7 +71,7 @@ One shared image serves the API, UI, **worker** and **scheduler** (same engines,
 - `./data` and `./uploads` are **bind-mounted** — profiles, corpora, and rankings persist on the host and stay shared with host-side CLI runs
 - The embedding model caches in a named `models` volume (`HF_HOME=/models`) — the ~90 MB download happens once, not per container
 - The API waits for Postgres via healthcheck (`condition: service_healthy`); its own `/healthz` backs the container healthcheck. **Phase 8:** the worker and scheduler healthchecks run `python -m backend.ops.health worker|scheduler` (this container's heartbeat under 2 minutes), the UI's hits Streamlit's `/_stcore/health`, and `GET /readyz` is the whole stack's readiness (with the bearer token)
-- **Phase 8 security:** `API_TOKEN` is required (compose stops with a message without it; the API won't listen on 0.0.0.0 without a token or a login password), and the API, UI and database are published on `127.0.0.1` only — the UI has no login and can approve decisions. Publish elsewhere deliberately, behind your own auth
+- **Security:** the API needs a login password or `API_TOKEN`; either will do. With neither it won't listen on 0.0.0.0: its container exits and restarts, and `docker compose logs api` says what to run. The API, UI and database are published on `127.0.0.1` only — the UI has no login and can approve decisions. Publish elsewhere deliberately, behind your own auth
 - **Phase 8 operations:** logs are JSON lines carrying `task_id` / `application_id` / `thread_id` (`LOG_FORMAT=text` for the old format); the scheduler queues a daily `maintenance` task (`MAINTENANCE_CRON`) that prunes old tasks, finished threads' checkpoints and stale job scores ([CONFIGURATION.md](../CONFIGURATION.md#maintenance-and-retention)); `AGENT_DAILY_TOKEN_BUDGET` caps the agent's daily LLM spend
 - `requirements-docker.txt` is a curated runtime set, not the dev-machine freeze — smaller, Linux-clean image
 - **Ollama stays host-side** (resume tailoring / cover letters are CLI workflows); `backend/database/docker-compose.yml` still works standalone for DB-only development

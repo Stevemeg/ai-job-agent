@@ -45,7 +45,7 @@ At the end of U1, 2026-12-23:
 
 Left open on purpose, for later phases:
 
-- Compose still requires `API_TOKEN`, although a login password would do. U2 decides, when it puts Caddy in front.
+- Compose still required `API_TOKEN`, although a login password would do. (U2 changed that.)
 - Jobs carry the dates the collector first and last saw them. The boards' own posting dates are not collected, so there is no "posted" date.
 - A browser's `EventSource` gives up on an error status, so the SPA (U3) has to open a new stream after a 401 or a 503 itself.
 

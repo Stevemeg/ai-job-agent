@@ -22,8 +22,12 @@ The backend for the web app of [ADR-002](docs/adr/ADR-002-web-frontend.md)
 - **Live updates:** `GET /v1/events` streams which tasks and applications changed (Server-Sent Events), from Postgres triggers.
 - `docs/openapi.json`, the committed OpenAPI document: every operation has a response schema, error schema, security requirement and short operation id. CI fails when it is out of date (`python -m backend.api.openapi --check`).
 - Settings: `APP_ORIGINS`, `TRUSTED_PROXIES`, `SESSION_IDLE_HOURS`, `SESSION_MAX_DAYS`.
+- `ranking` in `GET /v1/jobs` and `GET /v1/overview`: whether the scores belong to the current profile (`current`, `outdated`, `none`). After a profile change the list keeps showing the most recent ranking, marked as outdated, instead of nothing. A new table, `rankings`, records completed rankings.
+- `python -m backend.api.set_password --stdin`, for scripts and CI.
 
 ### Changed
+- **Compose no longer requires `API_TOKEN`:** a login password will do. On a first run set it before `docker compose up`: `docker compose run --rm --build api python -m backend.api.set_password`.
+- Saving a profile that says the same as the stored one no longer rewrites the file, which outdated every score and replaced the backup.
 - The API listens beyond localhost with a token **or** a password. If neither can be confirmed (for example the database is down and there is no token), it refuses.
 - An uploaded resume must start like a PDF; a renamed file of another kind is a 422 before anything parses it.
 - Request bodies over 11 MB are refused with a 413 before they are read.

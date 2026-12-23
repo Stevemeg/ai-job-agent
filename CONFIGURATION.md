@@ -66,7 +66,7 @@ If the key is missing AND Ollama isn't running, document generation shows a frie
 | `AGENT_FOLLOW_UP_DAYS` | env / `.env` (worker and API) | `7` | A follow-up is due this many days after you log `applied`, unless a reply is logged first. Read when `applied` is logged, so the API (or the Tracker UI) process needs it too |
 | `GMAIL_CREDENTIALS_FILE` | env / `.env` (worker) | — | Path of a Google OAuth **Desktop app** client JSON. Gmail drafts are on only when this is set |
 | `GMAIL_TOKEN_FILE` | env / `.env` (worker) | `data/secrets/gmail_token.json` | Where the OAuth token is written and read (gitignored) |
-| `API_TOKEN` | env / `.env` (API) | — | The bearer token for scripts: `Authorization: Bearer <API_TOKEN>`. Every operation except `/healthz` and login needs it or a [login session](#login-and-sessions). Unset: no token is valid. Without a token or a login password the API **refuses to listen beyond localhost** (`python -m backend.api --host 0.0.0.0` exits 2). Docker Compose requires it |
+| `API_TOKEN` | env / `.env` (API) | — | The bearer token for scripts: `Authorization: Bearer <API_TOKEN>`. Every operation except `/healthz` and login needs it or a [login session](#login-and-sessions). Unset: no token is valid. Without a token or a login password the API **refuses to listen beyond localhost** (`python -m backend.api --host 0.0.0.0` exits 2) |
 | `APP_ORIGINS` | env / `.env` (API) | `https://localhost,http://localhost:5173` | The origins the web app is served from, comma-separated. A login must come from one of them |
 | `TRUSTED_PROXIES` | env / `.env` (API) | — | Reverse proxies in front of the API (IP addresses or CIDR ranges, comma-separated). `X-Forwarded-For` is believed only from these |
 | `SESSION_IDLE_HOURS` | env / `.env` (API, worker) | `12` | Hours after its last request a login session ends (`0.5` is 30 minutes; the least allowed is 5 minutes) |
@@ -261,9 +261,11 @@ nothing is done twice and the Gmail draft stays exactly-once.
 ### Login and sessions
 
 The web app logs in with one password, set on the host with
-`python -m backend.api.set_password` (in Compose: `docker compose exec api
-python -m backend.api.set_password`). It is stored as an argon2id hash, and
-changing it ends every session. How login, cookies and CSRF tokens work:
+`python -m backend.api.set_password` (in Compose, before the first
+`docker compose up` too: `docker compose run --rm api python -m
+backend.api.set_password`). It asks twice, without echo. A script pipes it in
+with `--stdin`; it can't be an argument, which would end up in the shell
+history. It is stored as an argon2id hash, and changing it ends every session. How login, cookies and CSRF tokens work:
 [API.md](docs/API.md#authentication).
 
 - `APP_ORIGINS` must list the exact origin in the browser's address bar.
@@ -286,7 +288,7 @@ changing it ends every session. How login, cookies and CSRF tokens work:
   a login password it can confirm (`python -m backend.api`, which the image
   and compose use, exits 2; a direct `uvicorn --host 0.0.0.0` run fails at
   startup).
-- Compose requires `API_TOKEN` and publishes the API, the UI and the
+- Compose publishes the API, the UI and the
   database on `127.0.0.1` only. The UI has no login and can approve
   decisions: publish it on another interface only behind your own auth.
 - Logs never carry `GROQ_API_KEY`, `API_TOKEN`, the database password, the

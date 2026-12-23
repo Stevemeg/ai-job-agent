@@ -74,7 +74,8 @@ Every operation except `GET /healthz` and `POST /v1/auth/login` needs credential
 
 ```bash
 python -m backend.api.set_password
-docker compose exec api python -m backend.api.set_password      # with Compose
+docker compose run --rm api python -m backend.api.set_password      # with Compose
+printf '%s' "$PASSWORD" | python -m backend.api.set_password --stdin  # from a script
 ```
 
 | Request | Answer |
@@ -99,7 +100,7 @@ Every error, from any endpoint, the router (404, 405) or an unhandled exception 
  "detail": "This job already has application 12 (awaiting_approval).", "application_id": 12}
 ```
 
-`detail` is always a sentence. Machine-readable parts are members of their own: `errors` (a 422 for a malformed request: `[{"loc": ["body", "version"], "msg": "...", "type": "..."}]`, never the value that was sent), `flags` (a flagged edit), `application_id`, and `ready` / `checks` (`/readyz`). A 500 says nothing about its cause; the log does. A request body over 11 MB is a 413.
+`detail` is always a sentence. Machine-readable parts are members of their own: `code` (only where errors with the same status must be told apart: `no_password`, a 401 because no login password is set yet; `csrf`, a 403 for the CSRF token), `errors` (a 422 for a malformed request: `[{"loc": ["body", "version"], "msg": "...", "type": "..."}]`, never the value that was sent), `flags` (a flagged edit), `application_id`, and `ready` / `checks` (`/readyz`). A 500 says nothing about its cause; the log does. A request body over 11 MB is a 413.
 
 ## The OpenAPI document
 
@@ -143,7 +144,17 @@ Without a database, `/status` never errors: it reports `done` ("loaded from prev
 
 ## Jobs
 
-`GET /v1/jobs` lists the jobs ranked for the **current** profile, read from Postgres (`job_scores` and `canonical_jobs`) instead of the ranked file. The order is that of `GET /v1/rankings`: best score first, ties by id. After a new resume it is empty until the next ranking run. `GET /v1/rankings` and `ranked_jobs.json` are unchanged.
+`GET /v1/jobs` lists the jobs ranked for the **current** profile, read from Postgres (`job_scores` and `canonical_jobs`) instead of the ranked file. The order is that of `GET /v1/rankings`: best score first, ties by id. `GET /v1/rankings` and `ranked_jobs.json` are unchanged.
+
+A score belongs to the exact profile it was computed for, and ranking again takes minutes and a lot of memory, so it never starts by itself. `ranking` in the response (and in `GET /v1/overview`) says what you are looking at: `{"state": "current" | "outdated" | "none", "ranked_at": ...}`.
+
+| `state` | The list holds |
+|---|---|
+| `current` | the ranking of the profile as it is now |
+| `outdated` | the most recent ranking, made before the profile (or the scoring code) changed. `POST /v1/rankings` brings it up to date |
+| `none` | nothing: no ranking has finished yet |
+
+A save that changes nothing (extra spaces around a text, an empty field sent as `null`) leaves the profile file, and so the scores, as they are. One job (`GET /v1/jobs/{id}`) and a new application go by the current profile only: with an outdated ranking the job has no score there, and starting an application is a 409.
 
 | Parameter | Keeps jobs |
 |---|---|
@@ -156,7 +167,7 @@ Without a database, `/status` never errors: it reports `done` ("loaded from prev
 
 ```http
 GET /v1/jobs?q=engineer&location_eligible=true&application_state=none
--> 200 {"total": 41, "items": [{"id": 1204, "title": "AI Engineer", "company": "gitlab", "company_display": "GitLab", "location": "Bengaluru, India", "seniority": "Junior", "apply_link": "https://...", "first_seen_at": "...", "last_seen_at": "...", "location_eligible": true, "match_score": 29.4, "score_breakdown": {...}, "strong_matches": [...], "likely_matches": [...], "missing_skills": [...], "application_id": null, "application_status": null}, ...]}
+-> 200 {"total": 41, "ranking": {"state": "current", "ranked_at": "..."}, "items": [{"id": 1204, "title": "AI Engineer", "company": "gitlab", "company_display": "GitLab", "location": "Bengaluru, India", "seniority": "Junior", "apply_link": "https://...", "first_seen_at": "...", "last_seen_at": "...", "location_eligible": true, "match_score": 29.4, "score_breakdown": {...}, "strong_matches": [...], "likely_matches": [...], "missing_skills": [...], "application_id": null, "application_status": null}, ...]}
 ```
 
 `first_seen_at` and `last_seen_at` are the collector's sightings. The boards' own posting dates are not collected.
