@@ -21,7 +21,7 @@ import re
 import streamlit as st
 
 from backend.analysis.parse_confidence import compute_parse_confidence
-# resume_parser.api pulls in PyMuPDF (fitz) -- deferred into render()'s
+# resume_parser.api pulls in PyMuPDF -- deferred into render()'s
 # submit branch so it doesn't load at Streamlit boot for every tab/page.
 from .. import theme
 from . import profile_form

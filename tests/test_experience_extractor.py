@@ -77,10 +77,10 @@ def test_no_experience_section_means_no_entries():
 def test_a_real_pdf_with_an_internship_parses_end_to_end(tmp_path):
     """The fixture as a real PDF (PyMuPDF writes it, one line per text
     line), through parse_resume_pdf: experience, projects and education."""
-    fitz = pytest.importorskip("fitz")
+    pymupdf = pytest.importorskip("pymupdf")
     pytest.importorskip("pandas")
     from backend.resume_parser.api import parse_resume_pdf
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=1000, height=1400)
     y = 40
     for line in TEXT.splitlines():

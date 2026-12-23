@@ -68,3 +68,15 @@ def test_the_api_framework_is_pinned_identically_in_both_files_and_ci():
     for name in ("requirements.txt", "requirements-docker.txt"):
         text = (ROOT / name).read_text(encoding="utf-8")
         assert not re.search(r"(?m)^fastapi\s*>=", text), name
+
+
+# ---- the PDF reader: another version can read a resume in another order ----------
+
+def test_pymupdf_is_pinned_identically_and_imported_by_its_name():
+    pins = [_pins((ROOT / name).read_text(encoding="utf-8")).get("pymupdf")
+            for name in ("requirements.txt", "requirements-docker.txt")]
+    assert pins[0] and pins[0] == pins[1]
+    # "fitz" is its old name, which newer versions leave out.
+    old = [p for p in (ROOT / "backend").rglob("*.py") if "node_modules" not in p.parts
+           and re.search(r"(?m)^\s*(import|from) fitz\b", p.read_text(encoding="utf-8"))]
+    assert old == []

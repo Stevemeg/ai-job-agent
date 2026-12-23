@@ -111,7 +111,6 @@ def test_non_pdf_upload_rejected(client):
 
 
 def test_put_profile_saves_to_patched_path(client, monkeypatch, profile):
-    pytest.importorskip("fitz")        # resume_parser.api imports PyMuPDF
     c, tmp = client
     from backend.resume_parser import api as parser_api
     target = tmp / "saved_profile.json"
