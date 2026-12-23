@@ -23,5 +23,10 @@ export function shouldRetry(failures: number, error: ApiError): boolean {
 }
 
 export const queryClient = new QueryClient({
-  defaultOptions: { queries: { retry: shouldRetry } },
+  defaultOptions: {
+    // 'always': the server is often this very machine, so a browser that is
+    // offline is no reason to hold requests back, which is the default.
+    queries: { retry: shouldRetry, networkMode: 'always' },
+    mutations: { networkMode: 'always' },
+  },
 })

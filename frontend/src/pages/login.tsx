@@ -27,6 +27,7 @@ export function LoginPage() {
 
   const login = useMutation({
     mutationFn: logIn,
+    gcTime: 0, // the mutation cache would keep the password for 5 minutes
     onError: (error) => {
       if (error.status === 429) startWait(error.retryAfterS ?? DEFAULT_WAIT_S)
       if (isWrongPassword(error)) input.current?.select()

@@ -1,7 +1,9 @@
+import { onlineManager } from '@tanstack/react-query'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { queryClient } from '@/api/query-client'
 import { api, notLoggedIn, problem, server, sessionInfo } from '@/test/server'
 import { renderApp } from '@/test/render-app'
 
@@ -52,6 +54,28 @@ describe('the form', () => {
     expect(await screen.findByRole('heading', { name: 'Status' })).toBeVisible()
     expect(app.location()).toBe('/status')
     expect(passwords).toEqual([{ password: 'correct horse' }])
+  })
+
+  test('leaves the password nowhere', async () => {
+    onLogin(ok)
+    renderApp('/login')
+    await submit('correct horse')
+    await screen.findByRole('heading', { name: 'Status' })
+    await waitFor(() => {
+      expect(queryClient.getMutationCache().getAll()).toEqual([])
+    })
+  })
+
+  test('works offline: the server may be this machine', async () => {
+    onlineManager.setOnline(false)
+    try {
+      onLogin(ok)
+      renderApp('/login')
+      await submit()
+      expect(await screen.findByText('2 awaiting your approval')).toBeVisible()
+    } finally {
+      onlineManager.setOnline(true)
+    }
   })
 
   test('is busy while the server checks', async () => {
