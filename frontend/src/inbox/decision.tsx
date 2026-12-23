@@ -1,5 +1,6 @@
 /** The bar while an application waits, and the panels after each step. */
 import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react'
+import { Link } from 'react-router'
 import {
   fileUrl,
   useMarkApplied,
@@ -12,6 +13,7 @@ import { Actions, Bar, Failure, Panel } from '@/components/panel'
 import { PostingLink } from '@/components/split'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { JOBS } from '@/jobs/filters'
 import { formatDay } from '@/lib/format'
 import { useIsPhone } from '@/lib/hooks'
 import { capitalize, explainError } from '@/lib/words'
@@ -217,7 +219,12 @@ export function StagePanel({ application, noWorker, conflict, titleRef }: StageP
           ref={titleRef}
           title="This draft expired"
           actions={
-            application.apply_link && <PostingLink href={application.apply_link} look="outline" />
+            <Link
+              to={`${JOBS}/${application.job_id}`}
+              className={buttonVariants({ variant: 'outline' })}
+            >
+              Open the job
+            </Link>
           }
         >
           <p>It was closed because nobody decided about it. {reason}</p>

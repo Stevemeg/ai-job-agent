@@ -342,6 +342,13 @@ describe('a decision', () => {
     expect(requests[0]?.body).toEqual({ action: 'decline', version: 1, acknowledge_flags: false })
   })
 
+  test('that nobody made leads back to the job', async () => {
+    playApplications(detail({ status: 'expired' }))
+    renderApp('/inbox/1')
+    await screen.findByRole('heading', { name: 'This draft expired' })
+    expect(screen.getByRole('link', { name: 'Open the job' })).toHaveAttribute('href', '/jobs/101')
+  })
+
   test('that stopped halfway can be tried again, with the files at hand', async () => {
     const played = playApplications(
       detail({

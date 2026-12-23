@@ -36,7 +36,7 @@ export function NothingWaiting() {
       <p className="mt-1">
         New drafts arrive after the next scan. You can also pick a job yourself.
       </p>
-      <Link to={JOBS} className={cn('mt-4', buttonVariants({ variant: 'outline' }))}>
+      <Link to={JOBS} className={cn('mt-4', buttonVariants())}>
         Browse jobs
       </Link>
     </div>
