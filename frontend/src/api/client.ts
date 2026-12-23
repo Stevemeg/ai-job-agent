@@ -80,9 +80,10 @@ export async function unwrap<T>(call: Promise<{ data?: T }>): Promise<T> {
   }
 }
 
-/** GET /v1/auth/session, which also brings the CSRF token. One at a time. */
-export function readSession(): Promise<SessionInfo> {
-  refreshing ??= unwrap(client.GET('/v1/auth/session'))
+/** GET /v1/auth/session, which also brings the CSRF token. One at a time.
+ * `headers` can say that nobody asked for it (BACKGROUND_REFRESH). */
+export function readSession(headers: Record<string, string> = {}): Promise<SessionInfo> {
+  refreshing ??= unwrap(client.GET('/v1/auth/session', { headers }))
     .then((session) => {
       csrfToken = session.csrf_token
       return session

@@ -9,9 +9,11 @@
  * a 200. So this doesn't rely on its reconnecting: on any error it closes the
  * stream, asks whether the session is still there (if not, the session store
  * sends the user to the login), and opens a new one after a pause.
+ *
+ * None of it counts as activity in the session (refetchInBackground).
  */
 import type { QueryClient } from '@tanstack/react-query'
-import { queryClient, type ChangeType } from './query-client'
+import { queryClient, refetchInBackground, type ChangeType } from './query-client'
 import type { paths } from './schema'
 import { checkSession, type SessionState } from './session'
 
@@ -121,7 +123,7 @@ export class LiveUpdates {
   }
 
   private refetchAll(): void {
-    void this.queries.invalidateQueries()
+    refetchInBackground(this.queries)
   }
 
   private refetchFor(type: ChangeType): void {
@@ -130,12 +132,13 @@ export class LiveUpdates {
       this.collectTimer = undefined
       const changed = new Set(this.changed)
       this.changed.clear()
-      void this.queries.invalidateQueries({
-        predicate: (query) => query.meta?.refreshOn?.some((on) => changed.has(on)) ?? false,
-      })
+      refetchInBackground(
+        this.queries,
+        (query) => query.meta?.refreshOn?.some((on) => changed.has(on)) ?? false,
+      )
     }, COLLECT_MS)
   }
 }
 
 /** This tab's stream. The app shell starts and stops it. */
-export const live = new LiveUpdates(queryClient, checkSession)
+export const live = new LiveUpdates(queryClient, () => checkSession({ background: true }))

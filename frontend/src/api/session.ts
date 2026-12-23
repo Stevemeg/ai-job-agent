@@ -6,7 +6,7 @@
  */
 import { client, readSession, setCsrfToken, setUnauthorizedHandler, unwrap } from './client'
 import { ApiError } from './errors'
-import { queryClient } from './query-client'
+import { BACKGROUND_REFRESH, queryClient } from './query-client'
 
 /**
  * absent: there was none when the page loaded. ended: it was active here and
@@ -48,10 +48,11 @@ setUnauthorizedHandler(() => {
   if (state.status !== 'none') end(state.status === 'active' ? 'ended' : 'absent')
 })
 
-/** Ask the server whether the cookie still is a session. Never rejects. */
-export async function checkSession(): Promise<SessionState> {
+/** Ask the server whether the cookie still is a session. Never rejects.
+ * `background`: the page asks by itself, which doesn't keep the session alive. */
+export async function checkSession({ background = false } = {}): Promise<SessionState> {
   try {
-    await readSession()
+    await readSession(background ? BACKGROUND_REFRESH : {})
     if (state.status !== 'active') set({ status: 'active' })
   } catch (error) {
     // A 401 already ended the session, in the handler above. Anything else

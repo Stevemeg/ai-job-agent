@@ -9,7 +9,7 @@ import { routes } from '@/routes'
 import { FakeEventSource } from '@/test/event-source'
 import { overview } from '@/test/fixtures'
 import { renderApp } from '@/test/render-app'
-import { api, notLoggedIn, server } from '@/test/server'
+import { api, notLoggedIn, problem, server } from '@/test/server'
 import { stubSystemTheme } from '@/test/system-theme'
 
 const emit = (type: Parameters<FakeEventSource['emit']>[0]) => {
@@ -132,6 +132,59 @@ describe('live updates', () => {
       expect(await screen.findByText(`${count} waiting for you`)).toBeVisible()
     }
     expect(FakeEventSource.opened).toHaveLength(1)
+  })
+
+  test('are not activity in the session, what the user does is', async () => {
+    const marked: [string, boolean][] = []
+    server.events.on('request:start', ({ request }) => {
+      marked.push([
+        new URL(request.url).pathname.replace('/api/v1', ''),
+        request.headers.has('X-Background-Refresh'),
+      ])
+    })
+    const fetched = async (path: string, background: boolean) => {
+      await waitFor(() => {
+        expect(marked).toEqual([[path, background]])
+      })
+      // Its answer is on screen: the next click finds the button enabled.
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled()
+      })
+      marked.length = 0
+    }
+    renderApp('/status')
+    await screen.findByText('2 waiting for you')
+    expect(marked).toEqual([
+      ['/auth/session', false],
+      ['/overview', false],
+    ])
+    marked.length = 0
+    emit('open')
+    await fetched('/overview', true)
+    emit('task')
+    await fetched('/overview', true)
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    await fetched('/overview', false)
+
+    // A retry of a marked request is marked too.
+    server.use(http.get(api('/v1/overview'), () => problem(503, 'Busy.'), { once: true }))
+    emit('resync')
+    await waitFor(
+      () => {
+        expect(marked).toEqual([
+          ['/overview', true],
+          ['/overview', true],
+        ])
+      },
+      { timeout: 3_000 },
+    )
+    marked.length = 0
+    // So is the question whether there still is a session, after an error.
+    emit('error')
+    await waitFor(() => {
+      expect(marked[0]).toEqual(['/auth/session', true])
+    })
+    server.events.removeAllListeners()
   })
 
   test('the connection is shown', async () => {
