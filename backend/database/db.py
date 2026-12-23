@@ -14,6 +14,7 @@ Usage:
     with get_session() as session:
         user = session.query(User).filter_by(email="...").first()
 """
+import hashlib
 import os
 import re
 from contextlib import contextmanager
@@ -565,6 +566,40 @@ class AgentMemory(Base):
                         server_default=func.now(), onupdate=func.now())
 
 
+# --------------------------------------------------------------------------
+# Live updates (ADR-002 section 6): triggers that NOTIFY the API's event
+# streams. Mirrors schema.sql, which says why; a test compares the two.
+# --------------------------------------------------------------------------
+CHANGE_CHANNEL = "aja_changes"
+_CHANGE_FUNCTION = """
+CREATE OR REPLACE FUNCTION aja_notify_change() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP = 'DELETE' THEN           -- auth_sessions
+        PERFORM pg_notify('aja_changes', json_build_object(
+            'schema', TG_TABLE_SCHEMA, 'type', TG_ARGV[0], 'id', OLD.id_hash)::text);
+    ELSE
+        PERFORM pg_notify('aja_changes', json_build_object(
+            'schema', TG_TABLE_SCHEMA, 'type', TG_ARGV[0], 'id', NEW.id)::text);
+    END IF;
+    RETURN NULL;
+END $$"""
+_CHANGE_TRIGGERS = (            # (name, table, definition)
+    ("tasks_notify_insert", "tasks", """AFTER INSERT ON tasks
+    FOR EACH ROW EXECUTE FUNCTION aja_notify_change('task')"""),
+    ("tasks_notify_update", "tasks", """AFTER UPDATE ON tasks
+    FOR EACH ROW WHEN ((OLD.status, OLD.attempts) IS DISTINCT FROM (NEW.status, NEW.attempts))
+    EXECUTE FUNCTION aja_notify_change('task')"""),
+    ("applications_notify_insert", "applications", """AFTER INSERT ON applications
+    FOR EACH ROW EXECUTE FUNCTION aja_notify_change('application')"""),
+    ("applications_notify_update", "applications", """AFTER UPDATE ON applications
+    FOR EACH ROW WHEN ((OLD.status, OLD.version, OLD.needs_review, OLD.error, OLD.follow_up_due)
+        IS DISTINCT FROM (NEW.status, NEW.version, NEW.needs_review, NEW.error, NEW.follow_up_due))
+    EXECUTE FUNCTION aja_notify_change('application')"""),
+    ("auth_sessions_notify_delete", "auth_sessions", """AFTER DELETE ON auth_sessions
+    FOR EACH ROW EXECUTE FUNCTION aja_notify_change('session')"""),
+)
+
+
 _initialized = False
 
 # pg_advisory_xact_lock key serializing schema setup across processes (API,
@@ -702,8 +737,33 @@ def _run_migrations(conn=None):
     _migrate_phase6(conn)
     _migrate_phase7(conn)
     _migrate_phase8(conn)
+    _migrate_change_triggers(conn)
     if not event_type_check_is_current(_event_type_check_def(conn)):
         _replace_check(conn, "events", EVENT_TYPE_CHECK_NAME, event_type_check_sql())
+
+
+def _migrate_change_triggers(conn):
+    """Create the triggers behind GET /v1/events, or replace them when their
+    definition here changed. CREATE TRIGGER locks out writers, so nothing
+    runs when they are current: the function's comment holds a hash of the
+    definitions."""
+    version = hashlib.sha256(
+        repr((_CHANGE_FUNCTION, _CHANGE_TRIGGERS)).encode("utf-8")).hexdigest()[:16]
+    current = conn.execute(text(
+        "SELECT obj_description(oid, 'pg_proc') FROM pg_proc "
+        "WHERE proname = 'aja_notify_change' "
+        "AND pronamespace = CAST(current_schema() AS regnamespace)")).scalar()
+    present = set(conn.execute(text(
+        "SELECT t.tgname FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid "
+        "WHERE c.relnamespace = CAST(current_schema() AS regnamespace) "
+        "AND NOT t.tgisinternal")).scalars())
+    if current == version and {name for name, _, _ in _CHANGE_TRIGGERS} <= present:
+        return
+    conn.exec_driver_sql(_CHANGE_FUNCTION)
+    for name, table, definition in _CHANGE_TRIGGERS:
+        conn.exec_driver_sql(f"DROP TRIGGER IF EXISTS {name} ON {table}")
+        conn.exec_driver_sql(f"CREATE TRIGGER {name} {definition}")
+    conn.exec_driver_sql(f"COMMENT ON FUNCTION aja_notify_change() IS '{version}'")
 
 
 def _migrate_phase8(conn):

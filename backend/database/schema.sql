@@ -382,6 +382,49 @@ CREATE TABLE IF NOT EXISTS login_throttle (
     next_at         TIMESTAMPTZ                        -- no attempt before this
 );
 
+-- Live updates (ADR-002 section 6): these triggers NOTIFY the API's open
+-- GET /v1/events streams in the writer's own transaction. In Postgres and
+-- not in Python, because about 16 statements write tasks and applications,
+-- and a trigger can't miss one. Only meaningful changes: a worker's lease
+-- heartbeat says nothing. The channel is database-wide, so a message names
+-- its schema: {"schema", "type": task | application | session, "id"}. A
+-- deleted login session ends its streams (its id is the stored hash).
+-- Existing databases get this from db.py:_migrate_change_triggers().
+CREATE OR REPLACE FUNCTION aja_notify_change() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP = 'DELETE' THEN           -- auth_sessions
+        PERFORM pg_notify('aja_changes', json_build_object(
+            'schema', TG_TABLE_SCHEMA, 'type', TG_ARGV[0], 'id', OLD.id_hash)::text);
+    ELSE
+        PERFORM pg_notify('aja_changes', json_build_object(
+            'schema', TG_TABLE_SCHEMA, 'type', TG_ARGV[0], 'id', NEW.id)::text);
+    END IF;
+    RETURN NULL;
+END $$;
+
+DROP TRIGGER IF EXISTS tasks_notify_insert ON tasks;
+CREATE TRIGGER tasks_notify_insert AFTER INSERT ON tasks
+    FOR EACH ROW EXECUTE FUNCTION aja_notify_change('task');
+
+DROP TRIGGER IF EXISTS tasks_notify_update ON tasks;
+CREATE TRIGGER tasks_notify_update AFTER UPDATE ON tasks
+    FOR EACH ROW WHEN ((OLD.status, OLD.attempts) IS DISTINCT FROM (NEW.status, NEW.attempts))
+    EXECUTE FUNCTION aja_notify_change('task');
+
+DROP TRIGGER IF EXISTS applications_notify_insert ON applications;
+CREATE TRIGGER applications_notify_insert AFTER INSERT ON applications
+    FOR EACH ROW EXECUTE FUNCTION aja_notify_change('application');
+
+DROP TRIGGER IF EXISTS applications_notify_update ON applications;
+CREATE TRIGGER applications_notify_update AFTER UPDATE ON applications
+    FOR EACH ROW WHEN ((OLD.status, OLD.version, OLD.needs_review, OLD.error, OLD.follow_up_due)
+        IS DISTINCT FROM (NEW.status, NEW.version, NEW.needs_review, NEW.error, NEW.follow_up_due))
+    EXECUTE FUNCTION aja_notify_change('application');
+
+DROP TRIGGER IF EXISTS auth_sessions_notify_delete ON auth_sessions;
+CREATE TRIGGER auth_sessions_notify_delete AFTER DELETE ON auth_sessions
+    FOR EACH ROW EXECUTE FUNCTION aja_notify_change('session');
+
 -- Not in this file: APScheduler's job store table (apscheduler_jobs), which
 -- the scheduler (python -m backend.scheduler) creates and owns, and
 -- LangGraph's checkpoint tables (checkpoints, checkpoint_blobs,
