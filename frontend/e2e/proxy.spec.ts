@@ -78,7 +78,10 @@ test('index.html is never cached, hashed assets for a year', async ({ request })
   for (const asset of assets) {
     const response = await request.get(asset ?? '')
     expect(response.headers()['cache-control']).toBe('public, max-age=31536000, immutable')
-    expect(response.headers()['content-encoding']).toMatch(/gzip|zstd/)
+    const encoding = response.headers()['content-encoding']
+    // A font is compressed as it is; doing it twice only costs time.
+    if (asset?.endsWith('.woff2')) expect(encoding, asset).toBeUndefined()
+    else expect(encoding, asset).toMatch(/gzip|zstd/)
   }
   const missing = await request.get('/assets/index-00000000.js')
   expect(missing.status()).toBe(404)
