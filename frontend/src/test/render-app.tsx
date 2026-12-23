@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query'
-import { render } from '@testing-library/react'
+import { act, render } from '@testing-library/react'
 import { createMemoryRouter } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { queryClient } from '@/api/query-client'
@@ -22,5 +22,7 @@ export function renderApp(path: string, routes = appRoutes) {
       const { pathname, search, hash } = router.state.location
       return pathname + search + hash
     },
+    /** The browser's back button. */
+    back: () => act(() => router.navigate(-1)),
   }
 }

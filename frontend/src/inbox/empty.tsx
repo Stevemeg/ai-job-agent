@@ -1,9 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
+import { cn } from 'cn'
 import { useState } from 'react'
-import { Navigate } from 'react-router'
+import { Link, Navigate } from 'react-router'
 import { inboxQuery } from '@/api/applications'
+import { useFocusOnArrival } from '@/components/split'
+import { buttonVariants } from '@/components/ui/button'
+import { JOBS } from '@/jobs/filters'
 import { groupQueue } from './groups'
-import { useFocusOnArrival } from './sheet'
 import { tabPath } from './tabs'
 
 /** The place of the sheet while no application is open. On the desk the first
@@ -30,7 +33,12 @@ export function NothingWaiting() {
       <h2 ref={title} tabIndex={-1} className="text-lg leading-tight font-semibold">
         Nothing is waiting for you
       </h2>
-      <p className="mt-1">New drafts arrive after the next scan.</p>
+      <p className="mt-1">
+        New drafts arrive after the next scan. You can also pick a job yourself.
+      </p>
+      <Link to={JOBS} className={cn('mt-4', buttonVariants({ variant: 'outline' }))}>
+        Browse jobs
+      </Link>
     </div>
   )
 }

@@ -43,7 +43,7 @@ export { expect }
 export async function logIn(page: Page): Promise<void> {
   await page.getByLabel('Password').fill(PASSWORD)
   await page.getByRole('button', { name: 'Log in' }).click()
-  await expect(page.getByRole('navigation')).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
 }
 
 /** As another program with this login would do it, not through the page. */

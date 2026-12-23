@@ -4,9 +4,12 @@ import { RequireSession } from '@/components/require-session'
 import { CrashState, NotFoundState } from '@/components/states'
 import { ApplicationSheet } from '@/inbox/sheet'
 import { EmptyInbox } from '@/inbox/empty'
+import { JOBS } from '@/jobs/filters'
+import { JobSheet } from '@/jobs/sheet'
 import { HOME, LOGIN } from '@/lib/return-path'
 import { INBOX } from '@/inbox/tabs'
 import { InboxPage } from '@/pages/inbox'
+import { JobsPage, NoJobOpen } from '@/pages/jobs'
 import { LoginPage } from '@/pages/login'
 import { StatusPage } from '@/pages/status'
 
@@ -30,6 +33,14 @@ export const routes: RouteObject[] = [
                 element: <ApplicationSheet />,
                 handle: { ownBar: true } satisfies RouteHandle,
               },
+            ],
+          },
+          {
+            path: JOBS,
+            element: <JobsPage />,
+            children: [
+              { index: true, element: <NoJobOpen /> },
+              { path: ':id', element: <JobSheet />, handle: { ownBar: true } satisfies RouteHandle },
             ],
           },
           { path: '/status', element: <StatusPage /> },
