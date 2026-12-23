@@ -1,0 +1,171 @@
+import { act, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { http, HttpResponse } from 'msw'
+import { describe, expect, test, vi } from 'vitest'
+import { live } from '@/api/live'
+import { queryClient } from '@/api/query-client'
+import { ErrorBoundary } from '@/components/error-boundary'
+import { routes } from '@/routes'
+import { FakeEventSource } from '@/test/event-source'
+import { overview } from '@/test/fixtures'
+import { renderApp } from '@/test/render-app'
+import { api, notLoggedIn, server } from '@/test/server'
+
+const emit = (type: Parameters<FakeEventSource['emit']>[0]) => {
+  act(() => {
+    FakeEventSource.last.emit(type)
+  })
+}
+const statusPage = () => screen.findByRole('heading', { name: 'Status', level: 1 })
+const loginPage = () => screen.findByLabelText('Password')
+
+describe('the shell', () => {
+  test('links only to pages that exist', async () => {
+    renderApp('/')
+    await statusPage()
+    const links = within(screen.getByRole('navigation')).getAllByRole('link')
+    expect(links.length).toBeGreaterThan(0)
+    for (const link of links) {
+      await userEvent.click(link)
+      expect(link).toHaveAttribute('aria-current', 'page')
+      expect(screen.queryByText('Page not found')).not.toBeInTheDocument()
+    }
+  })
+
+  test('says when there is no such page', async () => {
+    renderApp('/nowhere')
+    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeVisible()
+    await userEvent.click(screen.getByRole('link', { name: 'Go to Status' }))
+    expect(await statusPage()).toBeVisible()
+  })
+
+  test('switches and remembers the theme', async () => {
+    renderApp('/')
+    await userEvent.selectOptions(await screen.findByLabelText('Theme'), 'Dark')
+    expect(document.documentElement).toHaveAttribute('data-theme', 'dark')
+    expect(localStorage).toHaveLength(1)
+    expect(localStorage.getItem('theme')).toBe('dark')
+  })
+
+  test('shows that it has no server, and tries again', async () => {
+    server.use(http.get(api('/v1/auth/session'), () => HttpResponse.error()))
+    renderApp('/status')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Server unreachable')
+    server.resetHandlers()
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await statusPage()).toBeVisible()
+  })
+})
+
+describe('logging out', () => {
+  test('closes the stream, forgets the data and shows the login', async () => {
+    const app = renderApp('/nowhere')
+    await userEvent.click(await screen.findByRole('button', { name: 'Log out' }))
+    await loginPage()
+    expect(app.location()).toBe('/login')
+    expect(FakeEventSource.open).toHaveLength(0)
+    expect(queryClient.getQueryCache().getAll()).toEqual([])
+    expect(screen.queryByText(/session has ended/)).not.toBeInTheDocument()
+  })
+
+  test('that does not reach the server says that one is still logged in', async () => {
+    renderApp('/status')
+    await statusPage()
+    server.use(http.post(api('/v1/auth/logout'), () => HttpResponse.error()))
+    await userEvent.click(screen.getByRole('button', { name: 'Log out' }))
+    expect(await screen.findByText('You are still logged in')).toBeVisible()
+    expect(await statusPage()).toBeVisible()
+  })
+})
+
+describe('a session that ends', () => {
+  test('is noticed by any request, which leads to the login and back', async () => {
+    const app = renderApp('/status?from=mail')
+    await screen.findByText('Applications')
+    server.use(http.get(api('/v1/overview'), notLoggedIn))
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    await loginPage()
+    expect(screen.getByRole('status')).toHaveTextContent('Your session has ended.')
+    expect(app.location()).toBe('/login?next=%2Fstatus%3Ffrom%3Dmail')
+    expect(queryClient.getQueryCache().getAll()).toEqual([])
+  })
+
+  test('is noticed when the stream closes', async () => {
+    renderApp('/status')
+    await statusPage()
+    emit('open')
+    server.use(http.get(api('/v1/auth/session'), notLoggedIn))
+    emit('error')
+    await loginPage()
+    expect(FakeEventSource.open).toHaveLength(0)
+  })
+})
+
+describe('live updates', () => {
+  test('the page changes without a reload', async () => {
+    renderApp('/status')
+    expect(await screen.findByText('2 awaiting your approval')).toBeVisible()
+    emit('open')
+    for (const [event, count] of [
+      ['application', 3],
+      ['resync', 4],
+    ] as const) {
+      server.use(
+        http.get(api('/v1/overview'), () =>
+          HttpResponse.json(overview({ awaiting_approval: count })),
+        ),
+      )
+      emit(event)
+      expect(await screen.findByText(`${count} awaiting your approval`)).toBeVisible()
+    }
+    expect(FakeEventSource.opened).toHaveLength(1)
+  })
+
+  test('the connection is shown', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.99)
+    renderApp('/status')
+    expect(await screen.findByText('Connecting…')).toBeVisible()
+    emit('open')
+    expect(screen.getByText('Live')).toBeVisible()
+    emit('error')
+    expect(screen.getByText('Reconnecting…')).toBeVisible()
+    await waitFor(() => {
+      expect(FakeEventSource.opened).toHaveLength(2)
+    })
+    emit('open')
+    expect(screen.getByText('Live')).toBeVisible()
+    expect(live.getState()).toBe('live')
+  })
+})
+
+describe('a page that crashes', () => {
+  const Crash = (): never => {
+    throw new Error('a bug')
+  }
+
+  test('leaves the navigation', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const [login, shell] = routes
+    const pages = shell?.children?.[0]
+    if (!login || !pages) throw new Error('the routes changed')
+    renderApp('/crash', [
+      login,
+      {
+        element: shell.element,
+        children: [{ ...pages, index: false, children: [{ path: '/crash', element: <Crash /> }] }],
+      },
+    ])
+    expect(await screen.findByText('Something went wrong on this page')).toBeVisible()
+    expect(screen.getByRole('navigation')).toBeVisible()
+  })
+
+  test('outside the router is caught too', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    render(
+      <ErrorBoundary>
+        <Crash />
+      </ErrorBoundary>,
+    )
+    expect(screen.getByRole('button', { name: 'Reload the page' })).toBeVisible()
+  })
+})
