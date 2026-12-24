@@ -296,7 +296,7 @@ POST /v1/applications/9/decision {"action": "edit", "version": 1, "edits": {...}
 GET  /v1/applications/7  -> 200 {..., "status": "ready_to_apply", "packet": {"job": {"apply_link": "...", "summary": "..."}, "documents": {...}, "why_match": {...}, "gaps": [...], ...}, "actions": [{"action": "packet", "status": "done", ...}], "approvals": [{"decision": "approve", "source": "user", "application_version": 1, ...}], "documents": {"cover_letter_paragraphs": [...], "resume_projects": [{"title": "...", "bullets": [...]}]}, "match": {"score_breakdown": {...}, "explanation": {"strong_matches": [...], "missing_skills": [...]}}}
 ```
 
-The Streamlit **Inbox** tab (database mode only) shows the same queue and calls the same `submit_decision()`.
+The web app's Inbox is this queue.
 
 ### What the inbox reads
 

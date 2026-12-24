@@ -1,4 +1,4 @@
-# Universal AI Job Agent -- shared image for the api, ui, worker and
+# Universal AI Job Agent -- shared image for the api, worker and
 # scheduler services. They need the same engines; docker-compose.yml picks
 # the command.
 #
@@ -29,16 +29,15 @@ RUN cd backend/resume_engine && npm ci --omit=dev --no-audit --no-fund
 
 COPY backend/ backend/
 COPY datasets/ datasets/
-COPY .streamlit/ .streamlit/
 
 ENV PYTHONUNBUFFERED=1 \
     # Embedding model cache lives in a named volume (see compose) so the
     # ~90 MB all-MiniLM-L6-v2 download happens once, not per container.
     HF_HOME=/models
 
-EXPOSE 8000 8501
+EXPOSE 8000
 
-# Default command is the API; compose overrides for the UI service. The
+# Default command is the API; compose overrides it for the others. The
 # launcher refuses a non-localhost host without a login password or API_TOKEN
 # (backend/api/bind.py).
 CMD ["python", "-m", "backend.api", "--host", "0.0.0.0", "--port", "8000"]

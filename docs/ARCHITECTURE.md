@@ -47,7 +47,8 @@ flowchart TB
     end
 
     subgraph Clients["Clients"]
-        L[Streamlit: Landing → Review → Dashboard → Jobs → Tracker]
+        W[Web app: Inbox · Jobs · Tracker · Agent · Profile]
+        L[Streamlit: the DB-less demo]
         API[FastAPI /v1 · /docs]
     end
 

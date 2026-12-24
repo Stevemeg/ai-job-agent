@@ -1,4 +1,4 @@
-# Full stack: PostgreSQL + FastAPI + Streamlit + the task worker + the scan scheduler.
+# Full stack: PostgreSQL + FastAPI + the web app + the task worker + the scan scheduler.
 #
 #   # first run only: the login password (asked twice, at least 12 characters)
 #   docker compose run --rm --build api python -m backend.api.set_password
@@ -6,22 +6,21 @@
 #   # first run only: seed the DB corpus the worker ranks against
 #   docker compose exec api python -m backend.database.corpus import data/sample_jobs.json
 #
-#   UI:   http://localhost:8501
+#   Web:  https://localhost
 #   API:  http://localhost:8000/docs  (GET /readyz, GET /metrics)
 #   DB:   localhost:5432 (ai_job_agent / see .env)
 #
 # Security: the API needs a login password (above) or API_TOKEN in .env.
 # Without either it refuses to listen beyond localhost: its container exits
 # and restarts, and `docker compose logs api` says why.
-# Published ports bind 127.0.0.1 only: the UI has no login
-# and can approve decisions, and the database has a default password.
+# Published ports bind 127.0.0.1 only: the database has a default password.
 # Publish them on other interfaces deliberately, behind your own auth.
 #
 # ./data and ./uploads are bind-mounted, so profiles, corpora, and rankings
 # are shared between containers AND with host-side CLI runs (resume tailoring
 # via Ollama still runs on the host -- it needs the Ollama daemon).
 #
-# Rankings run on the worker: the API and UI only enqueue "rank" tasks in
+# Rankings run on the worker: the API only enqueues "rank" tasks in
 # Postgres, and the worker is the single writer of data/ranked_jobs.json.
 # The scheduler enqueues a "scan" (collect -> upsert -> incremental rank)
 # every SCAN_CRON (default 09:00 IST); the worker runs that too.
@@ -100,7 +99,7 @@ services:
 
   # Durable task worker (ADR-001 §2): claims queued tasks from Postgres with
   # SKIP LOCKED, heartbeats its lease, and retries failures with backoff.
-  # Same image as api/ui. It refuses to start without a reachable DB.
+  # Same image as api. It refuses to start without a reachable DB.
   # `docker compose stop` sends SIGTERM: the worker stops claiming and lets
   # the current task finish within --grace. stop_grace_period must be longer
   # than that, or Docker SIGKILLs it first (the task is then retried by the
@@ -153,7 +152,7 @@ services:
       GMAIL_TOKEN_FILE: ${GMAIL_TOKEN_FILE:-}
     volumes:
       - ./data:/app/data          # profile in; ranked_jobs.json and applications/ out
-      - models:/models            # embedding model cache, shared with api/ui
+      - models:/models            # embedding model cache, shared with api
     depends_on:
       db:
         condition: service_healthy
@@ -192,39 +191,6 @@ services:
       timeout: 10s
       retries: 3
       start_period: 60s
-
-  ui:
-    build: .
-    restart: unless-stopped
-    command: streamlit run backend/ui/app.py --server.address 0.0.0.0 --server.port 8501 --server.headless true
-    environment:
-      DB_HOST: db
-      DB_USER: ${DB_USER:-ai_job_agent}
-      DB_PASSWORD: ${DB_PASSWORD:-dev_password_change_me}
-      DB_NAME: ${DB_NAME:-ai_job_agent}
-      # Optional: hosted LLM inside containers (local Ollama isn't reachable
-      # from Docker). Set in .env; empty means document generation is off.
-      GROQ_API_KEY: ${GROQ_API_KEY:-}
-      # The UI's Groq calls share the workers' tokens-per-minute budget.
-      GROQ_TPM: ${GROQ_TPM:-8000}
-      GROQ_REASONING_EFFORT: ${GROQ_REASONING_EFFORT:-low}
-      # The Tracker's 'applied' schedules the follow-up (Phase 6).
-      AGENT_FOLLOW_UP_DAYS: ${AGENT_FOLLOW_UP_DAYS:-7}
-    ports:
-      - "127.0.0.1:8501:8501"
-    volumes:
-      - ./data:/app/data
-      - ./uploads:/app/uploads
-      - models:/models
-    depends_on:
-      db:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:8501/_stcore/health"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 30s
 
   # The web app: Caddy serves the built frontend and passes /api/v1/* and
   # /api/healthz to the API; every other /api path is a 404. HTTPS with a

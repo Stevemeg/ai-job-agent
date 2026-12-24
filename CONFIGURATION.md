@@ -121,7 +121,7 @@ The old default, 80, was above the best score in the corpus, so triage took noth
 
 ## Approvals and Gmail drafts (Phase 5)
 
-Every drafted application waits for you (`awaiting_approval`) in the Streamlit **Inbox** tab or via `POST /v1/applications/{id}/decision` ([API.md](docs/API.md#approval-gate-phase-5)). Approving builds the application packet. Nothing is ever sent or submitted: you apply from the apply link. A version nobody decides on within `AGENT_APPROVAL_TTL_DAYS` (7) expires.
+Every drafted application waits for you (`awaiting_approval`) in the web app's **Inbox** or via `POST /v1/applications/{id}/decision` ([API.md](docs/API.md#approval-gate-phase-5)). Approving builds the application packet. Nothing is ever sent or submitted: you apply from the apply link. A version nobody decides on within `AGENT_APPROVAL_TTL_DAYS` (7) expires.
 
 **Gmail drafts (optional).** With `GMAIL_CREDENTIALS_FILE` set, approving an application whose job description names a contact address also creates **one Gmail draft** to it, with the resume and cover letter attached. It is a draft: the agent cannot send it (the Gmail wrapper has no send code at all; the `gmail.compose` scope alone would allow it). To set it up:
 
@@ -160,7 +160,7 @@ Every reader (API, Streamlit, CLI) loads jobs through `backend/database/corpus.p
 2. **`data/jobs.json`**, the full local corpus (gitignored).
 3. **`data/sample_jobs.json`**, the committed 120-job sample used by deployments.
 
-The tracker still uses the `DB_*` dev defaults with nothing set. The corpus deliberately doesn't, so a DB-less deployment never tries to connect. For local development against the Docker database, set `DB_HOST=localhost` to have the collector and the app use Postgres:
+The tracker still uses the `DB_*` dev defaults with nothing set, the demo's too: next to a running Compose stack it writes into that database. The corpus deliberately doesn't, so a DB-less deployment never tries to connect. For local development against the Docker database, set `DB_HOST=localhost` to have the collector and the app use Postgres:
 
 ```powershell
 $env:DB_HOST = "localhost"

@@ -32,7 +32,7 @@ The system runs entirely on the user's machine by design — resume data is sens
 | Component | Runtime | Required for |
 |---|---|---|
 | Python 3.11 + venv | Always | Everything |
-| Streamlit | `streamlit run backend/ui/app.py` | UI |
+| Streamlit | `streamlit run backend/ui/app.py` | The DB-less demo |
 | Ollama + Mistral | `ollama serve` | Tailoring, cover letters |
 | PostgreSQL 16 | Docker Compose | Outcome logging; the task queue + worker (queued ranking and scans); the scheduler's job store |
 | Node.js ≥ 18 | Invoked by Python | `.docx` generation |
@@ -57,8 +57,7 @@ cp .env.example .env          # set GROQ_API_KEY, AGENT_ENABLED, and API_TOKEN i
 docker compose run --rm --build api python -m backend.api.set_password
 
 docker compose up --build
-# Web: https://localhost         (the new web app: inbox, jobs, profile, status)
-# UI:  http://localhost:8501
+# Web: https://localhost         (the web app)
 # API: http://localhost:8000/docs   (every request but /healthz needs API_TOKEN or a login)
 # DB:  localhost:5432
 
@@ -67,12 +66,12 @@ docker compose exec api python -m backend.database.corpus import data/sample_job
 #   (or data/jobs.json after running the collector)
 ```
 
-One shared image serves the API, UI, **worker** and **scheduler** (same engines, different command); the web app has its own ([below](#the-web-app)). Design notes:
+One shared image serves the API, **worker** and **scheduler** (same engines, different command); the web app has its own ([below](#the-web-app)). Design notes:
 
 - `./data` and `./uploads` are **bind-mounted** — profiles, corpora, and rankings persist on the host and stay shared with host-side CLI runs
 - The embedding model caches in a named `models` volume (`HF_HOME=/models`) — the ~90 MB download happens once, not per container
-- The API waits for Postgres via healthcheck (`condition: service_healthy`); its own `/healthz` backs the container healthcheck. **Phase 8:** the worker and scheduler healthchecks run `python -m backend.ops.health worker|scheduler` (this container's heartbeat under 2 minutes), the UI's hits Streamlit's `/_stcore/health`, and `GET /readyz` is the whole stack's readiness (with the bearer token)
-- **Security:** the API needs a login password or `API_TOKEN`; either will do. With neither it won't listen on 0.0.0.0: its container exits and restarts, and `docker compose logs api` says what to run. The web app, API, UI and database are published on `127.0.0.1` only — the UI has no login and can approve decisions. Publish elsewhere deliberately, behind your own auth
+- The API waits for Postgres via healthcheck (`condition: service_healthy`); its own `/healthz` backs the container healthcheck. **Phase 8:** the worker and scheduler healthchecks run `python -m backend.ops.health worker|scheduler` (this container's heartbeat under 2 minutes), and `GET /readyz` is the whole stack's readiness (with the bearer token)
+- **Security:** the API needs a login password or `API_TOKEN`; either will do. With neither it won't listen on 0.0.0.0: its container exits and restarts, and `docker compose logs api` says what to run. The web app, API and database are published on `127.0.0.1` only. Publish elsewhere deliberately, behind your own auth
 - **Phase 8 operations:** logs are JSON lines carrying `task_id` / `application_id` / `thread_id` (`LOG_FORMAT=text` for the old format); the scheduler queues a daily `maintenance` task (`MAINTENANCE_CRON`) that prunes old tasks, finished threads' checkpoints and stale job scores ([CONFIGURATION.md](../CONFIGURATION.md#maintenance-and-retention)); `AGENT_DAILY_TOKEN_BUDGET` caps the agent's daily LLM spend
 - `requirements-docker.txt` is a curated runtime set, not the dev-machine freeze — smaller, Linux-clean image
 - **Ollama stays host-side** (resume tailoring / cover letters are CLI workflows); `backend/database/docker-compose.yml` still works standalone for DB-only development
@@ -153,11 +152,11 @@ Phase 5 adds two more task kinds on the same worker: `application_decision` (que
 - **Exactly one draft.** The `gmail_draft` action row is committed (`pending`, with the Message-ID `<aja-<application_id>-<version>@ai-job-agent>`) before Gmail is called. A worker that dies after Gmail created the draft leaves the row pending; the retry looks the draft up by that Message-ID and records it instead of creating another (`tests/test_agent_gmail_kill.py` SIGKILLs a worker in exactly that window).
 - **Gmail secrets.** The OAuth client JSON and the token live under `data/secrets/` (gitignored). In compose, `./data` is bind-mounted into the worker, so set `GMAIL_CREDENTIALS_FILE=/app/data/secrets/gmail_client.json` in `.env` after authorizing on the host (`python -m backend.integrations.gmail_auth`). The token is a credential for your mailbox: protect `data/secrets/` like a password.
 - **Phase 4 data.** Existing `drafted` / `needs_review` applications become `awaiting_approval` (version 1) on first start, with an expiry task each. Their graph threads ended after `persist`; the first decision moves them onto the gate.
-- **API exposure.** Every operation except `/healthz` and login needs `API_TOKEN` or a login session, reads included ([below](#exposing-the-api)). The Streamlit UI has no auth at all: keep port 8501 on localhost.
+- **API exposure.** Every operation except `/healthz` and login needs `API_TOKEN` or a login session, reads included ([below](#exposing-the-api)). The Streamlit app has no login, so it shows nothing of the agent and decides nothing.
 
 ## Memory, follow-ups and sourcing (Phase 6)
 
-- **One more task kind.** `follow_up`, queued when `applied` is logged for a job with an application (in that transaction) and due `AGENT_FOLLOW_UP_DAYS` later, runs on the same worker. Give the API and the UI the same `AGENT_FOLLOW_UP_DAYS` as the worker: the process that logs `applied` schedules it. A dead `follow_up` task marks its pending draft `failed` and puts the error on the application.
+- **One more task kind.** `follow_up`, queued when `applied` is logged for a job with an application (in that transaction) and due `AGENT_FOLLOW_UP_DAYS` later, runs on the same worker. Give the API the same `AGENT_FOLLOW_UP_DAYS` as the worker: the process that logs `applied` schedules it. A dead `follow_up` task marks its pending draft `failed` and puts the error on the application.
 - **Follow-up drafts.** Only with `GMAIL_CREDENTIALS_FILE` and a contact address in the posting; one per application, exactly once (Message-ID `<aja-followup-<id>@ai-job-agent>`, the Phase 5 pattern). Never sent.
 - **Memory.** `agent_memories` is a new table; existing databases get it, `applications.memory_effects`, `applications.follow_up_due` and the `gmail_follow_up` action on first start (idempotent migrations). Learning runs in the decision task and in every agent run's triage; a learning failure is logged and never fails either.
 - **Cover letters.** One validator for every letter (`letter_validator.py`). Its known-name rule reads the job corpus's company names (one query per worker or API process every 10 minutes; the JSON corpus without a database).
@@ -167,11 +166,11 @@ Phase 5 adds two more task kinds on the same worker: `application_decision` (que
 ## Single-Host Server Deployment (small-team demo)
 
 ```
-[Caddy/nginx TLS] → [docker compose up]   (web 443, UI 8501, API 8000, Postgres internal)
+[Caddy/nginx TLS] → [docker compose up]   (web 443, API 8000, Postgres internal)
                      [ollama serve]        (host, GPU strongly recommended)
 ```
 
-Add before exposing publicly: an auth proxy in front of Streamlit (it has no auth), and per-user profile isolation (currently single-profile).
+It is for one person: there is one profile and one password. Don't publish the Streamlit demo's port next to a database: its tracker writes there without a login.
 
 ### Exposing the API
 
