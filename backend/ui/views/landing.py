@@ -13,7 +13,7 @@ from pathlib import Path
 import streamlit as st
 
 from backend.config import PROFILE_FILE
-# resume_parser.api pulls in PyMuPDF (fitz) -- a native C extension that has
+# resume_parser.api pulls in PyMuPDF -- a native C extension that has
 # no business loading at Streamlit boot for every tab/page. Deferred into
 # _parse_and_advance() so it only loads when a resume is actually uploaded.
 

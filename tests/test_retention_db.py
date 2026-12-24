@@ -142,6 +142,29 @@ def test_job_scores_keep_the_current_and_previous_key_and_hash_and_what_apps_use
         (p, k, j) for p, k in (("p2", "k2"), ("p3", "k3")) for j in (1, 2, 3)]
 
 
+def test_the_latest_ranking_is_kept_even_if_its_scores_are_the_oldest(pg, monkeypatch):
+    """GET /v1/jobs shows it until the new profile is ranked."""
+    db.init_db()
+    with pg.begin() as conn:
+        conn.execute(text("INSERT INTO canonical_jobs (id, company, title, normalized_title) "
+                          "VALUES (1, 'c', 'T', 't')"))
+        for p, scored, ranked in (("a", 30, 1), ("b", 10, 10), ("c", 20, 20)):
+            conn.execute(text(
+                "INSERT INTO job_scores (job_id, profile_hash, cache_key, content_hash, passed, "
+                "scored_at) VALUES (1, :p, 'k', 'h', false, now() - make_interval(days => :d))"),
+                {"p": p, "d": scored})
+            conn.execute(text(
+                "INSERT INTO rankings (profile_hash, cache_key, ranked_at) "
+                "VALUES (:p, 'k', now() - make_interval(days => :d))"), {"p": p, "d": ranked})
+    monkeypatch.setattr(retention, "_current_scoring", lambda: ("k", "new"))
+    assert retention.run(dry_run=True)["freed"]["job_scores"] == 1
+    assert retention.run()["freed"]["job_scores"] == 1
+    with pg.connect() as conn:
+        for table in ("job_scores", "rankings"):               # b: the previous one, as before
+            assert set(conn.execute(text(f"SELECT profile_hash FROM {table}")).scalars()) == {
+                "a", "b"}, table
+
+
 def test_old_usage_and_heartbeats_go(pg):
     db.init_db()
     with pg.begin() as conn:

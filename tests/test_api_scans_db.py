@@ -8,10 +8,8 @@ pytest.importorskip("sqlalchemy")
 pytest.importorskip("requests")
 pytest.importorskip("bs4")
 
-from fastapi.testclient import TestClient          # noqa: E402
 from sqlalchemy import text                        # noqa: E402
 
-from backend.api.app import app                    # noqa: E402
 from backend.job_scraper import ats_collector      # noqa: E402
 from backend.version import FORMULA_VERSION        # noqa: E402
 from backend.worker import Worker                  # noqa: E402
@@ -27,7 +25,7 @@ def _job(i):
 
 
 @pytest.fixture
-def api(pg, rank_files, monkeypatch, stub_semantic):
+def api(pg, rank_files, monkeypatch, stub_semantic, api_client):
     boards = {("greenhouse", "acme"): [_job(i) for i in range(3)],
               ("ashby", "gone"): ats_collector.SourceFetchError("HTTP 404 (board not found)")}
 
@@ -42,7 +40,7 @@ def api(pg, rank_files, monkeypatch, stub_semantic):
     monkeypatch.setattr(ats_collector, "default_sources", lambda: list(boards))
     for ats in ("greenhouse", "ashby"):
         monkeypatch.setitem(ats_collector.FETCHERS, ats, fetcher(ats))
-    return TestClient(app), boards
+    return api_client(), boards
 
 
 def test_post_queues_a_scan_and_latest_reports_its_stats(api, rank_files):
@@ -67,6 +65,7 @@ def test_post_queues_a_scan_and_latest_reports_its_stats(api, rank_files):
     assert (stats["inserted"], stats["scored"], stats["skipped_unchanged"]) == (3, 3, 0)
     assert stats["sources_ok"] == 1
     assert stats["sources_failed"] == [{"source": "ashby", "slug": "gone",
+                                        "company": "gone",      # no name is known
                                         "error": "HTTP 404 (board not found)"}]
     assert stats["formula_version"] == FORMULA_VERSION
     assert stats["ranked_count"] == 3 and rank_files[1].exists()

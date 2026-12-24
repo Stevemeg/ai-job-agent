@@ -11,6 +11,7 @@ from typing import Any
 from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import JSONB
 
+from ..database import notes
 from ..database.db import APPLICATION_DONE_STATUSES, get_engine, init_db
 from .locations import LocationPolicy, job_eligibility
 from .titles import TitlePolicy
@@ -63,15 +64,6 @@ def enqueue_expiry(application_id: int, version: int, *, conn: Any,
         run_after=due, max_attempts=APPROVAL_EXPIRY_MAX_ATTEMPTS, conn=conn)
 
 
-def user_for_profile(profile: dict) -> int:
-    """The users row for this profile -- the same identity the tracker
-    uses (its email, else "local@user")."""
-    from ..database.tracker import get_or_create_user
-    init_db()
-    return get_or_create_user(profile.get("email") or "local@user",
-                              profile.get("name", ""))
-
-
 # --------------------------------------------------------------------------
 # triage
 # --------------------------------------------------------------------------
@@ -118,12 +110,15 @@ def triage(*, user_id: int, profile_hash: str, cache_key: str,
     Each candidate carries the posting its application will use
     (`posting`, None for the job's own location), the resulting
     `location` and `apply_link`, and `memory_effects` (the boosting
-    memories, or None). `stats`, if given, gets how many jobs over the
-    score gate each rule left out ({"location": n, "title": n,
-    "memory": n})."""
+    memories, or None). `stats`, if given, gets the whole sum: `considered`
+    jobs passed the score gate; each rule left out {"location": n,
+    "title": n, "memory": n} of them; `over_cap` passed every rule and are
+    over the cap. considered = location + title + memory + over_cap +
+    len(result)."""
     if stats is not None:
-        stats.update(location=0, title=0, memory=0)
-    if cap <= 0:
+        stats.update(considered=0, location=0, title=0, memory=0, over_cap=0)
+    cap = max(cap, 0)
+    if cap == 0 and stats is None:
         return []
     policy = policy or LocationPolicy()
     title_policy = title_policy or TitlePolicy()
@@ -137,6 +132,8 @@ def triage(*, user_id: int, profile_hash: str, cache_key: str,
         # (a *_prefer boost) and the exclusion counts cover every job.
         picked = []                       # (order key, SQL position, candidate)
         for position, r in enumerate(rows):
+            if stats is not None:
+                stats["considered"] += 1
             fit = job_eligibility(r["location"], r["postings"], policy)
             if not fit.eligible:
                 if stats is not None:
@@ -165,6 +162,8 @@ def triage(*, user_id: int, profile_hash: str, cache_key: str,
                 "location_match": fit.match, "posting": fit.posting,
                 "memory_effects": effects}))
     picked.sort(key=lambda p: (-p[0], p[1]))
+    if stats is not None:
+        stats["over_cap"] = max(len(picked) - cap, 0)
     return [c for _, _, c in picked[:cap]]
 
 
@@ -338,31 +337,82 @@ def persist(application_id: int, artifacts: dict[str, dict], *,
             conn.execute(_DRAFTED_EVENT, {
                 "user_id": app["user_id"], "job_id": app["job_id"],
                 "match_score": app["match_score"], "score_breakdown": breakdown,
-                "note": (f"Agent drafted a tailored resume and cover letter "
-                         f"(application #{application_id}"
-                         f"{', needs review' if needs_review else ''}); "
-                         "awaiting your approval, nothing was sent.")})
+                "note": notes.drafted(application_id, needs_review=needs_review)})
     return first
 
 
 # --------------------------------------------------------------------------
 # reads for the API
 # --------------------------------------------------------------------------
-_LIST = """
+# The latest decision of each application, and the last task that carries it
+# out (a retry is a new task). A finished task may have been pruned since.
+_LAST_DECISIONS = """
+    last_decision AS (
+        SELECT DISTINCT ON (application_id) id, application_id, decision, source,
+               application_version, decided_at
+        FROM approvals ORDER BY application_id, application_version DESC, id DESC),
+    decision_task AS (
+        SELECT DISTINCT ON (payload ->> 'approval_id') payload ->> 'approval_id' AS approval_id,
+               id AS task_id, status
+        FROM tasks WHERE kind = 'application_decision'
+        ORDER BY payload ->> 'approval_id', id DESC)
+"""
+# You said you applied for it. An older event is about something else: a job
+# can be on the tracker before the agent drafts for it.
+_APPLIED = ("e.user_id = a.user_id AND e.job_id = a.job_id AND e.event_type = 'applied' "
+            "AND e.created_at >= a.created_at")
+_REPORT = ("(SELECT r.report FROM application_artifacts r "
+           "WHERE r.application_id = a.id AND r.kind = '{kind}')")
+_LIST = f"""
+    WITH {_LAST_DECISIONS}
     SELECT a.id, a.user_id, a.job_id, a.status, a.match_score, a.profile_hash,
            a.cache_key, a.thread_id, a.error, a.needs_review, a.version,
            a.memory_effects, a.follow_up_due, a.created_at, a.updated_at,
            j.title, j.company, j.company_display,
            COALESCE(a.posting->>'location', j.location) AS location,
-           COALESCE(a.posting->>'apply_link', j.apply_link) AS apply_link
+           COALESCE(a.posting->>'apply_link', j.apply_link) AS apply_link,
+           d.decision, d.source AS decision_source, d.decided_at,
+           d.application_version AS decision_version, t.status AS decision_task,
+           (SELECT min(e.created_at) FROM events e WHERE {_APPLIED}) AS applied_at,
+           {_REPORT.format(kind="resume_docx")} AS resume_report,
+           {_REPORT.format(kind="cover_letter_docx")} AS letter_report
     FROM applications a JOIN canonical_jobs j ON j.id = a.job_id
+    LEFT JOIN last_decision d ON d.application_id = a.id
+    LEFT JOIN decision_task t ON t.approval_id = CAST(d.id AS TEXT)
+"""
+# What the inbox lists: being drafted, waiting for a decision, approved but
+# not applied for yet, or failed.
+_OPEN = f"""(
+    a.status IN ('queued', 'drafting', 'awaiting_approval', 'failed')
+    OR (a.status IN ('approved', 'ready_to_apply', 'email_drafted')
+        AND NOT EXISTS (SELECT 1 FROM events e WHERE {_APPLIED})))"""
+# Waiting for a person: a decision that is still being carried out, or that
+# failed halfway, has been made.
+_WAITING = """
+    SELECT COUNT(*) FROM applications a
+    WHERE a.status = 'awaiting_approval' AND NOT EXISTS (
+        SELECT 1 FROM approvals d
+        WHERE d.application_id = a.id AND d.application_version = a.version)
 """
 
 
 def _application(row) -> dict:
+    from .open_points import open_points
     out = _named(dict(row))
     out["match_score"] = None if row["match_score"] is None else float(row["match_score"])
+    out["open_points"] = len(open_points(out.pop("resume_report"), out.pop("letter_report")))
+    decision = {"decision": out.pop("decision"), "version": out.pop("decision_version"),
+                "source": out.pop("decision_source"), "decided_at": out.pop("decided_at")}
+    task = out.pop("decision_task")
+    decision["state"] = ("applying" if task in ("queued", "running") else
+                         "failed" if task == "dead" else "done")
+    out["last_decision"] = decision if decision["decision"] is not None else None
     return out
+
+
+def waiting_for_you(conn: Any) -> int:
+    """How many applications wait for a decision nobody has made yet."""
+    return int(conn.execute(text(_WAITING)).scalar())
 
 
 LIST_ORDERS = {
@@ -371,15 +421,19 @@ LIST_ORDERS = {
 }
 
 
-def list_applications(*, status: str | None = None, limit: int = 50,
+def list_applications(*, status: str | None = None, only_open: bool = False, limit: int = 50,
                       offset: int = 0, sort: str = "newest") -> list[dict]:
-    """Newest first, or best score first (sort="score")."""
+    """Newest first, or best score first (sort="score"). only_open: those
+    with something left to do (_OPEN)."""
     if sort not in LIST_ORDERS:
         raise ValueError(f"sort must be one of {', '.join(LIST_ORDERS)}")
-    sql, params = _LIST, {"limit": limit, "offset": offset}
+    where, params = [], {"limit": limit, "offset": offset}
     if status is not None:
-        sql += " WHERE a.status = :status"
+        where.append("a.status = :status")
         params["status"] = status
+    if only_open:
+        where.append(_OPEN)
+    sql = _LIST + (" WHERE " + " AND ".join(where) if where else "")
     sql += f" ORDER BY {LIST_ORDERS[sort]} LIMIT :limit OFFSET :offset"
     init_db()
     with get_engine().connect() as conn:
@@ -405,9 +459,54 @@ def get_artifacts(application_id: int) -> list[dict]:
 
 
 def application_task(application_id: int) -> dict | None:
+    """The latest task that drafts this application: the original one, or
+    the last retry (retry_application)."""
     from .. import taskqueue
     init_db()
     with get_engine().connect() as conn:
-        task_id = conn.execute(text("SELECT id FROM tasks WHERE idempotency_key = :k"),
-                               {"k": application_idempotency_key(application_id)}).scalar()
+        task_id = conn.execute(text(
+            "SELECT id FROM tasks WHERE idempotency_key = :k "
+            "OR idempotency_key LIKE :retries ORDER BY id DESC LIMIT 1"),
+            {"k": application_idempotency_key(application_id),
+             "retries": retry_idempotency_key(application_id, "%")}).scalar()
     return taskqueue.get_task(task_id) if task_id is not None else None
+
+
+# --------------------------------------------------------------------------
+# re-driving a draft that failed
+# --------------------------------------------------------------------------
+class NotFailed(RuntimeError):
+    """retry_application() on an application that did not fail."""
+
+
+def retry_idempotency_key(application_id: int, n: int | str) -> str:
+    return f"{application_idempotency_key(application_id)}:retry:{n}"
+
+
+def retry_application(application_id: int) -> dict:
+    """Queue one more "application" task for a `failed` application: its
+    graph resumes at the step that failed (checkpoint.run_thread), so a
+    finished LLM call is not repeated. The status becomes `queued` in the
+    same transaction and the row is locked first, so of two retries at once
+    the second finds nothing failed. Raises ApplicationNotFound or
+    NotFailed."""
+    from .. import taskqueue
+    init_db()
+    with get_engine().begin() as conn:
+        app = conn.execute(_LOCK_APPLICATION, {"id": application_id}).mappings().first()
+        if app is None:
+            raise ApplicationNotFound(f"No application {application_id}.")
+        if app["status"] != "failed":
+            raise NotFailed(f"Only a failed application can be retried; application "
+                            f"{application_id} is {app['status']}.")
+        n = 1 + conn.execute(text(
+            "SELECT COALESCE(MAX(CAST(payload ->> 'retry' AS INTEGER)), 0) FROM tasks "
+            "WHERE kind = :kind AND payload ->> 'application_id' = :id"),
+            {"kind": APPLICATION_KIND, "id": str(application_id)}).scalar()
+        conn.execute(text("UPDATE applications SET status = 'queued', error = NULL, "
+                          "updated_at = now() WHERE id = :id"), {"id": application_id})
+        task_id = taskqueue.enqueue(
+            APPLICATION_KIND, {"application_id": application_id, "retry": n},
+            idempotency_key=retry_idempotency_key(application_id, n),
+            max_attempts=APPLICATION_MAX_ATTEMPTS, conn=conn)
+    return {"application_id": application_id, "task_id": task_id, "retry": n}

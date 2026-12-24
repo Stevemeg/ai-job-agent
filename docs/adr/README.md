@@ -3,6 +3,7 @@
 | ADR | Title | Status | Date |
 |---|---|---|---|
 | [ADR-001](ADR-001-v2-always-on-architecture.md) | v2 "Always-On Agent" architecture | Accepted | 2026-11-22 |
+| [ADR-002](ADR-002-web-frontend.md) | v2.1 web frontend: React SPA, login and sessions, live updates | Accepted | 2026-12-22 |
 
 ADR-001 has one addendum per phase that changed or refined it:
 
@@ -14,5 +15,5 @@ ADR-001 has one addendum per phase that changed or refined it:
 | [Phase 7: rate limits and the claim verifier](ADR-001-v2-always-on-architecture.md#addendum-phase-7-rate-limits-and-the-claim-verifier) | A rate limit defers, not fails; a shared token bucket in Postgres; the model checks claims and code checks the model; names are not keys |
 | [Phase 8: running unattended](ADR-001-v2-always-on-architecture.md#addendum-phase-8-running-unattended) | Heartbeats, readiness, logs and metrics in Postgres; a budget is a deferral; retention keeps what can be resumed; re-driving a decision; no exposure by accident |
 
-New decisions that change the architecture get a new ADR (`ADR-002-...`);
-refinements of ADR-001's design get an addendum there.
+New decisions that change the architecture get a new ADR (`ADR-003-...`);
+refinements of an existing ADR's design get an addendum there.

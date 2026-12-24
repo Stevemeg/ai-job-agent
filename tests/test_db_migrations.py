@@ -1,6 +1,7 @@
 """Migrations must upgrade a database created by an OLDER schema.sql in
 place, idempotently, without losing rows. Each test runs in a throwaway
 schema (see the ``pg`` fixture in conftest.py)."""
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -135,7 +136,8 @@ SELECT c.conrelid::regclass::text, c.conname, pg_get_constraintdef(c.oid)
 FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid
 WHERE t.relnamespace = current_schema()::regnamespace
   AND (t.relname IN ('tasks', 'job_scores', 'applications', 'application_artifacts',
-                     'approvals', 'application_actions', 'agent_memories')
+                     'approvals', 'application_actions', 'agent_memories',
+                     'auth_credentials', 'auth_sessions', 'login_throttle')
        OR c.conname = 'events_source_check')
 ORDER BY 1, 2
 """
@@ -180,8 +182,9 @@ def test_schema_sql_and_orm_models_stay_in_sync(pg, monkeypatch):
 
     with pg.begin() as conn:
         conn.execute(text(
-            "DROP TABLE llm_usage, process_heartbeats, llm_rate_limits, agent_memories, application_actions, approvals, "
-            "application_artifacts, applications, job_scores, events, canonical_jobs, "
+            "DROP TABLE auth_credentials, auth_sessions, login_throttle, "
+            "llm_usage, process_heartbeats, llm_rate_limits, agent_memories, application_actions, approvals, "
+            "application_artifacts, applications, rankings, job_scores, events, canonical_jobs, "
             "users, tasks"))
     monkeypatch.setattr(db, "_initialized", False)
     db.init_db()
@@ -301,6 +304,20 @@ def test_rerunning_migrations_never_rewrites_the_events_check(
     assert _event_check_oid(pg) == first
 
 
+def test_a_new_process_locks_no_table_of_a_current_database(pg, monkeypatch):
+    """Every process migrates when it starts, and the health checks of the
+    worker and the scheduler start one every 30 seconds. ALTER TABLE ... IF
+    NOT EXISTS locks the table with nothing to add, too, so a request or a
+    task that used two tables at that moment was ended as a deadlock."""
+    db.init_db()
+    tables = ", ".join(table.name for table in db.Base.metadata.sorted_tables)
+    monkeypatch.setattr(db, "_initialized", False)
+    with ThreadPoolExecutor(1) as pool:
+        with pg.begin() as at_work:
+            at_work.execute(text(f"LOCK TABLE {tables} IN ROW EXCLUSIVE MODE"))
+            pool.submit(db.init_db).result(timeout=10)
+
+
 def test_migrations_take_the_advisory_lock(pg, monkeypatch):
     """A second migrator blocks on pg_advisory_xact_lock while the first
     holds it (no interleaved DDL), then completes once it is released."""
@@ -388,6 +405,31 @@ def test_phase2_database_gains_job_scores_idempotently(pg, monkeypatch):
         conn.execute(text("DELETE FROM canonical_jobs"))
     with pg.connect() as conn:
         assert conn.execute(text("SELECT count(*) FROM job_scores")).scalar() == 0
+
+
+def test_a_v2_database_adopts_its_newest_scores_as_the_latest_ranking_once(pg, monkeypatch):
+    monkeypatch.setattr(db, "_initialized", False)
+    db.init_db()
+
+    def rankings():
+        with pg.connect() as conn:
+            return [tuple(r) for r in conn.execute(text(
+                "SELECT profile_hash, cache_key FROM rankings"))]
+    assert rankings() == []                                  # nothing scored: nothing adopted
+    with pg.begin() as conn:
+        conn.execute(text("INSERT INTO canonical_jobs (id, company, title, normalized_title) "
+                          "VALUES (1, 'acme', 'AI Engineer', 'ai engineer')"))
+        for p, age in (("old", 9), ("newest", 1), ("older", 5)):
+            conn.execute(text(
+                "INSERT INTO job_scores (job_id, profile_hash, cache_key, content_hash, passed, "
+                "scored_at) VALUES (1, :p, 'k', 'c', false, now() - make_interval(days => :a))"),
+                {"p": p, "a": age})
+    _run_init_twice(monkeypatch)
+    assert rankings() == []        # the table was there: these belong to an unfinished ranking
+    with pg.begin() as conn:
+        conn.execute(text("DROP TABLE rankings"))            # as v2.0.0 left it
+    _run_init_twice(monkeypatch)
+    assert rankings() == [("newest", "k")]
 
 
 # job_scores exactly as Phase 3 first shipped it: keyed on the bare

@@ -102,14 +102,8 @@ def test_a_jd_term_still_sets_needs_review():
 
 
 def test_the_inbox_lists_jd_terms_apart():
-    pytest.importorskip("streamlit")
-    from backend.ui.views import inbox
+    from backend.agent.open_points import open_points
     review = cover_letter.letter_review(LETTER, PROFILE, JOB)
-    artifacts = {"cover_letter_docx": {"report": {"ok": False, "paragraphs": review}}}
-    assert inbox.flag_lines(artifacts, None) == [
-        "Cover letter, paragraph 2: unverified Kubernetes, 40"]
-    assert inbox.jd_term_lines(artifacts) == ["Cover letter, paragraph 2: Gitaly"]
-    only_jd = {"cover_letter_docx": {"report": {"paragraphs": [
-        {"paragraph": 3, "flags": ["Gitaly"], "categories": {"Gitaly": "jd_term"}}]}}}
-    assert inbox.flag_lines(only_jd, None) == []
-    assert inbox.jd_term_lines(only_jd) == ["Cover letter, paragraph 3: Gitaly"]
+    points = open_points(None, {"ok": False, "paragraphs": review})
+    assert [(p["kind"], p["text"], p["paragraph"]) for p in points] == [
+        ("flag", "Kubernetes", 2), ("flag", "40", 2), ("posting_name", "Gitaly", 2)]

@@ -14,34 +14,23 @@ into a score). See backend/agent/memory.py.
 - DELETE /v1/memories/{id}  remove it (204). A learned one can be learned
          again from the same decisions: deactivate it to stop that
 
-Mutating endpoints need "Authorization: Bearer <API_TOKEN>" when
-API_TOKEN is set. Every endpoint needs the database (503 without it).
+Every endpoint needs the database (503 without it).
 """
 from __future__ import annotations
 
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, HTTPException, Query, Response
 
-from ..auth import require_token
-from ..deps import load_profile
+from ..deps import owner_or_503
+from ..problems import problems
 from ..schemas import MemoryCreate, MemoryRecord, MemoryUpdate
 
-router = APIRouter(prefix="/memories", tags=["memory"])
+router = APIRouter(prefix="/memories", tags=["memory"], responses=problems(404, 503))
 
 
 def _user_id() -> int:
-    # DB imports deferred: the API boots (and other routes work) without
-    # Postgres; only these endpoints need it.
-    try:
-        from ...database.db import init_db
-        from ...database.tracker import get_or_create_user
-        init_db()
-    except Exception as exc:                                # noqa: BLE001
-        raise HTTPException(503, f"Memory database unavailable ({exc.__class__.__name__}). "
-                                 "Set DATABASE_URL or DB_HOST.")
-    profile = load_profile()
-    return get_or_create_user(profile.get("email") or "local@user", profile.get("name", ""))
+    return owner_or_503("Memory")
 
 
 def _fail(exc) -> HTTPException:
@@ -56,34 +45,37 @@ def list_memories(kind: Optional[str] = Query(None),
     from ...database.db import MEMORY_KINDS
     if kind is not None and kind not in MEMORY_KINDS:
         raise HTTPException(422, f"kind must be one of {', '.join(MEMORY_KINDS)}")
-    return memory.list_memories(_user_id(), kind=kind, active=active, provenance=provenance)
+    return memory.with_names(memory.list_memories(_user_id(), kind=kind, active=active,
+                                                  provenance=provenance))
 
 
 @router.post("", response_model=MemoryRecord, status_code=201,
-             dependencies=[Depends(require_token)])
+             responses=problems(409))
 def create_memory(body: MemoryCreate):
     from ...agent import memory
     user_id = _user_id()
     try:
-        return memory.create_stated(user_id, kind=body.kind, value=body.value,
+        made = memory.create_stated(user_id, kind=body.kind, value=body.value,
                                     weight=body.weight, via="api")
     except memory.MemoryRequestError as exc:
         raise _fail(exc)
+    return memory.with_names([made])[0]
 
 
 @router.patch("/{memory_id}", response_model=MemoryRecord,
-              dependencies=[Depends(require_token)])
+              responses=problems(409))
 def update_memory(memory_id: int, body: MemoryUpdate):
     from ...agent import memory
     user_id = _user_id()
     try:
-        return memory.update(user_id, memory_id, value=body.value, weight=body.weight,
-                             active=body.active)
+        changed = memory.update(user_id, memory_id, value=body.value, weight=body.weight,
+                                active=body.active)
     except memory.MemoryRequestError as exc:
         raise _fail(exc)
+    return memory.with_names([changed])[0]
 
 
-@router.delete("/{memory_id}", status_code=204, dependencies=[Depends(require_token)])
+@router.delete("/{memory_id}", status_code=204)
 def delete_memory(memory_id: int):
     from ...agent import memory
     if not memory.delete(_user_id(), memory_id):

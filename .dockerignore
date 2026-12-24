@@ -11,6 +11,9 @@ __pycache__/
 data/
 uploads/
 
+# Has an image of its own (frontend/Dockerfile)
+frontend/
+
 # Host-side only
 backend/resume_engine/node_modules/
 

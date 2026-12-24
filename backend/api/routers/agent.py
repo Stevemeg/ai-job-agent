@@ -11,7 +11,8 @@ for the person to apply with.
 - GET /v1/agent/runs/latest: the latest run's state, and once done, its
   result (what was triaged and dispatched).
 - GET /v1/applications: the applications, newest first (?status= filters;
-  ?status=awaiting_approval is best score first; ?sort=score|newest).
+  ?status=awaiting_approval is best score first; ?sort=score|newest;
+  ?open=true is what the inbox lists).
 - GET /v1/applications/{id}: status, score, validator reports, artifacts,
   and (Phase 5) why it matched, the documents' text, the packet, the
   actions taken and every decision.
@@ -21,13 +22,12 @@ for the person to apply with.
   (or that version was already decided); 422 for an edit the validator
   flags unless acknowledge_flags=true. Applied by the worker.
 
+- POST /v1/applications/{id}/applied: you applied yourself. Logged as the
+  tracker does, with the same follow-up.
 - POST /v1/applications/{id}/decision/retry (202, Phase 8): re-drive the
   latest decision when its task died after the decision was applied (the
   error is on the application); it resumes where it stopped, exactly once.
   409 when nothing failed or it is being applied right now.
-
-Mutating endpoints need "Authorization: Bearer <API_TOKEN>" when API_TOKEN
-is set (backend/api/auth.py).
 """
 from __future__ import annotations
 
@@ -35,13 +35,17 @@ import json
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, HTTPException, Query
+from fastapi.responses import FileResponse, JSONResponse
 
 from ...services import ranking
-from ..auth import require_token
-from ..schemas import (AgentRunStatus, ApplicationDetail, ApplicationSummary,
-                       DecisionAccepted, DecisionRequest)
+from ..deps import needs_database
+from ..links import with_safe_links
+from ..problems import ProblemError, problems
+from ..schemas import (AgentRunStatus, AppliedNote, ApplicationApplied, ApplicationDetail,
+                       ApplicationPacket, ApplicationRetried,
+                       ApplicationSummary, DecisionAccepted, DecisionRequest,
+                       FailedDecision, FollowUpDue)
 
 router = APIRouter(tags=["agent"])
 
@@ -69,7 +73,7 @@ def _db_unavailable(exc: Exception) -> HTTPException:
 # ---- runs -------------------------------------------------------------------------
 
 @router.post("/agent/runs", response_model=AgentRunStatus, status_code=202,
-             dependencies=[Depends(require_token)])
+             responses=problems(409, 503))
 def start_agent_run():
     _require_queue()
     if ranking.load_profile_if_present() is None:
@@ -89,8 +93,9 @@ def start_agent_run():
     return run_graph.agent_run_status(task)
 
 
-@router.get("/agent/runs/latest", response_model=AgentRunStatus)
-def latest_agent_run():
+@router.get("/agent/runs/latest", response_model=AgentRunStatus,
+            responses=problems(503))
+def get_latest_agent_run():
     _require_queue()
     from sqlalchemy.exc import SQLAlchemyError
     from ...agent import run_graph
@@ -108,6 +113,7 @@ def _download_url(application_id: int, kind: str) -> str:
 
 def _detail(app: dict) -> dict:
     from ...agent import store
+    from ...agent.open_points import open_points
     from ...services.task_status import describe
     artifacts = []
     reports = {}
@@ -132,18 +138,27 @@ def _detail(app: dict) -> dict:
     if "cover_letter_txt" in reports or "cover_letter_docx" in reports:
         validator["cover_letter"] = reports.get("cover_letter_docx",
                                                 reports.get("cover_letter_txt"))
-    from ...agent import decisions
+    from ...agent import decisions, followups
     packet = None
     packet_artifact = next((a for a in rows if a["kind"] == "packet"), None)
     if packet_artifact is not None:
         try:
-            packet = json.loads(Path(packet_artifact["path"]).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            packet = None                  # the file is gone; the artifact row says so
+            packet = ApplicationPacket.model_validate(with_safe_links(json.loads(
+                Path(packet_artifact["path"]).read_text(encoding="utf-8"))))
+        except (OSError, ValueError):      # (a ValidationError is a ValueError)
+            packet = None                  # the file is gone or isn't a packet
+    documents = _documents(app["id"])
+    points = open_points(reports.get("resume_docx"), reports.get("cover_letter_docx"))
+    titles = [p["title"] for p in (documents or {}).get("resume_projects") or []]
+    for point in points:                   # an edited project's report has its title only
+        if point["project_title"] in titles:
+            point["project"] = titles.index(point["project_title"]) + 1
     return {**app, "artifacts": artifacts, "validator": validator, "task": task_info,
+            "points": points, "open_points": len(points),
             "match": decisions.explanation(app) or None,
-            "documents": _documents(app["id"]), "packet": packet,
+            "documents": documents, "packet": packet,
             "actions": decisions.list_actions(app["id"]),
+            "follow_up_days": followups._follow_up_days(),
             "approvals": decisions.list_approvals(app["id"])}
 
 
@@ -157,8 +172,12 @@ def _documents(application_id: int) -> dict | None:
         return None
 
 
-@router.get("/applications", response_model=list[ApplicationSummary])
+@router.get("/applications", response_model=list[ApplicationSummary],
+            responses=problems(503))
 def list_applications(status: Optional[str] = Query(None),
+                      only_open: bool = Query(False, alias="open", description=(
+                          "Only those with something left to do: being drafted, waiting for "
+                          "a decision, approved but not applied for yet, or failed.")),
                       limit: int = Query(50, ge=1, le=500),
                       offset: int = Query(0, ge=0),
                       sort: Optional[str] = Query(None, pattern="^(score|newest)$")):
@@ -171,13 +190,14 @@ def list_applications(status: Optional[str] = Query(None),
     # The inbox (awaiting approval) is best-first; everything else newest-first.
     sort = sort or ("score" if status == "awaiting_approval" else "newest")
     try:
-        return store.list_applications(status=status, limit=limit, offset=offset,
-                                       sort=sort)
+        return store.list_applications(status=status, only_open=only_open, limit=limit,
+                                       offset=offset, sort=sort)
     except SQLAlchemyError as exc:
         raise _db_unavailable(exc)
 
 
-@router.get("/applications/{application_id}", response_model=ApplicationDetail)
+@router.get("/applications/{application_id}", response_model=ApplicationDetail,
+            responses=problems(404, 503))
 def get_application(application_id: int):
     _require_queue()
     from sqlalchemy.exc import SQLAlchemyError
@@ -191,7 +211,11 @@ def get_application(application_id: int):
         raise _db_unavailable(exc)
 
 
-@router.get("/applications/{application_id}/artifacts/{kind}")
+@router.get("/applications/{application_id}/artifacts/{kind}",
+            response_class=FileResponse,
+            responses={200: {"content": {
+                media_type.split(";")[0]: {"schema": {"type": "string", "format": "binary"}}
+                for media_type in MEDIA_TYPES.values()}}, **problems(404, 503)})
 def download_artifact(application_id: int, kind: str):
     _require_queue()
     from sqlalchemy.exc import SQLAlchemyError
@@ -213,15 +237,60 @@ def download_artifact(application_id: int, kind: str):
     if not path.is_file():
         raise HTTPException(404, f"The {kind} file for application {application_id} "
                                  "is no longer on disk.")
+    if kind == "packet":
+        # The one file with a link in it: the same rule as for a response. A
+        # packet with a bad link is not the stored file, so it has no SHA-256.
+        try:
+            packet = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError:
+            packet = None
+        if with_safe_links(packet) != packet:
+            return JSONResponse(with_safe_links(packet), headers={
+                "Content-Disposition":
+                    f'attachment; filename="application-{application_id}-{path.name}"'})
     return FileResponse(path, media_type=MEDIA_TYPES.get(path.suffix.lower(),
                                                          "application/octet-stream"),
                         filename=f"application-{application_id}-{path.name}",
                         headers={"X-Artifact-SHA256": artifact["sha256"]})
 
 
+@router.post("/applications/{application_id}/retry", response_model=ApplicationRetried,
+             status_code=202, responses=problems(404, 409, 503))
+def retry_application(application_id: int):
+    """Draft again after a failure, from the last checkpoint: LLM calls that
+    finished are not repeated. 409 unless the application is `failed` (a
+    failed decision has its own retry)."""
+    from ...agent import store
+    with needs_database("Applications are kept in the database"):
+        try:
+            return store.retry_application(application_id)
+        except store.ApplicationNotFound as exc:
+            raise HTTPException(404, str(exc)) from None
+        except store.NotFailed as exc:
+            raise HTTPException(409, str(exc)) from None
+
+
+@router.get("/decisions/failed", response_model=list[FailedDecision], responses=problems(503))
+def list_failed_decisions(limit: int = Query(50, ge=1, le=500)):
+    """Decisions that could not be carried out, newest first: retry one with
+    POST /v1/applications/{application_id}/decision/retry."""
+    from ...agent import decisions
+    with needs_database("Decisions are kept in the database"):
+        return decisions.failed_decisions(limit)
+
+
+@router.get("/follow-ups/due", response_model=list[FollowUpDue], responses=problems(503))
+def list_follow_ups_due():
+    """Applications sent AGENT_FOLLOW_UP_DAYS ago without a logged reply,
+    oldest first, with the follow-up email's draft if there is one."""
+    from ...agent import followups
+    with needs_database("Follow-ups are kept in the database"):
+        return followups.list_follow_ups_due()
+
+
 @router.post("/applications/{application_id}/decision", response_model=DecisionAccepted,
-             status_code=202, dependencies=[Depends(require_token)])
-def decide(application_id: int, body: DecisionRequest):
+             status_code=202, responses=problems(404, 409, 422, 503))
+def decide_application(application_id: int, body: DecisionRequest):
     """Record a decision on the version you reviewed and queue the worker
     task that applies it (one transaction). Nothing is sent or submitted:
     approve prepares the packet (and at most a Gmail draft)."""
@@ -236,16 +305,34 @@ def decide(application_id: int, body: DecisionRequest):
             reason=body.reason, edits=body.edits,
             acknowledge_flags=body.acknowledge_flags)
     except decisions.FlaggedEdit as exc:
-        raise HTTPException(422, {"message": str(exc), "flags": exc.flags})
+        raise ProblemError(422, str(exc), flags=exc.flags)
     except decisions.DecisionError as exc:
         raise HTTPException(exc.status_code, str(exc))
     except (CorpusUnavailable, SQLAlchemyError) as exc:
         raise _db_unavailable(exc)
 
 
+@router.post("/applications/{application_id}/applied", response_model=ApplicationApplied,
+             responses=problems(404, 409, 503))
+def mark_applied(application_id: int, body: Optional[AppliedNote] = None):
+    """You applied for this job yourself, with these files. Logged as the
+    tracker logs it (POST /v1/tracker/events with `applied`), with the version
+    of the files and your note, so the same follow-up is due
+    AGENT_FOLLOW_UP_DAYS later. Saying it again changes
+    nothing. 409 unless the application was approved."""
+    from ...agent import followups, store
+    with needs_database("Applications are kept in the database"):
+        try:
+            return followups.mark_applied(application_id, (body and body.note) or None)
+        except store.ApplicationNotFound as exc:
+            raise HTTPException(404, str(exc)) from None
+        except followups.NotApplicable as exc:
+            raise HTTPException(409, str(exc)) from None
+
+
 @router.post("/applications/{application_id}/decision/retry",
              response_model=DecisionAccepted, status_code=202,
-             dependencies=[Depends(require_token)])
+             responses=problems(404, 409, 503))
 def retry_decision(application_id: int):
     """Re-drive the latest decision of an application whose decision task
     died after the decision was applied (e.g. Gmail was down while the

@@ -92,12 +92,6 @@ def test_a_spent_budget_defers_the_application_to_tomorrow_and_it_resumes(agent_
     assert (status["budget"], status["used_today"], status["exhausted"],
             status["waiting_tasks"]) == (5000, 5000, True, 1)
     assert health.readiness()[1]["checks"]["llm_budget"]["waiting_tasks"] == 1
-    from backend.ui.views.inbox_lines import budget_line
-    assert budget_line(status) == (
-        "LLM budget today: 5,000 of 5,000 tokens used (resets at midnight, "
-        "Asia/Kolkata). The budget is spent: 1 task waits for tomorrow's budget and "
-        "resumes where it stopped.")
-    assert budget_line({**status, "budget": None}) is None
 
     # A second budget deferral is never capped like rate limits are.
     monkeypatch.setenv("RATE_LIMIT_MAX_WAIT_S", "1")

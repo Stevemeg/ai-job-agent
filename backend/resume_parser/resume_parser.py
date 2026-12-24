@@ -1,4 +1,4 @@
-import fitz
+import pymupdf
 
 from .text_cleaner import clean_resume_text
 
@@ -30,7 +30,7 @@ def extract_text_from_pdf(pdf_path):
     full_text = ""
 
     try:
-        doc = fitz.open(pdf_path)
+        doc = pymupdf.open(pdf_path)
 
         for page in doc:
 
@@ -59,7 +59,7 @@ def extract_links_from_pdf(pdf_path):
     links = []
 
     try:
-        doc = fitz.open(pdf_path)
+        doc = pymupdf.open(pdf_path)
 
         for page in doc:
 

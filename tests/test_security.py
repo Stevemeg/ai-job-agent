@@ -225,12 +225,86 @@ def test_a_direct_uvicorn_run_on_0000_fails_at_startup(monkeypatch):
         assert c.get("/healthz").status_code == 200
 
 
-def test_compose_requires_the_token_and_binds_loopback():
+def test_compose_accepts_a_password_instead_of_the_token_and_binds_loopback():
+    """The token is optional; the launcher refuses when neither is there."""
     yaml = pytest.importorskip("yaml")
     compose = Path(__file__).resolve().parents[1] / "docker-compose.yml"
     services = yaml.safe_load(compose.read_text(encoding="utf-8"))["services"]
-    assert services["api"]["environment"]["API_TOKEN"].startswith("${API_TOKEN:?")
+    assert services["api"]["environment"]["API_TOKEN"] == "${API_TOKEN:-}"
     assert services["api"]["command"].startswith("python -m backend.api ")
     for name, service in services.items():
         for port in service.get("ports") or []:
             assert port.startswith("127.0.0.1:"), (name, port)
+
+
+def test_compose_trusts_only_caddys_fixed_address_and_keeps_it_from_the_database():
+    yaml = pytest.importorskip("yaml")
+    compose = Path(__file__).resolve().parents[1] / "docker-compose.yml"
+    services = yaml.safe_load(compose.read_text(encoding="utf-8"))["services"]
+    address = services["web"]["networks"]["edge"]["ipv4_address"]
+    assert services["api"]["environment"]["TRUSTED_PROXIES"] == f"${{TRUSTED_PROXIES:-{address}}}"
+    assert list(services["web"]["networks"]) == ["edge"]
+    assert [name for name, service in services.items()
+            if "edge" in (service.get("networks") or [])] == ["api", "web"]
+
+
+def test_compose_gives_the_api_and_the_worker_the_same_shared_settings():
+    """The API shows what the worker acts on (locations, the token budget),
+    and the worker deletes the sessions the API considers expired."""
+    yaml = pytest.importorskip("yaml")
+    compose = Path(__file__).resolve().parents[1] / "docker-compose.yml"
+    services = yaml.safe_load(compose.read_text(encoding="utf-8"))["services"]
+    api, worker = services["api"]["environment"], services["worker"]["environment"]
+    for name in ("AGENT_LOCATIONS", "AGENT_ACCEPT_GLOBAL_REMOTE", "AGENT_DAILY_TOKEN_BUDGET",
+                 "AGENT_FOLLOW_UP_DAYS", "SESSION_IDLE_HOURS", "SESSION_MAX_DAYS"):
+        assert api[name] == worker[name], name
+
+
+# ---- the login ----------------------------------------------------------------------------
+def test_session_ids_csrf_tokens_password_hashes_and_password_fields_are_masked():
+    from backend.auth import sessions
+    session_id = sessions.ID_PREFIX + "A" * 43
+    csrf = sessions.csrf_token(session_id)
+    argon = "$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$aGFzaGhhc2hoYXNo"
+    out = logs.redact(f"cookie aja_session={session_id}; X-CSRF-Token: {csrf}; {argon}; "
+                      '{"password": "correct horse \\" battery", "next": "/jobs"} '
+                      "{'password': 'correct horse battery'}")
+    for leaked in (session_id, "AAAA", csrf[4:], "aGFzaGhh", "horse", "battery"):
+        assert leaked not in out, leaked
+    assert '"next": "/jobs"' in out
+
+
+@pytest.mark.db
+def test_logins_never_log_the_password_the_session_or_the_csrf_token(captured, browser):
+    """Every way a login can go, with SQLAlchemy logging its statements and
+    parameters, and with uvicorn-style and careless request logging."""
+    from conftest import TEST_PASSWORD, log_in
+    for name in ("sqlalchemy.engine", "sqlalchemy.pool"):
+        logging.getLogger(name).setLevel(logging.DEBUG)
+    try:
+        c = browser()
+        wrong = "hunter2-hunter2-hunter2"
+        assert log_in(c, wrong).status_code == 401
+        malformed = c.post("/v1/auth/login", content=b'{"password": "' + wrong.encode())
+        assert malformed.status_code == 422
+        r = log_in(c)
+        assert r.status_code == 200
+        session_id, csrf = c.cookies["aja_session"], r.json()["csrf_token"]
+        logging.getLogger("backend.api").warning("request headers: %s", dict(r.request.headers))
+        logging.getLogger("backend.api").warning("request body: %s", r.request.content.decode())
+        assert c.get("/v1/auth/session").status_code == 200
+        c.headers["X-CSRF-Token"] = csrf + "x"
+        refused = c.post("/v1/auth/logout")
+        assert refused.status_code == 403
+        logging.getLogger("backend.api").warning("request headers: %s",
+                                                 dict(refused.request.headers))
+        c.headers["X-CSRF-Token"] = csrf
+        assert c.post("/v1/auth/logout").status_code == 204
+    finally:
+        for name in ("sqlalchemy.engine", "sqlalchemy.pool"):
+            logging.getLogger(name).setLevel(logging.NOTSET)
+    output = captured()
+    _assert_clean(output)
+    assert "auth_sessions" in output and "login failed from 203.0.113.7" in output
+    for secret in (TEST_PASSWORD, wrong, session_id, csrf, "$argon2id$v="):
+        assert secret not in output, secret[:12]

@@ -3,8 +3,9 @@
 ## Layered Architecture
 
 ```
-Presentation   backend/ui/          Streamlit router + views + theme
+Presentation   frontend/            the web app (React), on the API alone
                backend/api/         FastAPI /v1 (routers hold no logic)
+               backend/ui/          Streamlit: the demo without a database
 Domain         backend/analysis/    career intelligence (pure functions)
                backend/matching_engine/
                backend/resume_parser/

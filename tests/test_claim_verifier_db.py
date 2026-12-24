@@ -30,7 +30,7 @@ def _draft(env, monkeypatch):
         a["kind"]: a for a in store.get_artifacts(app_id)}
 
 
-def test_an_unsupported_claim_means_needs_review_and_is_stored(agent_env, monkeypatch):
+def test_an_unsupported_claim_means_needs_review_and_is_stored(agent_env, monkeypatch, api_client):
     agent_env.llm.on("verify_letter_claims", lambda prompt, answer: UNSUPPORTED)
     app_id, app, artifacts = _draft(agent_env, monkeypatch)
     assert (app["status"], app["needs_review"]) == ("awaiting_approval", True)
@@ -46,12 +46,13 @@ def test_an_unsupported_claim_means_needs_review_and_is_stored(agent_env, monkey
         "verify_letter_claims")}
     assert calls == dict.fromkeys(calls, 1)                           # one call per node
 
-    from fastapi.testclient import TestClient
-    from backend.api.app import app as api_app
-    detail = TestClient(api_app).get(f"/v1/applications/{app_id}").json()
+    detail = api_client().get(f"/v1/applications/{app_id}").json()
     assert detail["needs_review"] is True
     assert detail["validator"]["cover_letter"]["claims"] == letter["claims"]
     assert detail["documents"]["claims"]["cover_letter"] == letter["claims"]
+    # The response models drop and rename nothing: every report is as stored.
+    assert {a["kind"]: a["report"] for a in detail["artifacts"]} == {
+        kind: a["report"] for kind, a in artifacts.items()}
 
 
 def test_the_guard_turns_a_fake_quote_into_unsupported(agent_env, monkeypatch):

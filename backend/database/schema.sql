@@ -1,4 +1,4 @@
--- Schema: users, canonical_jobs, events, tasks, job_scores, applications,
+-- Schema: users, canonical_jobs, events, tasks, job_scores, rankings, applications,
 -- application_artifacts, approvals, application_actions, agent_memories.
 --
 -- WHY canonical_jobs exists as a real table (not just JSON):
@@ -13,8 +13,14 @@ CREATE TABLE IF NOT EXISTS users (
     id              SERIAL PRIMARY KEY,
     email           TEXT NOT NULL UNIQUE,
     display_name    TEXT,
-    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    -- The app has one user: the row marked here, whatever its email says
+    -- (backend/database/owner.py). Databases from before v3 get the column
+    -- from db.py:_run_migrations(), and their row when it is first needed.
+    is_owner        BOOLEAN NOT NULL DEFAULT false
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_users_owner ON users (is_owner) WHERE is_owner;
 
 CREATE TABLE IF NOT EXISTS canonical_jobs (
     id                  SERIAL PRIMARY KEY,
@@ -64,6 +70,9 @@ CREATE TABLE IF NOT EXISTS events (
                         'interview',    -- got an interview (manual)
                         'rejected',     -- rejected (manual)
                         'offer',        -- received an offer (manual)
+                        -- v3: you wrote to them after applying (manual). It ends
+                        -- the reminder; never a status, a label or a lesson.
+                        'followed_up',
                         -- v2 agent decisions (ADR-001): auto-logged when the
                         -- approval gate resolves, never entered by hand.
                         -- Existing databases get these via the constraint
@@ -94,12 +103,18 @@ CREATE TABLE IF NOT EXISTS events (
     source          TEXT CONSTRAINT events_source_check
                         CHECK (source IN ('user', 'expiry', 'agent')),
 
+    -- The Idempotency-Key of the request that logged it (v3), if it had one:
+    -- repeating that request logs nothing more.
+    idempotency_key TEXT,
+
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE INDEX IF NOT EXISTS idx_events_user_id ON events (user_id);
 CREATE INDEX IF NOT EXISTS idx_events_job_id ON events (job_id);
 CREATE INDEX IF NOT EXISTS idx_events_event_type ON events (event_type);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_events_idempotency_key
+    ON events (user_id, idempotency_key) WHERE idempotency_key IS NOT NULL;
 
 -- v2 durable task queue (ADR-001 §2), written and claimed by
 -- backend/taskqueue (SELECT ... FOR UPDATE SKIP LOCKED) and run by the worker
@@ -165,6 +180,17 @@ CREATE TABLE IF NOT EXISTS job_scores (
 -- Every rank execution reads all rows of one (profile, cache key).
 CREATE INDEX IF NOT EXISTS idx_job_scores_profile_formula
     ON job_scores (profile_hash, cache_key);
+
+-- v2.1: one row per completed ranking, so that scores of a run still going
+-- are never taken for a whole one. GET /v1/jobs shows the current profile's
+-- ranking, else the latest. Existing databases get it from init_db(), with
+-- the newest scores adopted as the latest ranking.
+CREATE TABLE IF NOT EXISTS rankings (
+    profile_hash        TEXT NOT NULL,
+    cache_key           TEXT NOT NULL,
+    ranked_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (profile_hash, cache_key)
+);
 
 -- v2 agent (Phase 4, backend/agent): one row per job the agent triaged for
 -- a user and drafts a tailored resume + cover letter for. The run graph's
@@ -357,6 +383,96 @@ CREATE TABLE IF NOT EXISTS llm_usage (
 );
 
 CREATE INDEX IF NOT EXISTS idx_llm_usage_created_at ON llm_usage (created_at);
+
+-- The web app's login (ADR-002 section 4; backend/auth). Unrelated to
+-- `users`, which holds your data and no password. Existing databases get
+-- these tables from db.py:init_db() (create_all).
+CREATE TABLE IF NOT EXISTS auth_credentials (
+    id              INTEGER PRIMARY KEY CONSTRAINT auth_credentials_id_check CHECK (id = 1),
+    password_hash   TEXT NOT NULL,                     -- argon2id
+    changed_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Only the session id's SHA-256 is stored. Idle and absolute expiry are
+-- computed from the two timestamps when a session is read.
+CREATE TABLE IF NOT EXISTS auth_sessions (
+    id_hash         TEXT PRIMARY KEY,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_seen_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS login_throttle (
+    key             TEXT PRIMARY KEY,                  -- client:<address> | overall
+    level           DOUBLE PRECISION NOT NULL DEFAULT 0, -- attempts counted; fades with time
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    next_at         TIMESTAMPTZ                        -- no attempt before this
+);
+
+-- Live updates (ADR-002 section 6): these triggers NOTIFY the API's open
+-- GET /v1/events streams in the writer's own transaction. In Postgres and
+-- not in Python, because about 16 statements write tasks and applications,
+-- and a trigger can't miss one. Only meaningful changes: a worker's lease
+-- heartbeat says nothing. The channel is database-wide, so a message names
+-- its schema: {"schema", "type": task | application | tracker | memory |
+-- session, "id"}. A deleted login session ends its streams (its id is the
+-- stored hash). Shown and opened jobs are telemetry: not heard.
+-- Existing databases get this from db.py:_migrate_change_triggers().
+CREATE OR REPLACE FUNCTION aja_notify_change() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_TABLE_NAME = 'auth_sessions' THEN      -- a deleted one: its id is the stored hash
+        PERFORM pg_notify('aja_changes', json_build_object(
+            'schema', TG_TABLE_SCHEMA, 'type', TG_ARGV[0], 'id', OLD.id_hash)::text);
+    ELSIF TG_OP = 'DELETE' THEN
+        PERFORM pg_notify('aja_changes', json_build_object(
+            'schema', TG_TABLE_SCHEMA, 'type', TG_ARGV[0], 'id', OLD.id)::text);
+    ELSE
+        PERFORM pg_notify('aja_changes', json_build_object(
+            'schema', TG_TABLE_SCHEMA, 'type', TG_ARGV[0], 'id', NEW.id)::text);
+    END IF;
+    RETURN NULL;
+END $$;
+
+DROP TRIGGER IF EXISTS tasks_notify_insert ON tasks;
+CREATE TRIGGER tasks_notify_insert AFTER INSERT ON tasks
+    FOR EACH ROW EXECUTE FUNCTION aja_notify_change('task');
+
+DROP TRIGGER IF EXISTS tasks_notify_update ON tasks;
+CREATE TRIGGER tasks_notify_update AFTER UPDATE ON tasks
+    FOR EACH ROW WHEN ((OLD.status, OLD.attempts) IS DISTINCT FROM (NEW.status, NEW.attempts))
+    EXECUTE FUNCTION aja_notify_change('task');
+
+DROP TRIGGER IF EXISTS applications_notify_insert ON applications;
+CREATE TRIGGER applications_notify_insert AFTER INSERT ON applications
+    FOR EACH ROW EXECUTE FUNCTION aja_notify_change('application');
+
+DROP TRIGGER IF EXISTS applications_notify_update ON applications;
+CREATE TRIGGER applications_notify_update AFTER UPDATE ON applications
+    FOR EACH ROW WHEN ((OLD.status, OLD.version, OLD.needs_review, OLD.error, OLD.follow_up_due)
+        IS DISTINCT FROM (NEW.status, NEW.version, NEW.needs_review, NEW.error, NEW.follow_up_due))
+    EXECUTE FUNCTION aja_notify_change('application');
+
+DROP TRIGGER IF EXISTS events_notify_insert ON events;
+CREATE TRIGGER events_notify_insert AFTER INSERT ON events
+    FOR EACH ROW WHEN (NEW.event_type NOT IN ('impression', 'click'))
+    EXECUTE FUNCTION aja_notify_change('tracker');
+
+DROP TRIGGER IF EXISTS agent_memories_notify_insert ON agent_memories;
+CREATE TRIGGER agent_memories_notify_insert AFTER INSERT ON agent_memories
+    FOR EACH ROW EXECUTE FUNCTION aja_notify_change('memory');
+
+DROP TRIGGER IF EXISTS agent_memories_notify_update ON agent_memories;
+CREATE TRIGGER agent_memories_notify_update AFTER UPDATE ON agent_memories
+    FOR EACH ROW WHEN ((OLD.value, OLD.weight, OLD.active, OLD.provenance, OLD.evidence)
+        IS DISTINCT FROM (NEW.value, NEW.weight, NEW.active, NEW.provenance, NEW.evidence))
+    EXECUTE FUNCTION aja_notify_change('memory');
+
+DROP TRIGGER IF EXISTS agent_memories_notify_delete ON agent_memories;
+CREATE TRIGGER agent_memories_notify_delete AFTER DELETE ON agent_memories
+    FOR EACH ROW EXECUTE FUNCTION aja_notify_change('memory');
+
+DROP TRIGGER IF EXISTS auth_sessions_notify_delete ON auth_sessions;
+CREATE TRIGGER auth_sessions_notify_delete AFTER DELETE ON auth_sessions
+    FOR EACH ROW EXECUTE FUNCTION aja_notify_change('session');
 
 -- Not in this file: APScheduler's job store table (apscheduler_jobs), which
 -- the scheduler (python -m backend.scheduler) creates and owns, and

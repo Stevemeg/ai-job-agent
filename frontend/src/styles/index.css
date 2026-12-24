@@ -1,0 +1,112 @@
+@import 'tailwindcss';
+@import './tokens.css';
+@import './fonts.css';
+
+/* Only what tokens.css defines exists: no bg-red-500, no text-9xl. */
+@theme {
+  --color-*: initial;
+  --font-*: initial;
+  --text-*: initial;
+  --leading-*: initial;
+  --font-weight-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+  --container-*: initial;
+
+  /* From here on the navigation, the list and the sheet are side by side. A
+   * media query can't read a variable, so it isn't in tokens.css. */
+  --breakpoint-desk: 68.75rem;
+}
+
+@theme inline {
+  --font-sans: var(--font-body);
+  --font-letter: var(--font-letter);
+  --font-mono: var(--font-code);
+
+  --text-xs: var(--size-xs);
+  --text-sm: var(--size-sm);
+  --text-base: var(--size-base);
+  --text-lg: var(--size-lg);
+  --text-xl: var(--size-xl);
+  --text-2xl: var(--size-2xl);
+  --text-letter: var(--size-letter);
+  --leading-none: 1;
+  --leading-tight: var(--line-tight);
+  --leading-normal: var(--line-body);
+  --leading-letter: var(--line-letter);
+  --font-weight-normal: var(--weight-normal);
+  --font-weight-medium: var(--weight-medium);
+  --font-weight-semibold: var(--weight-semibold);
+  --font-weight-bold: var(--weight-bold);
+
+  --spacing: var(--space-unit);
+  --container-form: var(--width-form);
+  --container-page: var(--width-page);
+  --container-wide: var(--width-wide);
+  --container-nav: var(--width-nav);
+  --container-queue: var(--width-queue);
+  --container-tracker: var(--width-tracker);
+
+  --radius-sm: var(--corner-sm);
+  --radius-md: var(--corner-md);
+  --radius-lg: var(--corner-lg);
+  --radius-full: var(--corner-full);
+  --shadow-sm: var(--shadow-raised);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-link: var(--link);
+  --color-link-hover: var(--link-hover);
+  --color-nav-current: var(--nav-current);
+  --color-nav-current-foreground: var(--nav-current-foreground);
+  --color-track: var(--track);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-mark-unsupported: var(--mark-unsupported);
+  --color-mark-posting: var(--mark-posting);
+  --color-mark-supported: var(--mark-supported);
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+
+  :focus-visible {
+    outline: var(--focus-width) solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-body);
+    font-size: var(--size-base);
+    line-height: var(--line-body);
+  }
+
+  /* No transition at all, not a short one: that would be one of every property
+     on every element, and a new theme's text color would come down the page
+     level by level, dark on dark for some frames. */
+  @media (prefers-reduced-motion: reduce) {
+    * {
+      animation-duration: 1ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0s !important;
+    }
+  }
+}

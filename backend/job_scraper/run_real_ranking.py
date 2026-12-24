@@ -23,15 +23,6 @@ import json
 from ..config import DATA_DIR, PROFILE_FILE, RANKED_FILE
 from ..services.ranking import rank_and_publish
 
-def _get_or_create_current_user(profile):
-    """Uses the PROFILE's identity, so impressions land under the same user
-    as tracker outcomes (audit fix: a hardcoded demo email split the event
-    history across two users, which would poison learning-to-rank labels)."""
-    from ..database.tracker import get_or_create_user
-    return get_or_create_user(profile.get("email") or "local@user",
-                              profile.get("name", ""))
-
-
 def main(log_impressions_to_db=False):
     with open(PROFILE_FILE, "r", encoding="utf-8") as f:
         profile = json.load(f)
@@ -77,7 +68,8 @@ def main(log_impressions_to_db=False):
         print("=" * 90)
         try:
             from ..database.events import log_impressions
-            user_id = _get_or_create_current_user(profile)
+            from ..database.owner import owner_id
+            user_id = owner_id(profile)
             n = log_impressions(user_id, ranked)
             print(f"Logged {n} impression events to Postgres for user_id={user_id}")
         except Exception as exc:

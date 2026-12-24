@@ -1,0 +1,70 @@
+# Serves the built frontend and passes /api on to the API: one origin, so no
+# CORS and a session cookie no other site can use (ADR-002).
+#
+# The variables are for running it outside Compose (a test on another port).
+{
+	admin off
+	auto_https disable_redirects
+	skip_install_trust
+	servers {
+		protocols h1 h2
+	}
+}
+
+{$WEB_ADDRESS:https://localhost} {
+	# A certificate from Caddy's own CA (DEPLOYMENT.md: how to trust it).
+	tls internal
+
+	header {
+		# Scripts, styles, images and connections from this origin only, and
+		# nothing inline. Adapt a component to this, not this to a component.
+		Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+		X-Content-Type-Options nosniff
+		# Not no-referrer: the login checks the Origin header, which that
+		# policy would turn into "null" for a form.
+		Referrer-Policy same-origin
+		# No Strict-Transport-Security: it would apply to every other
+		# program on this machine that serves http://localhost.
+	}
+
+	# The API. /readyz, /metrics, /docs and /openapi.json are for this machine
+	# and stay on its own port (127.0.0.1:8000).
+	@api path /api/v1/* /api/healthz
+	handle @api {
+		uri strip_prefix /api
+		# Personal data: not even in the browser's cache on disk.
+		header ?Cache-Control no-store
+		# Not compressed: the answers hold the CSRF token next to text others
+		# wrote (BREACH). The event stream is flushed as it comes, which Caddy
+		# does by itself for text/event-stream. No flush_interval: with -1 it
+		# would keep the API's side open after the browser has gone.
+		reverse_proxy {$API_UPSTREAM:api:8000} {
+			# The default, spelled out: what the client sent is dropped. The
+			# login throttle counts by this address (TRUSTED_PROXIES).
+			header_up X-Forwarded-For {remote_host}
+		}
+	}
+	@api_rest path /api /api/*
+	handle @api_rest {
+		respond 404
+	}
+
+	root {$WEB_ROOT:/srv}
+
+	# Names with a hash of the content: never the same name for new content.
+	handle /assets/* {
+		encode zstd gzip
+		@exists file
+		header @exists Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	# Everything else is index.html, and the app shows the page (or its own
+	# "not found"). Never cached: it names the assets of one build.
+	handle {
+		encode zstd gzip
+		header Cache-Control no-store
+		try_files {path} /index.html
+		file_server
+	}
+}

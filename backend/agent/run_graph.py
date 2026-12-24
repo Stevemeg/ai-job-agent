@@ -57,6 +57,8 @@ class RunState(TypedDict, total=False):
     settings: dict
     candidates: list
     excluded: dict
+    considered: int
+    over_cap: int
     memory: dict
     dispatched: list
     skipped_existing: int
@@ -66,12 +68,13 @@ def build_run_graph(ctx: Any = None):
     """The run graph's StateGraph builder; `ctx` is the worker's
     TaskContext (lease checks before writes), or None."""
     from langgraph.graph import END, START, StateGraph
+    from ..database.owner import owner_id
     from ..services import ranking, scoring
 
     def refresh_ranking(state: RunState) -> dict:
         profile = ranking._load_profile()
         rank = ranking.execute_rank(profile, ctx=ctx)
-        return {"user_id": store.user_for_profile(profile),
+        return {"user_id": owner_id(profile),
                 "profile_hash": rank["profile_hash"],
                 "cache_key": scoring.cache_key(),
                 "refresh": {k: rank[k] for k in ("ranked_count", "scored",
@@ -83,21 +86,25 @@ def build_run_graph(ctx: Any = None):
         s = agent_settings.settings_from_env()
         learned = memory.learn_safely(state["user_id"], s)
         memories = memory.MemorySet.load(state["user_id"], max_boost=s.memory_max_boost)
-        excluded: dict = {}
+        stats: dict = {}
         candidates = store.triage(
             user_id=state["user_id"], profile_hash=state["profile_hash"],
             cache_key=state["cache_key"], min_score=s.min_score,
             max_age_days=s.max_job_age_days, cap=s.max_drafts_per_run,
             policy=s.location_policy(), title_policy=s.title_policy(),
-            memories=memories, stats=excluded)
-        log.info("agent run: %d job(s) triaged (score >= %g, seen within %dd, "
-                 "in %s%s, cap %d; left out: %s)", len(candidates), s.min_score,
+            memories=memories, stats=stats)
+        excluded = {rule: stats[rule] for rule in ("location", "title", "memory")}
+        log.info("agent run: %d of %d job(s) triaged (score >= %g, seen within %dd, "
+                 "in %s%s, cap %d; left out: %s; %d over the cap)",
+                 len(candidates), stats["considered"], s.min_score,
                  s.max_job_age_days, "/".join(s.locations),
                  " or any remote" if s.accept_global_remote else "",
                  s.max_drafts_per_run,
-                 ", ".join(f"{n} by {k}" for k, n in excluded.items()) or "none")
+                 ", ".join(f"{n} by {k}" for k, n in excluded.items()),
+                 stats["over_cap"])
         return {"candidates": candidates, "settings": s.as_dict(),
-                "excluded": excluded,
+                "excluded": excluded, "considered": stats["considered"],
+                "over_cap": stats["over_cap"],
                 "memory": {"active": len(memories), "learned": learned,
                            "boosted": sum(1 for c in candidates if c.get("memory_effects"))}}
 
@@ -155,6 +162,9 @@ def run_agent_run_task(payload: dict, ctx: Any = None) -> dict:
               "refresh": final["refresh"], "settings": final["settings"],
               "triaged": len(final["candidates"]),
               "excluded": final.get("excluded") or {},
+              # None: triaged before v3 (a run resumed after the upgrade)
+              "considered": final.get("considered"),
+              "over_cap": final.get("over_cap"),
               "memory": final.get("memory"),
               "dispatched": final["dispatched"],
               "skipped_existing": final["skipped_existing"]}

@@ -14,6 +14,7 @@ from sqlalchemy import text                       # noqa: E402
 from backend import taskqueue                     # noqa: E402
 from backend.agent import memory, run_graph, store  # noqa: E402
 from backend.database import corpus               # noqa: E402
+from backend.database.owner import owner_id      # noqa: E402
 from backend.worker import Worker                 # noqa: E402
 
 pytestmark = pytest.mark.db
@@ -46,7 +47,7 @@ def _seed(pg, jobs, scores):
 
 @pytest.fixture
 def user(pg, profile):
-    return store.user_for_profile(profile)
+    return owner_id(profile)
 
 
 def _decide(pg, user, job_id, decision, reason=None):
@@ -266,7 +267,7 @@ def test_avoid_memories_exclude_and_are_counted(pg, user):
     picked = _triage(user, _set(("company_avoid", "ACME", 1, True),
                                 ("title_avoid", "frontend", 1, True)), stats=stats)
     assert [c["title"] for c in picked] == ["ML Engineer"]
-    assert stats == {"location": 0, "title": 0, "memory": 2}
+    assert stats == {"considered": 3, "location": 0, "title": 0, "memory": 2, "over_cap": 0}
 
 
 def test_prefer_memories_reorder_only(pg, user):
@@ -292,6 +293,40 @@ def test_prefer_memories_reorder_only(pg, user):
     assert [c["title"] for c in _triage(user, _set(("company_prefer", "gitlab", 4, True)),
                                         cap=1)] == ["ML Engineer"]
     assert _scores(pg) == before                               # job_scores untouched
+
+
+def test_a_company_typed_by_its_name_is_the_one_triage_knows(pg, user):
+    named = {**_job("ML Engineer", company="doordashusa"), "company_display": "DoorDash"}
+    _seed(pg, [named, _job("ML Engineer", company="acme")],
+          {("doordashusa", "ML Engineer"): 60, ("acme", "ML Engineer"): 40})
+    made = memory.create_stated(user, kind="company_avoid", value="Door Dash")
+    assert made["value"] == "doordashusa"
+    assert [c["company"] for c in _triage(user, memory.MemorySet.load(user, max_boost=5.0))] \
+        == ["acme"]
+    # The name is for showing; the same company again is a conflict.
+    assert memory.with_names([made])[0]["display_value"] == "DoorDash"
+    with pytest.raises(memory.MemoryConflict):
+        memory.create_stated(user, kind="company_avoid", value="DoorDash")
+    # Editing resolves names too; what no job has stays as it was typed.
+    assert memory.update(user, made["id"], value="Tarn Software")["value"] == "Tarn Software"
+    assert memory.update(user, made["id"], value="DoorDash")["value"] == "doordashusa"
+    # Only companies have names.
+    word = memory.create_stated(user, kind="title_avoid", value="DoorDash")
+    assert memory.with_names([word])[0]["display_value"] == word["value"] == "DoorDash"
+
+
+def test_the_decisions_behind_a_memory_have_the_companies_names(pg, user):
+    jobs = [{**_job(f"Role {i}", company="doordashusa"), "company_display": "DoorDash"}
+            for i in range(2)]
+    ids = _seed(pg, jobs, {})
+    for i in range(2):
+        _decide(pg, user, ids[("doordashusa", f"Role {i}")], "decline")
+    memory.learn(user)
+    [m] = memory.with_names(memory.list_memories(user, kind="company_avoid"))
+    assert (m["value"], m["display_value"]) == ("doordashusa", "DoorDash")
+    assert [d["company_display"] for d in m["evidence"]["declined"]] == ["DoorDash"] * 2
+    # What is stored is as it was, so learning finds nothing to update.
+    assert memory.learn(user)["updated"] == 0
 
 
 def test_the_boost_is_capped_and_ties_keep_score_order(pg, user):
@@ -339,7 +374,7 @@ def test_an_agent_run_learns_and_applies_memories(agent_env, monkeypatch):
                         {**_job("AI Engineer 2", company="acme"), "clean_description": jd},
                         {**_job("AI Engineer 3", company="acme"), "clean_description": jd},
                         {**_job("AI Engineer", company="other"), "clean_description": jd}])
-    user = store.user_for_profile(_profile_of(agent_env))
+    user = owner_id(_profile_of(agent_env))
     with agent_env.pg.begin() as conn:
         ids = {(c, t): i for i, c, t in conn.execute(text(
             "SELECT id, company, title FROM canonical_jobs")).all()}

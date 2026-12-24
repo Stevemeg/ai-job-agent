@@ -45,7 +45,7 @@ def test_the_upsert_stores_and_keeps_the_display_name(pg):
     assert corpus.content_hash(_job(display="X")) == corpus.content_hash(_job())
 
 
-def test_applications_and_the_api_carry_the_display_name(agent_env, monkeypatch):
+def test_applications_and_the_api_carry_the_display_name(agent_env, monkeypatch, api_client):
     [app_id] = _dispatch_one(agent_env, monkeypatch)       # company "TestCo", no name
     app = store.get_application(app_id)
     assert (app["company"], app["company_display"]) == ("TestCo", "TestCo")   # slug fallback
@@ -66,9 +66,7 @@ def test_applications_and_the_api_carry_the_display_name(agent_env, monkeypatch)
     assert f"Re: {app['title']} -- Test Company\n" in body
     assert "applying to Test Company" in body              # the fake names the target
 
-    from fastapi.testclient import TestClient
-    from backend.api.app import app as api_app
-    client = TestClient(api_app)
+    client = api_client()
     detail = client.get(f"/v1/applications/{app_id}").json()
     assert (detail["company"], detail["company_display"]) == ("TestCo", "Test Company")
     [listed] = client.get("/v1/applications").json()

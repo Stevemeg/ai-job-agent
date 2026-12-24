@@ -14,12 +14,12 @@ an in-process thread:
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query
 
 from ...config import RANKED_FILE
 from ...services import ranking
-from ..auth import require_token
 from ..deps import load_profile, load_ranked
+from ..problems import problems
 from ..schemas import RankedJob, RankingStatus
 
 router = APIRouter(prefix="/rankings", tags=["rankings"])
@@ -36,7 +36,8 @@ def _db_unavailable(exc: Exception) -> HTTPException:
                               "the ranking queue can't be reached.")
 
 
-@router.post("", response_model=RankingStatus, status_code=202, dependencies=[Depends(require_token)])
+@router.post("", response_model=RankingStatus, status_code=202,
+             responses=problems(404, 409, 503))
 def start_ranking():
     if not ranking.queue_configured():
         raise HTTPException(503, NO_QUEUE_DETAIL)
@@ -60,8 +61,8 @@ def start_ranking():
     return ranking.status_from_task(task, RANKED_FILE.exists())
 
 
-@router.get("/status", response_model=RankingStatus)
-def ranking_status():
+@router.get("/status", response_model=RankingStatus, responses=problems(503))
+def get_ranking_status():
     if not ranking.queue_configured():
         return ranking.status_from_task(None, RANKED_FILE.exists())
     from sqlalchemy.exc import SQLAlchemyError
@@ -71,7 +72,7 @@ def ranking_status():
         raise _db_unavailable(exc)
 
 
-@router.get("", response_model=list[RankedJob])
+@router.get("", response_model=list[RankedJob], responses=problems(404))
 def get_rankings(limit: int = Query(50, ge=1, le=500),
                  offset: int = Query(0, ge=0),
                  min_score: float = Query(0.0, ge=0.0)):

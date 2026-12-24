@@ -9,7 +9,7 @@
 [![Version](https://img.shields.io/badge/version-2.0.0-blueviolet.svg)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/python-3.11-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Streamlit](https://img.shields.io/badge/UI-Streamlit-FF4B4B.svg)](https://streamlit.io/)
+[![React](https://img.shields.io/badge/UI-React%2019-149ECA.svg)](https://react.dev/)
 [![PostgreSQL](https://img.shields.io/badge/DB-PostgreSQL%2016-336791.svg)](https://www.postgresql.org/)
 [![LangGraph](https://img.shields.io/badge/agent-LangGraph-1C3C3C.svg)](https://www.langchain.com/langgraph)
 [![LLM](https://img.shields.io/badge/LLM-Groq%20gpt--oss--120b%20%7C%20Ollama-black.svg)](CONFIGURATION.md)
@@ -66,11 +66,11 @@ It understands the candidate first (health score, skill gaps, career fit), ranks
 - **Scheduled scans** (APScheduler, `Asia/Kolkata`, one leader by Postgres advisory lock) of Greenhouse, Lever and Ashby boards, upserted into `canonical_jobs`; only new or changed jobs are re-embedded and re-scored
 - **Durable work queue in Postgres** (`SELECT … FOR UPDATE SKIP LOCKED`, leases with heartbeats, retries with backoff, idempotency and concurrency keys): a killed worker's task is retried to exactly one completion
 - **LangGraph graphs with a Postgres checkpointer:** a run graph (refresh ranking → triage → dispatch) and one application graph per job (extract requirements → tailor resume → validate → verify claims → cover letter → validate → verify claims → render → persist → approval gate). A crash resumes at the node it died in; finished LLM calls never re-run
-- **Approval Inbox** (Streamlit) and API: approve, edit (re-validated) or decline each draft; nothing expires silently (`AGENT_APPROVAL_TTL_DAYS`)
+- **Approval Inbox** (web app) and API: approve, edit (re-validated) or decline each draft; nothing expires silently (`AGENT_APPROVAL_TTL_DAYS`)
 - **Packet + at most one Gmail draft** per approved application, exactly once even across a SIGKILL (deterministic Message-ID)
 - **Memory:** learns which companies and titles you decline or approve, and only ever changes triage order, never a score
 - **Follow-ups:** logging `applied` schedules a follow-up reminder (and draft) that a later reply cancels
-- **Profile editor:** the parser now extracts work experience and internships; correct or add education and experience in Review & Edit or `PUT /v1/profile/experience`
+- **Profile editor:** the parser extracts work experience and internships; correct or add everything on the web app's Profile page or with `PUT /v1/profile`
 
 **Truthfulness**
 - **Deterministic validators** for resume bullets and cover letters: every tool, company and number must be in your profile (normalized text, numbers by value, known names in any case); a flagged project falls back to its original bullets
@@ -79,6 +79,7 @@ It understands the candidate first (health score, skill gaps, career fit), ranks
 - Names the job description uses but your profile doesn't (the employer's product) are flagged as **JD terms**, listed apart in the Inbox
 
 **Operations**
+- An authenticated **HTTP API** ([docs/API.md](docs/API.md)): a login with server-side sessions for browsers, a bearer token for scripts, live updates over SSE, and a committed OpenAPI document
 - `GET /healthz` (liveness) and `GET /readyz` (database, a live worker, a scheduler leader, queue lag, today's token budget)
 - `GET /metrics` in Prometheus text: queue depth and lag, task durations, LLM tokens by step and provider, rate-limit and budget deferrals, the needs_review rate
 - **JSON logs** carrying `task_id`, `application_id` and `thread_id`, with secrets masked
@@ -87,11 +88,11 @@ It understands the candidate first (health score, skill gaps, career fit), ranks
 - A decision that died after it was applied can be **retried** from the Inbox; it resumes where it stopped
 
 **Career intelligence (v1, unchanged)**
-- PDF resume parsing with per-section **parse confidence** and a Review & Edit step
+- PDF resume parsing with per-section **parse confidence** and a page to correct it
 - **Resume Health Score (0–100)**, market-driven **skill gaps** with a statistical honesty guard, **career-path fit** with evidence
 - Explainable **job matching**: hard gates, `0.40·skill_overlap + 0.30·semantic + 0.20·role + 0.10·seniority`, strong / likely / missing skills per job
-- In-app resume tailoring and cover letters behind the same validators; event-sourced **Application Tracker**
-- The **DB-less Streamlit demo** still runs on JSON files alone (no queue, no agent)
+- Event-sourced **Application Tracker**
+- The **DB-less Streamlit demo** still runs on JSON files alone (no queue, no agent), with in-app resume tailoring and cover letters behind the same validators
 
 ##  Guardrails
 
@@ -102,7 +103,7 @@ These are enforced by what code exists and which graph edges exist, not by promp
 3. **Drafts only, after your approval.** Every drafted application stops at an `interrupt()` until you approve, edit or decline it.
 4. **Truthfulness checks on every document:** tailored resumes, cover letters, edits and follow-ups go through the deterministic validators and the claim verifier; flagged content is shown, never silently dropped.
 5. **Legal sourcing only:** public ATS board APIs; no scraping of LinkedIn, Naukri or Indeed, no CAPTCHA bypass, no headless form filling.
-6. **No exposure by accident:** the API refuses to listen beyond localhost without `API_TOKEN`, compose publishes on `127.0.0.1` only, and secrets never reach a log line.
+6. **No exposure by accident:** every API operation but the liveness probe and the login needs credentials, the API refuses to listen beyond localhost when none are configured, compose publishes on `127.0.0.1` only, and secrets never reach a log line.
 
 ##  Design Principles
 
@@ -118,7 +119,7 @@ These are enforced by what code exists and which graph edges exist, not by promp
 flowchart LR
     SCH["Scheduler<br/>APScheduler · Asia/Kolkata<br/>leader lock"] -->|"scan · daily maintenance"| Q[("Postgres task queue<br/>SKIP LOCKED leases")]
     API["FastAPI /v1"] -->|enqueue| Q
-    UI["Streamlit Inbox"] -->|decisions| Q
+    UI["Web app<br/>React · Caddy"] -->|"login · decisions"| API
     Q -->|claim| W["Worker"]
     W --> SCAN["Scan: ATS boards →<br/>canonical_jobs → incremental rank"]
     SCAN -->|"agent_run (AGENT_ENABLED)"| RUN["LangGraph run graph<br/>refresh → triage → dispatch"]
@@ -136,15 +137,18 @@ The queue owns durability *between* tasks (leases, retries, idempotency); LangGr
 
 ##  Quickstart
 
-Docker Compose runs the whole stack: Postgres, the API, the UI, the worker and the scheduler.
+Docker Compose runs the whole stack: Postgres, the API, the worker, the scheduler and the web app.
 
 ```bash
 git clone https://github.com/Stevemeg/ai-job-agent.git
 cd ai-job-agent
 cp .env.example .env
-#   API_TOKEN      required (python -c "import secrets; print(secrets.token_urlsafe(32))")
 #   GROQ_API_KEY   drafting needs an LLM (Ollama on the host isn't reachable from containers)
 #   AGENT_ENABLED  true: every scan drafts for the best new matches
+#   API_TOKEN      for scripts (python -c "import secrets; print(secrets.token_urlsafe(32))")
+
+# First run only: choose the login password. The API doesn't start without it (or API_TOKEN)
+docker compose run --rm --build api python -m backend.api.set_password
 docker compose up --build -d
 
 # First run only: seed the corpus the worker ranks against (or collect the full one later)
@@ -153,11 +157,12 @@ docker compose exec api python -m backend.database.corpus import data/sample_job
 
 Then:
 
-1. Open **http://localhost:8501**, upload your resume PDF, and **review what was extracted** — add or correct your education and internships there.
-2. Check the stack: `curl http://localhost:8000/readyz` (200 when the worker and the scheduler leader are alive).
-3. Scans run on `SCAN_CRON` (09:00 IST by default). To run one now:
-   `curl -X POST -H "Authorization: Bearer $API_TOKEN" http://localhost:8000/v1/scans`
-4. Drafts land in the **Inbox** tab. Review the flags and claims, then approve, edit or decline. An approval gives you a packet (and, with Gmail configured, one draft in your Gmail). **You** send and submit.
+1. Open **https://localhost** and log in. The browser warns about the certificate until you [trust it](docs/DEPLOYMENT.md#the-web-app). Upload your resume PDF on **Profile** and **correct what was read** — every claim in a letter is checked against that page.
+2. Check the stack (with `API_TOKEN` set): `curl -H "Authorization: Bearer $API_TOKEN" http://localhost:8000/readyz` (200 when the worker and the scheduler leader are alive).
+3. The job boards are read on `SCAN_CRON` (09:00 IST by default), or when you press "Read job boards now" on **Agent**.
+4. Drafts land in the **Inbox**. Review the flags and claims, then approve, edit or decline. An approval gives you a packet (and, with Gmail configured, one draft in your Gmail). **You** send and submit.
+
+The other pages: **Jobs** (ranked, with the reasons for each score), **Tracker** (what you applied for, and when to follow up), **Agent** (what it did and does, and what it learned) and **Profile > How you compare**. If port 443 is taken, set `WEB_PORT=8443` and `APP_ORIGINS=https://localhost:8443` in `.env`. Coming from v2? There is no UI on port 8501 any more: `docker compose up -d --build --remove-orphans` takes its container away, and [this list](docs/STREAMLIT_PARITY.md) says where everything went.
 
 Gmail drafts are optional: see [CONFIGURATION.md](CONFIGURATION.md#approvals-and-gmail-drafts-phase-5). Deployment notes: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
@@ -175,13 +180,40 @@ export DB_HOST=localhost DB_USER=ai_job_agent DB_PASSWORD=... DB_NAME=ai_job_age
 python -m backend.database.corpus import data/sample_jobs.json
 python -m backend.worker          # the queue's consumer
 python -m backend.scheduler       # scans + daily maintenance (run one)
+export API_TOKEN=...              # every request but /healthz needs it, or a login
 python -m backend.api             # 127.0.0.1:8000 (/docs, /readyz, /metrics)
-streamlit run backend/ui/app.py   # the UI and the Inbox
+npm ci --prefix frontend && npm run dev --prefix frontend   # the web app, http://localhost:5173 (choose a password first, below)
 ```
 
-**The DB-less demo:** without `DB_HOST` / `DATABASE_URL`, `streamlit run backend/ui/app.py` runs v1's career-intelligence app on JSON files alone (the bundled 120-job sample): parsing, review, health score, gaps, careers, ranking, tailoring. No queue, no agent, no Inbox.
+**The DB-less demo:** without `DB_HOST` / `DATABASE_URL`, `streamlit run backend/ui/app.py` runs v1's career-intelligence app on JSON files alone (the bundled 120-job sample): parsing, review, health score, gaps, careers, ranking, tailoring. No queue, no agent, no login. Its tracker uses the database at `localhost:5432` if one is there, so don't run it next to the Compose stack.
 
 CLIs that still work on their own: `python -m backend.job_scraper.ats_collector` (collect), `python -m backend.resume_engine.resume_tailor --rank 1`, `python -m backend.resume_engine.cover_letter --rank 1`, `python -m backend.ops.retention --dry-run`, `python -m backend.ltr.export`.
+
+### Developing the web app
+
+`frontend/` is a React 19 single-page app in strict TypeScript (Vite, TanStack Query, Tailwind, shadcn/ui). It needs the Node version in `frontend/.nvmrc` and a running API with a login password:
+
+```bash
+python -m backend.api.set_password   # once
+python -m backend.api                # 127.0.0.1:8000
+
+cd frontend
+npm ci
+npm run dev                          # http://localhost:5173, /api goes to the API
+```
+
+- Another API address: `API_URL=http://127.0.0.1:8010 npm run dev` (PowerShell: `$env:API_URL = 'http://127.0.0.1:8010'` first).
+- Use Chrome or Firefox here. Safari refuses the login's `Secure` cookie over plain HTTP: test it on the Compose stack's `https://localhost`.
+- The dev server sends no Content-Security-Policy; Caddy does. Inline styles and scripts work here and break there, so check a new component on the Compose stack (CI does too).
+
+| Command | What it does |
+|---|---|
+| `npm run lint` · `npm run typecheck` · `npm test` | ESLint, the type check, the unit tests (Vitest, with the API played by MSW) |
+| `npm run api:types` | Writes `src/api/schema.ts` from `docs/openapi.json`, after an API change. `npm run api:check` fails when it is out of date |
+| `npm run build` · `npm run size` | The production build and its size |
+| `npm run e2e` | Playwright against a running **throwaway** stack with made-up data (`e2e/seed.py` replaces the profile and the jobs); CI's `web-smoke` job shows the setup. The `screens` project checks every screen with axe and leaves pictures in `frontend/screenshots/` |
+
+Every color, font, size, radius and spacing step is a variable in `src/styles/tokens.css`. Components only use the names, and a test checks that. The design, with its rules and pictures, is in [docs/design/u3/](docs/design/u3/DESIGN.md).
 
 ##  Configuration
 
@@ -189,7 +221,7 @@ The settings you are most likely to change; every one is in **[CONFIGURATION.md]
 
 | Variable | Default | What it does |
 |---|---|---|
-| `API_TOKEN` | — (required in compose) | Bearer token for every mutating endpoint. Without it the API won't listen beyond localhost |
+| `API_TOKEN` | — | Bearer token for scripts: every API operation but `/healthz` and the login needs it or a login session. A browser logs in with the password set by `python -m backend.api.set_password` |
 | `GROQ_API_KEY` / `LLM_PROVIDER` | — / `auto` | Groq (`openai/gpt-oss-120b`) when a key is set, else Ollama; `fake` for tests |
 | `AGENT_ENABLED` | `false` | Every scan queues an agent run (manual runs work either way) |
 | `SCAN_CRON` | `0 9 * * *` | When scans are queued (Asia/Kolkata) |
@@ -265,16 +297,16 @@ Projects that now pass the validator use their tailored bullets, which the verif
 ##  Honest Limitations
 
 - **Every real draft so far needed review: 5/5 in the Part D run, and still 5/5 when re-checked after the pre-merge fixes.** 12 of Part D's 21 flags were false, from three causes now fixed: a PDF line-break hyphen in the profile ("evaluating gen- erated images" made the verifier reject a true claim's quote in all five resumes), em dashes glued into one term ("KPIs-including"), and "Attained" missing from the common verbs. What still holds every draft is not a bug: inflation in three resumes ("enterprise-grade", "production-ready"; those projects use your original bullets), one unsupported letter claim, and in two letters a name from the job ("AWS-OpenAI", "People-system"), which the letter validator can't tell from a claim about you.
-  - A profile parsed before the fix keeps its split words ("gen- erated"): upload the resume again, or fix them in Review & Edit.
+  - A profile parsed before the fix keeps its split words ("gen- erated"): upload the resume again, or fix them on Profile.
   - The dash fix applies to new drafts only: stored drafts were normalized ("KPIs-including") before they were saved.
   - An inflated compound written with an en or em dash ("production–grade") now reads as two words to the deterministic validators. Groq's gpt-oss writes compounds with a non-breaking hyphen, which still joins them; the claim verifier still judges the claim.
 - **One known flaky catch:** in the claim verifier's re-recording, one of two samples labelled "orchestrated through a single Git-based deployment" SUPPORTED by quoting the skill "Git" (the profile says a single Docker command). A prompt clause that fixed it flagged true statements too, so it was not kept.
 - **The end-to-end run used plain processes, not Docker.** Docker is installed in WSL on the development machine, but its daemon socket isn't open to the default user. CI builds the image and renders both documents inside it; the compose stack, healthchecks included, has still not run end to end.
 - **A full re-score needs more memory than the development machine had free.** Editing the profile changes its hash, so the next scan re-scores every job (9,007, same scores) with the embedding model loaded; on the developer's machine the memory guard killed the stack during that run. It finished on a slimmer stack (no scheduler, a worker without rank and scan), and the interrupted draft resumed from its checkpoint.
-- **One user, one profile.** No accounts, no multi-tenancy. The **UI has no login** and can approve decisions; the API's reads (including your documents) need no token. Keep both on localhost or behind your own auth.
+- **One user, one profile.** No accounts, no multi-tenancy: whoever has the password sees and decides everything.
 - **Gmail has only been exercised against a fake HTTP layer** in tests (including kill tests), not against a live mailbox; in Part D the approved job named no contact address.
 - **The free Groq tier is slow for this:** 8,000 tokens per minute and 10–13K tokens per application means about one application a minute, and a day's free quota caps the volume. Use `AGENT_DAILY_TOKEN_BUDGET` to stay inside it.
-- **The resume parser is heuristic.** Experience extraction handles the common layouts in its fixtures; check Review & Edit after every upload.
+- **The resume parser is heuristic.** Experience extraction handles the common layouts in its fixtures; check Profile after every upload.
 - **Scores are hand-tuned and low** (the real corpus tops out in the mid-30s out of 100); learning-to-rank is export-only until 50 labelled outcomes exist.
 
 ##  Project Structure
@@ -298,7 +330,8 @@ AI_JOB_AGENT/
 │   ├── database/            # Postgres schema, ORM + migrations, corpus, events, tracker
 │   ├── analysis/            # Pure career-intelligence functions
 │   ├── ltr/                 # Learning-to-rank export
-│   └── ui/                  # Streamlit: router, views (Inbox, Review & Edit, ...), theme
+│   └── ui/                  # Streamlit: the DB-less demo
+├── frontend/                # The web app: React + TypeScript, served by Caddy (ADR-002)
 ├── tests/                   # Unit, Postgres, golden and kill tests; fixtures
 ├── docs/                    # Architecture, ADR-001, V2 plan, engines, API, audits
 ├── data/                    # sample_jobs.json (others gitignored: profile, corpus, drafts)
@@ -309,7 +342,7 @@ Folder-by-folder purpose: **[docs/DEVELOPER_GUIDE.md](docs/DEVELOPER_GUIDE.md)**
 
 ## 🛠 Technologies
 
-Python 3.11 · LangGraph + langgraph-checkpoint-postgres · APScheduler 3 · PostgreSQL 16 + SQLAlchemy (psycopg2) + psycopg 3 · FastAPI · Streamlit · sentence-transformers (`all-MiniLM-L6-v2`) · PyMuPDF · Node.js + docx.js (ATS-safe documents) · Docker Compose · GitHub Actions
+Python 3.11 · LangGraph + langgraph-checkpoint-postgres · APScheduler 3 · PostgreSQL 16 + SQLAlchemy (psycopg2) + psycopg 3 · FastAPI · sentence-transformers (`all-MiniLM-L6-v2`) · PyMuPDF · Node.js + docx.js (ATS-safe documents) · React 19 + TypeScript + Vite, served by Caddy · Streamlit (the DB-less demo) · Docker Compose · GitHub Actions
 
 **LLM:** Groq `openai/gpt-oss-120b` (JSON mode, reasoning effort low) when `GROQ_API_KEY` is set, Ollama locally otherwise, and a deterministic fake provider for CI. Same prompts, same validators and verifier either way — see [CONFIGURATION.md](CONFIGURATION.md).
 
@@ -319,7 +352,8 @@ Python 3.11 · LangGraph + langgraph-checkpoint-postgres · APScheduler 3 · Pos
 |---|---|
 | ✅ v1.0 | Legal ATS sourcing · explainable ranking · resume tailoring and cover letters behind a deterministic validator · tracker · FastAPI · Docker |
 | ✅ v2.0 | Always-on agent: scheduled scans, Postgres queue, LangGraph with checkpoints, approval Inbox, packets and Gmail drafts, memory, follow-ups, claim verifier, health, metrics, budget, retention |
-| ⏭ Next | Fewer false review flags (forward-looking sentences, skills implied by projects) · a live Gmail run · auth for the UI |
+| 🚧 v3.0 | A web app with a login instead of Streamlit: Inbox, Jobs, Tracker, Agent and Profile, with live updates, on a phone too ([plan](docs/V2_1_PLAN.md)) |
+| ⏭ Next | Fewer false review flags (forward-looking sentences, skills implied by projects) · a live Gmail run |
 | 🔮 Future | Learning-to-rank from real outcomes (after 50) · multi-domain taxonomies · multi-user |
 
 Detailed roadmap: **[docs/ROADMAP.md](docs/ROADMAP.md)** · changes: **[CHANGELOG.md](CHANGELOG.md)**

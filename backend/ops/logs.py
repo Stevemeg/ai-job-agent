@@ -14,7 +14,9 @@ logs.py -- structured logs for the worker, the scheduler and the API
   which masks the values of GROQ_API_KEY, API_TOKEN, DB_PASSWORD and
   DATABASE_URL's password, every secret registered with register_secret()
   (the Gmail access and refresh tokens and the OAuth client secret, as
-  gmail_auth loads them), bearer tokens, and Groq / Google token shapes.
+  gmail_auth loads them), bearer tokens, Groq / Google token shapes, and
+  the login's session ids, CSRF tokens, password hashes and "password"
+  fields (backend/auth).
   The worker stores task errors through redact() as well.
 """
 from __future__ import annotations
@@ -44,6 +46,9 @@ _PATTERNS = (
     re.compile(r"\bgsk_[A-Za-z0-9]{16,}"),                     # Groq API keys
     re.compile(r"\bya29\.[A-Za-z0-9._-]{10,}"),                # Google access tokens
     re.compile(r"\b1//[A-Za-z0-9._-]{16,}"),                   # Google refresh tokens
+    re.compile(r"\baj[sc]_[A-Za-z0-9_-]{16,}"),                # session ids, CSRF tokens
+    re.compile(r"\$argon2(?:id|i|d)\$[A-Za-z0-9+/=,$]+"),      # password hashes
+    re.compile(r"""(?i)(["']password["']\s*:)\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')"""),
     re.compile(r"(?i)(postgres(?:ql)?(?:\+\w+)?://[^:/@\s]+:)[^@\s]+(@)"),
 )
 

@@ -10,33 +10,13 @@ from __future__ import annotations
 
 import streamlit as st
 
+from backend.analysis.labels import DOMAIN_LABELS, HEALTH_EXPLANATIONS
 from backend.analysis.resume_health import compute_health
 from backend.analysis.skill_gap import compute_skill_gaps
 from backend.analysis.career_recommender import recommend_careers
 from backend.analysis.suggestions import generate_suggestions
 from backend.matching_engine.domain_filter import detect_candidate_domains
 from .. import theme
-
-DOMAIN_LABELS = {"ai_ml": "AI / ML", "data_science": "Data Science",
-                 "web_dev": "Web Development"}
-
-# How each health dimension is computed -- shown to the user so the number
-# is never a black box.
-HEALTH_EXPLANATIONS = {
-    "Contact & Links": "Name, email, phone, LinkedIn, GitHub present "
-                       "(weighted 3/4/3/3/2 of 15).",
-    "Skills": "Up to 12 pts for breadth (15+ skills = max) plus 8 pts for "
-              "category diversity (8+ categories = max).",
-    "Projects": "8 pts for having 3+ projects, 4 pts for real titles, "
-                "8 pts for 3+ bullets each.",
-    "Quantified Impact": "Share of project bullets containing a number, %, "
-                         "or metric × 15.",
-    "Education": "Degree (4), institution (3), years (2), GPA (1).",
-    "ATS Readiness": "8 pts × share of bullets starting with an action verb, "
-                     "6 pts × share of bullets 8-40 words, 6 pts for having "
-                     "skills+education+projects sections.",
-}
-
 
 # ---- hero: the immediate takeaway -------------------------------------------
 

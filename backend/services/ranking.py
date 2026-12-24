@@ -223,7 +223,7 @@ def execute_rank(profile: dict, *, ctx: Any = None) -> dict:
     """One incremental rank execution against the Postgres corpus (strict
     mode: CorpusUnavailable instead of a stale JSON fallback), shared by
     the "rank" and "scan" handlers. Under the rank lock: read the corpus,
-    score the delta, assemble, write RANKED_FILE. If the worker lost its
+    score the delta, assemble, write RANKED_FILE, record the ranking. If the worker lost its
     lease (ctx.lease_lost) the output is NOT written: the task now belongs
     to another worker."""
     require_database()                  # fail fast, before waiting on a lock
@@ -234,6 +234,7 @@ def execute_rank(profile: dict, *, ctx: Any = None) -> dict:
         if ctx is not None:
             ctx.ensure_lease()
         _write_ranked(outcome.ranked)
+        scoring.record_ranking(outcome.profile_hash, outcome.cache_key)
     log.info("ranked %d jobs (%d scored, %d unchanged)", len(outcome.ranked),
              outcome.scored, outcome.skipped_unchanged)
     return {"ranked_count": len(outcome.ranked),

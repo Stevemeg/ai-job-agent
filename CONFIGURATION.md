@@ -55,8 +55,8 @@ If the key is missing AND Ollama isn't running, document generation shows a frie
 | `AGENT_MIN_SCORE` | env / `.env` (worker) | `20` | Triage: a job's `match_score` must be at least this ([why 20](#why-agent_min_score-is-20)) |
 | `AGENT_MAX_JOB_AGE_DAYS` | env / `.env` (worker) | `14` | Triage: the job must have been seen by a scan within this many days (`last_seen_at`) |
 | `AGENT_MAX_DRAFTS_PER_RUN` | env / `.env` (worker) | `5` | Triage: at most this many new applications per run (`0` drafts nothing) |
-| `AGENT_LOCATIONS` | env / `.env` (worker) | `Bengaluru, Bangalore, Hyderabad, Pune, Chennai, Mumbai, Gurgaon, Gurugram, Noida, Delhi, NCR, India` | Triage: comma-separated. A job's location, or one of its postings', must contain one of these as whole words (case and spacing ignored) |
-| `AGENT_ACCEPT_GLOBAL_REMOTE` | env / `.env` (worker) | `false` | Triage: `true` also accepts remote jobs that don't mention India (plain "Remote", "Remote - USA"). Remote jobs that mention India are always accepted |
+| `AGENT_LOCATIONS` | env / `.env` (worker and API) | `Bengaluru, Bangalore, Hyderabad, Pune, Chennai, Mumbai, Gurgaon, Gurugram, Noida, Delhi, NCR, India` | Triage: comma-separated. A job's location, or one of its postings', must contain one of these as whole words (case and spacing ignored). The API marks and filters jobs with it (`GET /v1/jobs`) |
+| `AGENT_ACCEPT_GLOBAL_REMOTE` | env / `.env` (worker and API) | `false` | Triage: `true` also accepts remote jobs that don't mention India (plain "Remote", "Remote - USA"). Remote jobs that mention India are always accepted |
 | `AGENT_EXCLUDE_TITLE_WORDS` | env / `.env` (worker) | `senior,sr,staff,principal,lead,manager,director,head,architect,vp,distinguished` | Triage: comma-separated. A job whose **title** contains one of these as a whole word (case-insensitive) is not drafted for. `none` turns the filter off. Scoring is unchanged |
 | `AGENT_APPROVAL_TTL_DAYS` | env / `.env` (worker) | `7` | An application nobody approves, edits or declines within this many days of its latest draft expires |
 | `AGENT_MEMORY_MAX_BOOST` | env / `.env` (worker) | `5` | Triage: the most a job's matching `*_prefer` memories can add to its triage **order** key, in score points. Never added to its score, never past `AGENT_MIN_SCORE`. `0` turns the boost off |
@@ -66,8 +66,14 @@ If the key is missing AND Ollama isn't running, document generation shows a frie
 | `AGENT_FOLLOW_UP_DAYS` | env / `.env` (worker and API) | `7` | A follow-up is due this many days after you log `applied`, unless a reply is logged first. Read when `applied` is logged, so the API (or the Tracker UI) process needs it too |
 | `GMAIL_CREDENTIALS_FILE` | env / `.env` (worker) | — | Path of a Google OAuth **Desktop app** client JSON. Gmail drafts are on only when this is set |
 | `GMAIL_TOKEN_FILE` | env / `.env` (worker) | `data/secrets/gmail_token.json` | Where the OAuth token is written and read (gitignored) |
-| `API_TOKEN` | env / `.env` (API) | — | When set, every mutating API endpoint needs `Authorization: Bearer <API_TOKEN>` (401 otherwise). Unset: no check, so the API **refuses to listen beyond localhost** without it (`python -m backend.api --host 0.0.0.0` exits 2; Phase 8). Docker Compose requires it |
-| `AGENT_DAILY_TOKEN_BUDGET` | env / `.env` (worker) | `0` (off) | Tokens per day (midnight to midnight, Asia/Kolkata) the agent may spend. Over it, an application task is deferred to the next day, not failed ([budget](#the-daily-token-budget)). UI and CLI calls count toward it but are never blocked |
+| `API_TOKEN` | env / `.env` (API) | — | The bearer token for scripts: `Authorization: Bearer <API_TOKEN>`. Every operation except `/healthz` and login needs it or a [login session](#login-and-sessions). Unset: no token is valid. Without a token or a login password the API **refuses to listen beyond localhost** (`python -m backend.api --host 0.0.0.0` exits 2) |
+| `APP_ORIGINS` | env / `.env` (API) | `https://localhost,http://localhost:5173` | The origins the web app is served from, comma-separated. A login must come from one of them |
+| `WEB_PORT` | `.env` (Compose) | `443` | The port of the web app on `127.0.0.1`. With another one set `APP_ORIGINS` too: `https://localhost:8443` |
+| `API_URL` | env (`npm run dev`) | `http://127.0.0.1:8000` | Where the web app's dev server finds the API |
+| `TRUSTED_PROXIES` | env / `.env` (API) | — (Compose: `172.30.57.10`, its Caddy) | Reverse proxies in front of the API (IP addresses or CIDR ranges, comma-separated). `X-Forwarded-For` is believed only from these |
+| `SESSION_IDLE_HOURS` | env / `.env` (API, worker) | `12` | Hours after its last request a login session ends (`0.5` is 30 minutes; the least allowed is 5 minutes) |
+| `SESSION_MAX_DAYS` | env / `.env` (API, worker) | `7` | Days after the login it ends whatever happens |
+| `AGENT_DAILY_TOKEN_BUDGET` | env / `.env` (worker; the API shows it) | `0` (off) | Tokens per day (midnight to midnight, Asia/Kolkata) the agent may spend. Over it, an application task is deferred to the next day, not failed ([budget](#the-daily-token-budget)). UI and CLI calls count toward it but are never blocked |
 | `LOG_FORMAT` | env (worker, scheduler, API) | `json` | `json`: one JSON object per line with `task_id`, `kind`, `application_id`, `thread_id`; `text`: the previous format. Secrets are masked either way |
 | `HEARTBEAT_INTERVAL_S` | env (worker, scheduler) | `15` | How often each worker and scheduler process writes its heartbeat row |
 | `READY_HEARTBEAT_MAX_AGE_S` | env (API) | `120` | `GET /readyz`: a worker and a scheduler leader must have beaten within this many seconds |
@@ -115,7 +121,7 @@ The old default, 80, was above the best score in the corpus, so triage took noth
 
 ## Approvals and Gmail drafts (Phase 5)
 
-Every drafted application waits for you (`awaiting_approval`) in the Streamlit **Inbox** tab or via `POST /v1/applications/{id}/decision` ([API.md](docs/API.md#approval-gate-phase-5)). Approving builds the application packet. Nothing is ever sent or submitted: you apply from the apply link. A version nobody decides on within `AGENT_APPROVAL_TTL_DAYS` (7) expires.
+Every drafted application waits for you (`awaiting_approval`) in the web app's **Inbox** or via `POST /v1/applications/{id}/decision` ([API.md](docs/API.md#approval-gate-phase-5)). Approving builds the application packet. Nothing is ever sent or submitted: you apply from the apply link. A version nobody decides on within `AGENT_APPROVAL_TTL_DAYS` (7) expires.
 
 **Gmail drafts (optional).** With `GMAIL_CREDENTIALS_FILE` set, approving an application whose job description names a contact address also creates **one Gmail draft** to it, with the resume and cover letter attached. It is a draft: the agent cannot send it (the Gmail wrapper has no send code at all; the `gmail.compose` scope alone would allow it). To set it up:
 
@@ -154,7 +160,7 @@ Every reader (API, Streamlit, CLI) loads jobs through `backend/database/corpus.p
 2. **`data/jobs.json`**, the full local corpus (gitignored).
 3. **`data/sample_jobs.json`**, the committed 120-job sample used by deployments.
 
-The tracker still uses the `DB_*` dev defaults with nothing set. The corpus deliberately doesn't, so a DB-less deployment never tries to connect. For local development against the Docker database, set `DB_HOST=localhost` to have the collector and the app use Postgres:
+The tracker still uses the `DB_*` dev defaults with nothing set, the demo's too: next to a running Compose stack it writes into that database. The corpus deliberately doesn't, so a DB-less deployment never tries to connect. For local development against the Docker database, set `DB_HOST=localhost` to have the collector and the app use Postgres:
 
 ```powershell
 $env:DB_HOST = "localhost"
@@ -238,8 +244,9 @@ after `RETENTION_DEAD_DAYS`; the LangGraph checkpoints of finished threads
 and finished agent runs), **keeping each thread's latest checkpoint** so
 it can still be read and resumed; job scores of cache keys and profile
 hashes other than the current and the previous one (rows an application
-points at stay); and old usage and heartbeat rows. Run it by hand, or see
-what it would free:
+points at stay); old usage and heartbeat rows; and expired login sessions
+and day-old login throttle counters. Run it by hand, or see what it would
+free:
 
 ```bash
 python -m backend.ops.retention --dry-run
@@ -253,14 +260,62 @@ that did not finish". **Retry** (or `POST
 /v1/applications/{id}/decision/retry`) resumes it where it stopped:
 nothing is done twice and the Gmail draft stays exactly-once.
 
+### The app's user
+
+The app has one user. Events, applications and memories belong to one row of
+`users`, marked `is_owner`. Its email and name are labels that follow your
+profile: correct your email, or upload a resume with another one, and the
+tracker, the memories and the applications stay yours.
+
+A database from before v3 has no marked row. The first time one is needed, the
+app takes the row with your profile's email, or, if there is none, the row with
+the most events, applications and memories. It never deletes or merges another
+row. If another one holds something, the log says which, by number. To use that
+one instead, stop the app and run this in the database (here for row 2):
+
+```sql
+BEGIN;
+UPDATE users SET is_owner = false WHERE is_owner;
+UPDATE users SET is_owner = true WHERE id = 2;
+COMMIT;
+```
+
+### Login and sessions
+
+The web app logs in with one password, set on the host with
+`python -m backend.api.set_password` (in Compose, before the first
+`docker compose up` too: `docker compose run --rm api python -m
+backend.api.set_password`). It asks twice, without echo. A script pipes it in
+with `--stdin`; it can't be an argument, which would end up in the shell
+history. It is stored as an argon2id hash, and changing it ends every session. How login, cookies and CSRF tokens work:
+[API.md](docs/API.md#authentication).
+
+- `APP_ORIGINS` must list the exact origin in the browser's address bar.
+  Logins from any other are refused with a 403.
+- `TRUSTED_PROXIES`: behind a reverse proxy, every request reaches the API
+  from the proxy's address. Name the proxy here so that the login throttle
+  sees the real client in `X-Forwarded-For`. The header is ignored from
+  everyone else, who could write anything into it. Without this setting all
+  clients behind the proxy share one throttle. In Compose it is already the
+  `web` service's Caddy: name single addresses, not whole Docker networks,
+  because every container in such a network could then claim to be anyone.
+- Start the API with `python -m backend.api`. A bare `uvicorn` applies its own
+  proxy-header handling first (add `--no-proxy-headers`).
+- A malformed value in any of these settings stops the API at startup.
+
 ### Security
 
-- The API refuses to listen on anything but localhost without
-  `API_TOKEN` (`python -m backend.api`, which the image and compose use,
-  exits 2; a direct `uvicorn --host 0.0.0.0` run fails at startup).
-- Compose requires `API_TOKEN` and publishes the API, the UI and the
+- Every API operation except `/healthz` and login needs the bearer token or
+  a login session, reads included. With neither configured they all answer
+  401, on localhost too.
+- The API refuses to listen on anything but localhost without `API_TOKEN` or
+  a login password it can confirm (`python -m backend.api`, which the image
+  and compose use, exits 2; a direct `uvicorn --host 0.0.0.0` run fails at
+  startup).
+- Compose publishes the web app, the API, the UI and the
   database on `127.0.0.1` only. The UI has no login and can approve
   decisions: publish it on another interface only behind your own auth.
-- Logs never carry `GROQ_API_KEY`, `API_TOKEN`, the database password or
-  the Gmail tokens: both log formats mask them, and the bearer token,
-  Groq key and Google token shapes, wherever they appear.
+- Logs never carry `GROQ_API_KEY`, `API_TOKEN`, the database password, the
+  Gmail tokens, or the login's passwords, session ids and CSRF tokens: both
+  log formats mask them, and the bearer token, Groq key and Google token
+  shapes, wherever they appear.

@@ -40,9 +40,10 @@ def test_nothing_else_names_a_langgraph_package_outside_the_block():
         assert not re.search(r"^(langgraph|langchain|langsmith)", outside, re.M), name
 
 
-# ---- the API framework (Phase 6): FastAPI + Starlette pinned everywhere -------
+# ---- the API framework: FastAPI, Starlette and Pydantic pinned everywhere -------
 
-API_PINS = ("fastapi", "starlette")
+API_PINS = ("fastapi", "starlette", "pydantic", "pydantic-core", "argon2-cffi",
+            "argon2-cffi-bindings")
 
 
 def _pins(text):
@@ -56,7 +57,7 @@ def _ci_install_pins():
     return dict(re.findall(r"\"?([A-Za-z][A-Za-z0-9_.\-]*)==([0-9][0-9A-Za-z.]*)\"?", line))
 
 
-def test_fastapi_and_starlette_are_pinned_identically_in_both_files_and_ci():
+def test_the_api_framework_is_pinned_identically_in_both_files_and_ci():
     reqs = _pins((ROOT / "requirements.txt").read_text(encoding="utf-8"))
     docker = _pins((ROOT / "requirements-docker.txt").read_text(encoding="utf-8"))
     ci = {k.lower(): v for k, v in _ci_install_pins().items()}
@@ -67,3 +68,15 @@ def test_fastapi_and_starlette_are_pinned_identically_in_both_files_and_ci():
     for name in ("requirements.txt", "requirements-docker.txt"):
         text = (ROOT / name).read_text(encoding="utf-8")
         assert not re.search(r"(?m)^fastapi\s*>=", text), name
+
+
+# ---- the PDF reader: another version can read a resume in another order ----------
+
+def test_pymupdf_is_pinned_identically_and_imported_by_its_name():
+    pins = [_pins((ROOT / name).read_text(encoding="utf-8")).get("pymupdf")
+            for name in ("requirements.txt", "requirements-docker.txt")]
+    assert pins[0] and pins[0] == pins[1]
+    # "fitz" is its old name, which newer versions leave out.
+    old = [p for p in (ROOT / "backend").rglob("*.py") if "node_modules" not in p.parts
+           and re.search(r"(?m)^\s*(import|from) fitz\b", p.read_text(encoding="utf-8"))]
+    assert old == []

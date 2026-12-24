@@ -1,0 +1,4 @@
+# The committed OpenAPI spec is generated with LF on every platform.
+docs/openapi.json text eol=lf
+# So are the frontend's types, from that spec.
+frontend/src/api/schema.ts text eol=lf linguist-generated

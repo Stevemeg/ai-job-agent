@@ -15,7 +15,8 @@
 | [ROADMAP.md](ROADMAP.md) | Completed / in progress / planned / future |
 | [SCREENSHOTS.md](SCREENSHOTS.md) | Shot list with captions for the README |
 | [V2_PLAN.md](V2_PLAN.md) | v2 phases 0–8: acceptance criteria and what each shipped |
-| [adr/](adr/README.md) | Architecture decision records: ADR-001 (v2) and its per-phase addenda |
+| [V2_1_PLAN.md](V2_1_PLAN.md) | v2.1 web frontend, phases U0–U6: acceptance criteria and the test baseline |
+| [adr/](adr/README.md) | Architecture decision records: ADR-001 (v2) and its per-phase addenda, ADR-002 (v2.1 web frontend) |
 | [RELEASE_AUDIT_V2.md](RELEASE_AUDIT_V2.md) | v2.0 release-readiness self-audit: findings and status |
 | [RELEASE_AUDIT_V1.md](RELEASE_AUDIT_V1.md) | v1.0 release-readiness audit + post-audit addendum |
 | [RELEASE_NOTES_v1.0.0.md](RELEASE_NOTES_v1.0.0.md) | GitHub release text, ready to paste |

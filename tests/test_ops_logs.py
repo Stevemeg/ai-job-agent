@@ -63,15 +63,15 @@ def test_configure_rejects_unknown_formats(monkeypatch):
         logs.configure()
 
 
-def test_metrics_and_readiness_without_a_database():
-    from fastapi.testclient import TestClient
-    from backend.api.app import app
-    c = TestClient(app)
+def test_metrics_and_readiness_without_a_database(api_client):
+    c = api_client()
     r = c.get("/metrics")
     assert r.status_code == 200
     assert r.headers["content-type"].startswith("text/plain; version=0.0.4")
     assert r.text.splitlines()[-1] == "aja_up 0"
     r = c.get("/readyz")
     assert r.status_code == 503
-    assert r.json() == {"ready": False, "checks": {"database": {
-        "ok": False, "error": "no database configured (DATABASE_URL or DB_HOST)"}}}
+    body = r.json()                                       # a problem, with the checks
+    assert body["detail"] == "Not ready: database."
+    assert (body["ready"], body["checks"]) == (False, {"database": {
+        "ok": False, "error": "no database configured (DATABASE_URL or DB_HOST)"}})

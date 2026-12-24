@@ -22,6 +22,7 @@ from sqlalchemy import text                       # noqa: E402
 from backend import taskqueue                     # noqa: E402
 from backend.agent import followups, store        # noqa: E402
 from backend.database import corpus               # noqa: E402
+from backend.database.owner import owner_id      # noqa: E402
 from backend.database.events import log_outcome   # noqa: E402
 from _fake_gmail import FakeGmailSession          # noqa: E402
 
@@ -62,7 +63,7 @@ def test_a_follow_up_worker_killed_after_gmail_create_leaves_exactly_one_draft(
     corpus.upsert_jobs([{"title": "AI Engineer", "company": "TestCo", "location": "Pune",
                          "tags": [], "clean_description": JD, "apply_link": "https://x/1",
                          "source": "ats"}])
-    user = store.user_for_profile(profile)
+    user = owner_id(profile)
     with pg.connect() as conn:
         job_id = conn.execute(text("SELECT id FROM canonical_jobs")).scalar()
     app_id = store.dispatch(user_id=user, job_id=job_id, match_score=30, profile_hash="p",

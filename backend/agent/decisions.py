@@ -38,6 +38,7 @@ from typing import Any
 from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import JSONB
 
+from ..database import notes
 from ..database.db import get_engine, init_db
 from . import store
 
@@ -265,27 +266,19 @@ def failed_decisions(limit: int = 50) -> list[dict]:
     retry_decision() can re-drive -- newest first, with the error."""
     init_db()
     with get_engine().connect() as conn:
-        rows = conn.execute(text("""
-            WITH latest AS (
-                SELECT DISTINCT ON (application_id) id, application_id, decision,
-                       application_version
-                FROM approvals ORDER BY application_id, application_version DESC, id DESC),
-            last_task AS (
-                SELECT DISTINCT ON (payload ->> 'approval_id') payload ->> 'approval_id'
-                       AS approval_id, id AS task_id, status
-                FROM tasks WHERE kind = :kind
-                ORDER BY payload ->> 'approval_id', id DESC)
+        rows = conn.execute(text(f"""
+            WITH {store._LAST_DECISIONS}
             SELECT a.id AS application_id, a.status, a.error, a.version,
                    l.id AS approval_id, l.decision, l.application_version,
                    c.title, COALESCE(c.company_display, c.company) AS company,
                    t.task_id
             FROM applications a
-            JOIN latest l ON l.application_id = a.id
-            JOIN last_task t ON t.approval_id = CAST(l.id AS TEXT)
+            JOIN last_decision l ON l.application_id = a.id
+            JOIN decision_task t ON t.approval_id = CAST(l.id AS TEXT)
             JOIN canonical_jobs c ON c.id = a.job_id
             WHERE t.status = 'dead'
             ORDER BY a.updated_at DESC LIMIT :limit"""),
-            {"kind": DECISION_KIND, "limit": limit}).mappings().all()
+            {"limit": limit}).mappings().all()
     return [dict(r) for r in rows]
 
 
@@ -387,9 +380,7 @@ def _transition(application_id: int, version: int, *, to: str, done: tuple[str, 
 
 
 def record_approved(application_id: int, decision: dict) -> bool:
-    note = (f"Approved application #{application_id} (version {decision['version']}); "
-            "the packet is ready -- nothing was sent or submitted."
-            + (f" Reason: {decision['reason']}" if decision.get("reason") else ""))
+    note = notes.approved(application_id, decision["version"], decision.get("reason"))
     return _transition(application_id, decision["version"], to="approved",
                        done=("approved",) + EXECUTED,
                        event=("approved", note, decision.get("source") or "user"))
@@ -397,12 +388,8 @@ def record_approved(application_id: int, decision: dict) -> bool:
 
 def record_declined(application_id: int, decision: dict) -> bool:
     expired = decision["action"] == "expire"
-    if expired:
-        note = (f"Application #{application_id} (version {decision['version']}) "
-                f"expired: {decision.get('reason') or 'no decision in time.'}")
-    else:
-        note = (f"Declined application #{application_id} (version {decision['version']})"
-                + (f": {decision['reason']}" if decision.get("reason") else "."))
+    note = (notes.expired if expired else notes.declined)(
+        application_id, decision["version"], decision.get("reason"))
     return _transition(application_id, decision["version"],
                        to="expired" if expired else "declined",
                        done=("expired",) if expired else ("declined",),

@@ -45,7 +45,9 @@ report what they would free and change nothing.
 Health (Phase 8): run() keeps this process's row in process_heartbeats
 fresh (backend.ops.heartbeat) with its state (standby / leader) and
 is_leader, so GET /readyz can tell a leader is running and the compose
-healthcheck that this container's scheduler is alive. Logs are JSON by
+healthcheck that this container's scheduler is alive. The leader's row also
+says when the next scan is due (info.next_scan_at): only this process knows,
+from the stored job; the API's SCAN_CRON may be another one. Logs are JSON by
 default (LOG_FORMAT).
 """
 from __future__ import annotations
@@ -406,8 +408,24 @@ class SchedulerService:
         for sig in (signal.SIGTERM, signal.SIGINT):
             signal.signal(sig, self._on_signal)
 
+    def _next_scan_at(self) -> str | None:
+        """When the stored scan job runs next, in UTC. None: not the leader,
+        paused, or it can't be read (a heartbeat must not fail for it)."""
+        if self.state != "leader" or self.scheduler is None:
+            return None
+        try:
+            job = self.scheduler.get_job(JOB_ID)
+        except Exception as exc:                            # noqa: BLE001
+            log.warning("scheduler: the next scan's time can't be read (%s)",
+                        exc.__class__.__name__)
+            return None
+        if job is None or job.next_run_time is None:
+            return None
+        return job.next_run_time.astimezone(timezone.utc).isoformat()
+
     def _status(self) -> tuple:
-        return self.state, self.state == "leader", {"cron": self.cron}
+        return (self.state, self.state == "leader",
+                {"cron": self.cron, "next_scan_at": self._next_scan_at()})
 
     def run(self) -> int:
         from ..ops.heartbeat import Heartbeat

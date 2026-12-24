@@ -1,8 +1,9 @@
 """
 db.py — Postgres connection layer + ORM models for users, canonical_jobs,
-events, tasks, job_scores, applications, application_artifacts, approvals,
-application_actions, agent_memories, llm_rate_limits and (Phase 8)
-process_heartbeats and llm_usage.
+events, tasks, job_scores, rankings, applications, application_artifacts, approvals,
+application_actions, agent_memories, llm_rate_limits, process_heartbeats,
+llm_usage and the login's auth_credentials, auth_sessions and
+login_throttle.
 
 Connection string is read from environment variables (see .env.example).
 Never hardcode credentials here -- this file is committed to your repo.
@@ -11,10 +12,12 @@ Usage:
     from backend.db.db import get_session, User, CanonicalJob, Event
 
     with get_session() as session:
-        user = session.query(User).filter_by(email="...").first()
+        jobs = session.query(CanonicalJob).filter_by(company="acme").all()
 """
+import hashlib
 import os
 import re
+import threading
 from contextlib import contextmanager
 
 from sqlalchemy import (
@@ -89,11 +92,16 @@ def get_session():
 # --------------------------------------------------------------------------
 class User(Base):
     __tablename__ = "users"
+    __table_args__ = (
+        Index("uq_users_owner", "is_owner", unique=True, postgresql_where=text("is_owner")),
+    )
 
     id = Column(Integer, primary_key=True)
     email = Column(String, nullable=False, unique=True)
     display_name = Column(String)
     created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
+    # The app's one user (database/owner.py): at most one row has it.
+    is_owner = Column(Boolean, nullable=False, server_default=text("false"))
 
     events = relationship("Event", back_populates="user")
 
@@ -148,7 +156,12 @@ CORE_EVENT_TYPES = (
 # POST /v1/tracker/events schema).
 AGENT_EVENT_TYPES = ("approved", "declined", "drafted")
 
-VALID_EVENT_TYPES = CORE_EVENT_TYPES + AGENT_EVENT_TYPES
+# v3: you wrote to them after applying. Logged by hand, like the v1 types, but
+# only for a job you applied for. It ends the reminder and is on the
+# timeline; it is no stage and no outcome, so nothing else reads it.
+FOLLOWED_UP = "followed_up"
+
+VALID_EVENT_TYPES = CORE_EVENT_TYPES + (FOLLOWED_UP,) + AGENT_EVENT_TYPES
 
 EVENT_TYPE_CHECK_NAME = "events_event_type_check"
 
@@ -169,6 +182,9 @@ class Event(Base):
         CheckConstraint(event_type_check_sql(), name=EVENT_TYPE_CHECK_NAME),
         CheckConstraint("source IN (%s)" % ", ".join(f"'{s}'" for s in EVENT_SOURCES),
                         name=EVENT_SOURCE_CHECK_NAME),
+        # One event per Idempotency-Key, whoever repeats the request.
+        Index("uq_events_idempotency_key", "user_id", "idempotency_key", unique=True,
+              postgresql_where=text("idempotency_key IS NOT NULL")),
     )
 
     id = Column(Integer, primary_key=True)
@@ -179,6 +195,7 @@ class Event(Base):
     score_breakdown = Column(JSONB)
     note = Column(Text)          # free-text note (tracker UI); nullable
     source = Column(Text)        # EVENT_SOURCES for agent events; NULL otherwise
+    idempotency_key = Column(Text)   # the request's, if it had one
     created_at = Column(TIMESTAMP(timezone=True), server_default=func.now())
 
     user = relationship("User", back_populates="events")
@@ -304,6 +321,37 @@ class LLMUsage(Base):
     application_id = Column(Integer)
 
 
+class AuthCredential(Base):
+    """The one login password (backend/auth/passwords.py): a single row.
+    Unrelated to `users`, whose rows follow the profile's email."""
+    __tablename__ = "auth_credentials"
+    __table_args__ = (CheckConstraint("id = 1", name="auth_credentials_id_check"),)
+
+    id = Column(Integer, primary_key=True, autoincrement=False)
+    password_hash = Column(Text, nullable=False)          # argon2id
+    changed_at = Column(TIMESTAMP(timezone=True), nullable=False, server_default=func.now())
+
+
+class AuthSession(Base):
+    """A login session (backend/auth/sessions.py). Only the id's SHA-256 is
+    stored; expiry is computed from the two timestamps."""
+    __tablename__ = "auth_sessions"
+
+    id_hash = Column(Text, primary_key=True)
+    created_at = Column(TIMESTAMP(timezone=True), nullable=False, server_default=func.now())
+    last_seen_at = Column(TIMESTAMP(timezone=True), nullable=False, server_default=func.now())
+
+
+class LoginThrottle(Base):
+    """Login attempts per client and overall (backend/auth/throttle.py)."""
+    __tablename__ = "login_throttle"
+
+    key = Column(Text, primary_key=True)                  # client:<address> | overall
+    level = Column(Float, nullable=False, server_default=text("0"))
+    updated_at = Column(TIMESTAMP(timezone=True), nullable=False, server_default=func.now())
+    next_at = Column(TIMESTAMP(timezone=True))            # no attempt before this
+
+
 JOB_SCORES_LOOKUP_INDEX = "idx_job_scores_profile_formula"
 
 
@@ -342,6 +390,20 @@ class JobScore(Base):
     score_breakdown = Column(JSONB(none_as_null=True))  # {skill_overlap, semantic, role, seniority}
     explanation = Column(JSONB(none_as_null=True))      # {strong_matches, likely_matches, missing_skills}
     scored_at = Column(TIMESTAMP(timezone=True), nullable=False,
+                       server_default=func.now())
+
+
+class Ranking(Base):
+    """One completed ranking of the corpus: job_scores holds every score of
+    this profile under this scoring regime (services/scoring.py). Written
+    when a rank execution finishes, so scores of a run that is still going
+    are never taken for a whole ranking. GET /v1/jobs shows the current
+    profile's, else the latest one."""
+    __tablename__ = "rankings"
+
+    profile_hash = Column(Text, primary_key=True)
+    cache_key = Column(Text, primary_key=True)
+    ranked_at = Column(TIMESTAMP(timezone=True), nullable=False,
                        server_default=func.now())
 
 
@@ -533,7 +595,56 @@ class AgentMemory(Base):
                         server_default=func.now(), onupdate=func.now())
 
 
+# --------------------------------------------------------------------------
+# Live updates (ADR-002 section 6): triggers that NOTIFY the API's event
+# streams. Mirrors schema.sql, which says why; a test compares the two.
+# --------------------------------------------------------------------------
+CHANGE_CHANNEL = "aja_changes"
+_CHANGE_FUNCTION = """
+CREATE OR REPLACE FUNCTION aja_notify_change() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_TABLE_NAME = 'auth_sessions' THEN      -- a deleted one: its id is the stored hash
+        PERFORM pg_notify('aja_changes', json_build_object(
+            'schema', TG_TABLE_SCHEMA, 'type', TG_ARGV[0], 'id', OLD.id_hash)::text);
+    ELSIF TG_OP = 'DELETE' THEN
+        PERFORM pg_notify('aja_changes', json_build_object(
+            'schema', TG_TABLE_SCHEMA, 'type', TG_ARGV[0], 'id', OLD.id)::text);
+    ELSE
+        PERFORM pg_notify('aja_changes', json_build_object(
+            'schema', TG_TABLE_SCHEMA, 'type', TG_ARGV[0], 'id', NEW.id)::text);
+    END IF;
+    RETURN NULL;
+END $$"""
+_CHANGE_TRIGGERS = (            # (name, table, definition)
+    ("tasks_notify_insert", "tasks", """AFTER INSERT ON tasks
+    FOR EACH ROW EXECUTE FUNCTION aja_notify_change('task')"""),
+    ("tasks_notify_update", "tasks", """AFTER UPDATE ON tasks
+    FOR EACH ROW WHEN ((OLD.status, OLD.attempts) IS DISTINCT FROM (NEW.status, NEW.attempts))
+    EXECUTE FUNCTION aja_notify_change('task')"""),
+    ("applications_notify_insert", "applications", """AFTER INSERT ON applications
+    FOR EACH ROW EXECUTE FUNCTION aja_notify_change('application')"""),
+    ("applications_notify_update", "applications", """AFTER UPDATE ON applications
+    FOR EACH ROW WHEN ((OLD.status, OLD.version, OLD.needs_review, OLD.error, OLD.follow_up_due)
+        IS DISTINCT FROM (NEW.status, NEW.version, NEW.needs_review, NEW.error, NEW.follow_up_due))
+    EXECUTE FUNCTION aja_notify_change('application')"""),
+    ("events_notify_insert", "events", """AFTER INSERT ON events
+    FOR EACH ROW WHEN (NEW.event_type NOT IN ('impression', 'click'))
+    EXECUTE FUNCTION aja_notify_change('tracker')"""),
+    ("agent_memories_notify_insert", "agent_memories", """AFTER INSERT ON agent_memories
+    FOR EACH ROW EXECUTE FUNCTION aja_notify_change('memory')"""),
+    ("agent_memories_notify_update", "agent_memories", """AFTER UPDATE ON agent_memories
+    FOR EACH ROW WHEN ((OLD.value, OLD.weight, OLD.active, OLD.provenance, OLD.evidence)
+        IS DISTINCT FROM (NEW.value, NEW.weight, NEW.active, NEW.provenance, NEW.evidence))
+    EXECUTE FUNCTION aja_notify_change('memory')"""),
+    ("agent_memories_notify_delete", "agent_memories", """AFTER DELETE ON agent_memories
+    FOR EACH ROW EXECUTE FUNCTION aja_notify_change('memory')"""),
+    ("auth_sessions_notify_delete", "auth_sessions", """AFTER DELETE ON auth_sessions
+    FOR EACH ROW EXECUTE FUNCTION aja_notify_change('session')"""),
+)
+
+
 _initialized = False
+_init_lock = threading.RLock()
 
 # pg_advisory_xact_lock key serializing schema setup across processes (API,
 # UI and worker can all start at once against a fresh database).
@@ -549,15 +660,41 @@ def init_db():
     API routes) may invoke this on every request without paying CREATE/ALTER
     round-trips each time (audit fix). create_all() and the migrations run
     in one transaction under the migration lock, so concurrent first
-    starts can't race each other's CREATE TABLE."""
+    starts can't race each other's CREATE TABLE. Threads that come first
+    together wait for one run: a second one would lock every table while the
+    first thread is already at work on them."""
     global _initialized
     if _initialized:
         return
-    with get_engine().begin() as conn:
-        _take_migration_lock(conn)
-        Base.metadata.create_all(conn)
-        _run_migrations(conn)
-    _initialized = True
+    with _init_lock:
+        if _initialized:
+            return
+        with get_engine().begin() as conn:
+            _take_migration_lock(conn)
+            ranked_before = _scores_without_rankings(conn)
+            Base.metadata.create_all(conn)
+            _run_migrations(conn)
+            if ranked_before:
+                _adopt_latest_ranking(conn)
+        _initialized = True
+
+
+def _scores_without_rankings(conn):
+    """A database from before the rankings table (v3.0.0), with scores."""
+    return conn.execute(text(
+        "SELECT to_regclass('job_scores') IS NOT NULL "
+        "AND to_regclass('rankings') IS NULL")).scalar()
+
+
+def _adopt_latest_ranking(conn):
+    """Once, when the rankings table is created: the newest scores were
+    written by a ranking that finished before the upgrade. Older ones are
+    not adopted, because maintenance may have pruned them to a few rows."""
+    conn.execute(text(
+        "INSERT INTO rankings (profile_hash, cache_key, ranked_at) "
+        "SELECT profile_hash, cache_key, MAX(scored_at) FROM job_scores "
+        "GROUP BY profile_hash, cache_key ORDER BY MAX(scored_at) DESC LIMIT 1 "
+        "ON CONFLICT DO NOTHING"))
 
 
 def _take_migration_lock(conn):
@@ -612,11 +749,35 @@ def _column_exists(conn, table, column):
         "AND column_name = :c"), {"t": table, "c": column}).scalar())
 
 
+def _add_columns(conn, table, *columns):
+    """Add the columns the table lacks ("name TYPE ..."). It looks first:
+    ALTER TABLE ... ADD COLUMN IF NOT EXISTS locks the whole table even when
+    it has nothing to add. Every process runs the migrations when it starts,
+    and the health checks of the worker and the scheduler start one every 30
+    seconds: whoever used two tables at that moment was ended as a deadlock."""
+    present = set(conn.execute(text(
+        "SELECT column_name FROM information_schema.columns "
+        "WHERE table_schema = current_schema() AND table_name = :t"), {"t": table}).scalars())
+    for column in columns:
+        if column.split()[0] not in present:
+            conn.execute(text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column}"))
+
+
+def _create_unique_index(conn, name, definition):
+    """The same for an index: IF NOT EXISTS locks out the table's writers
+    before it looks."""
+    if conn.execute(text(
+            "SELECT 1 FROM pg_indexes WHERE schemaname = current_schema() "
+            "AND indexname = :n"), {"n": name}).first() is None:
+        conn.execute(text(f"CREATE UNIQUE INDEX IF NOT EXISTS {name} ON {definition}"))
+
+
 def _run_migrations(conn=None):
     """Idempotent, additive migrations for columns added after the original
     schema.sql shipped. create_all() does NOT alter existing tables, so
-    databases created before a column existed need these. Each statement is
-    IF NOT EXISTS (or checks first) -- safe to run on every startup. (Whole
+    databases created before a column existed need these. Each step checks
+    first and locks no table that is current, so every startup can run them
+    while others are at work (_add_columns says why). (Whole
     new tables need nothing here: create_all() creates missing tables, with
     their indexes and constraints -- that is how existing databases get
     tasks (Phase 1) and job_scores (Phase 3).)
@@ -628,27 +789,18 @@ def _run_migrations(conn=None):
             _run_migrations(own)
         return
     _take_migration_lock(conn)
-    conn.execute(text(
-        "ALTER TABLE events ADD COLUMN IF NOT EXISTS note TEXT"))
+    _add_columns(conn, "events", "note TEXT")
     # v2 corpus identity + change detection. The DEFAULT backfills
     # existing rows with an empty postings list.
-    conn.execute(text(
-        "ALTER TABLE canonical_jobs ADD COLUMN IF NOT EXISTS "
-        "postings JSONB NOT NULL DEFAULT '[]'::jsonb"))
-    conn.execute(text(
-        "ALTER TABLE canonical_jobs ADD COLUMN IF NOT EXISTS content_hash TEXT"))
-    conn.execute(text(
-        "ALTER TABLE canonical_jobs ADD COLUMN IF NOT EXISTS "
-        "content_changed_at TIMESTAMPTZ"))
+    _add_columns(conn, "canonical_jobs", "postings JSONB NOT NULL DEFAULT '[]'::jsonb",
+                 "content_hash TEXT", "content_changed_at TIMESTAMPTZ")
     # v2 queue (Phase 2) columns on a Phase 1 tasks table. The partial
     # unique index allows one queued/running task per concurrency_key; all
     # pre-existing rows have a NULL key, so it builds without conflicts.
-    for column in ("concurrency_key TEXT", "result JSONB",
-                   "started_at TIMESTAMPTZ", "finished_at TIMESTAMPTZ"):
-        conn.execute(text(f"ALTER TABLE tasks ADD COLUMN IF NOT EXISTS {column}"))
-    conn.execute(text(
-        f"CREATE UNIQUE INDEX IF NOT EXISTS {TASK_CONCURRENCY_INDEX} "
-        f"ON tasks (concurrency_key) WHERE {_task_active_predicate()}"))
+    _add_columns(conn, "tasks", "concurrency_key TEXT", "result JSONB",
+                 "started_at TIMESTAMPTZ", "finished_at TIMESTAMPTZ")
+    _create_unique_index(conn, TASK_CONCURRENCY_INDEX,
+                         f"tasks (concurrency_key) WHERE {_task_active_predicate()}")
     # Phase 3 review: job_scores is keyed on the scoring fingerprint
     # (scoring.cache_key()), not the bare FORMULA_VERSION. The rename keeps
     # the primary key and lookup index (they follow the column); the old
@@ -664,48 +816,78 @@ def _run_migrations(conn=None):
     # superset, so existing rows validate). An up-to-date constraint is left
     # alone: re-running never rewrites it (same pg_constraint oid).
     # Phase 5: the posting triage matched on location (agent/locations.py).
-    conn.execute(text(
-        "ALTER TABLE applications ADD COLUMN IF NOT EXISTS posting JSONB"))
+    _add_columns(conn, "applications", "posting JSONB")
     _migrate_phase5(conn)
     _migrate_phase6(conn)
     _migrate_phase7(conn)
     _migrate_phase8(conn)
+    _migrate_v3(conn)
+    _migrate_change_triggers(conn)
     if not event_type_check_is_current(_event_type_check_def(conn)):
         _replace_check(conn, "events", EVENT_TYPE_CHECK_NAME, event_type_check_sql())
+
+
+def _migrate_change_triggers(conn):
+    """Create the triggers behind GET /v1/events, or replace them when their
+    definition here changed. CREATE TRIGGER locks out writers, so nothing
+    runs when they are current: the function's comment holds a hash of the
+    definitions."""
+    version = hashlib.sha256(
+        repr((_CHANGE_FUNCTION, _CHANGE_TRIGGERS)).encode("utf-8")).hexdigest()[:16]
+    current = conn.execute(text(
+        "SELECT obj_description(oid, 'pg_proc') FROM pg_proc "
+        "WHERE proname = 'aja_notify_change' "
+        "AND pronamespace = CAST(current_schema() AS regnamespace)")).scalar()
+    present = set(conn.execute(text(
+        "SELECT t.tgname FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid "
+        "WHERE c.relnamespace = CAST(current_schema() AS regnamespace) "
+        "AND NOT t.tgisinternal")).scalars())
+    if current == version and {name for name, _, _ in _CHANGE_TRIGGERS} <= present:
+        return
+    conn.exec_driver_sql(_CHANGE_FUNCTION)
+    for name, table, definition in _CHANGE_TRIGGERS:
+        conn.exec_driver_sql(f"DROP TRIGGER IF EXISTS {name} ON {table}")
+        conn.exec_driver_sql(f"CREATE TRIGGER {name} {definition}")
+    conn.exec_driver_sql(f"COMMENT ON FUNCTION aja_notify_change() IS '{version}'")
+
+
+def _migrate_v3(conn):
+    """v3 on a v2.0.0 database. rankings and the login's tables are new:
+    create_all() made them."""
+    # The app's one user. Which row it is, is decided where the profile is at
+    # hand (owner.owner_id), not here: the scheduler migrates too, and has none.
+    _add_columns(conn, "users", "is_owner BOOLEAN NOT NULL DEFAULT false")
+    _create_unique_index(conn, "uq_users_owner", "users (is_owner) WHERE is_owner")
+    # A repeated POST /v1/tracker/events logs one event.
+    _add_columns(conn, "events", "idempotency_key TEXT")
+    _create_unique_index(conn, "uq_events_idempotency_key",
+                         "events (user_id, idempotency_key) WHERE idempotency_key IS NOT NULL")
 
 
 def _migrate_phase8(conn):
     """Phase 8 on a Phase 7 database. process_heartbeats and llm_usage are
     new tables: create_all() made them."""
     # Budget deferrals are counted apart from rate-limit deferrals.
-    conn.execute(text(
-        "ALTER TABLE tasks ADD COLUMN IF NOT EXISTS budget_deferrals INT NOT NULL DEFAULT 0"))
+    _add_columns(conn, "tasks", "budget_deferrals INT NOT NULL DEFAULT 0")
 
 
 def _migrate_phase7(conn):
     """Phase 7 on a Phase 6 database (each step checks first).
     llm_rate_limits is a new table: create_all() made it."""
     # Rate-limit deferrals: retries that consumed no attempt, and their wait.
-    conn.execute(text(
-        "ALTER TABLE tasks ADD COLUMN IF NOT EXISTS deferrals INT NOT NULL DEFAULT 0"))
-    conn.execute(text(
-        "ALTER TABLE tasks ADD COLUMN IF NOT EXISTS "
-        "deferred_s DOUBLE PRECISION NOT NULL DEFAULT 0"))
+    _add_columns(conn, "tasks", "deferrals INT NOT NULL DEFAULT 0",
+                 "deferred_s DOUBLE PRECISION NOT NULL DEFAULT 0")
     # The company's display name (the unique key is unchanged).
-    conn.execute(text(
-        "ALTER TABLE canonical_jobs ADD COLUMN IF NOT EXISTS company_display TEXT"))
+    _add_columns(conn, "canonical_jobs", "company_display TEXT")
 
 
 def _migrate_phase6(conn):
     """Phase 6 on a Phase 5 database (each step checks first).
     agent_memories is a new table: create_all() made it."""
     # Which memories moved an application up the triage order.
-    conn.execute(text(
-        "ALTER TABLE applications ADD COLUMN IF NOT EXISTS memory_effects JSONB"))
+    _add_columns(conn, "applications", "memory_effects JSONB")
     # Follow-ups: the due flag and the follow-up draft action.
-    conn.execute(text(
-        "ALTER TABLE applications ADD COLUMN IF NOT EXISTS "
-        "follow_up_due BOOLEAN NOT NULL DEFAULT false"))
+    _add_columns(conn, "applications", "follow_up_due BOOLEAN NOT NULL DEFAULT false")
     name = "application_actions_action_check"
     if not check_allows_exactly(_check_def(conn, "application_actions", name),
                                 "action", ACTION_KINDS):
@@ -717,18 +899,14 @@ def _migrate_phase5(conn):
     first, so re-running changes nothing. approvals and
     application_actions are new tables: create_all() made them."""
     # Who caused an agent event.
-    conn.execute(text("ALTER TABLE events ADD COLUMN IF NOT EXISTS source TEXT"))
+    _add_columns(conn, "events", "source TEXT")
     if _check_def(conn, "events", EVENT_SOURCE_CHECK_NAME) is None:
         conn.execute(text(
             f"ALTER TABLE events ADD CONSTRAINT {EVENT_SOURCE_CHECK_NAME} "
             f"CHECK ({_in_list('source', EVENT_SOURCES)})"))
     # The application's review flag and documents version.
-    conn.execute(text(
-        "ALTER TABLE applications ADD COLUMN IF NOT EXISTS "
-        "needs_review BOOLEAN NOT NULL DEFAULT false"))
-    conn.execute(text(
-        "ALTER TABLE applications ADD COLUMN IF NOT EXISTS "
-        "version INTEGER NOT NULL DEFAULT 0"))
+    _add_columns(conn, "applications", "needs_review BOOLEAN NOT NULL DEFAULT false",
+                 "version INTEGER NOT NULL DEFAULT 0")
     # The new status set. Phase 4's drafted / needs_review rows are
     # awaiting the user now: version 1 (their one draft), with the flag
     # carrying what 'needs_review' meant -- and the approval expiry task

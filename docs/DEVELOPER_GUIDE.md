@@ -37,7 +37,8 @@ cd backend/database && docker compose up -d && cd ../..   # outcome logging (Pos
 | `backend/job_scraper/` | Collectors, dedup, ranking scripts, diagnostics | Adding job sources |
 | `backend/resume_engine/` | Ollama tailoring, validator, docx generation | Document-generation features |
 | `backend/database/` | Postgres schema, events, Docker Compose | Event/outcome features |
-| `backend/ui/` | `app.py` (router) + `views/` + `theme.py` | UI only — no business logic here, ever |
+| `backend/ui/` | The DB-less Streamlit demo: `app.py` (router) + `views/` + `theme.py` | The demo only. No agent, no decisions: it has no login (`tests/test_demo_app.py`) |
+| `frontend/` | The web app: React + TypeScript on the generated API client | Every screen |
 | `data/` | Corpus, profile, ranked output, generated docs | Gitignore user data in public forks |
 | `datasets/` | `skills_database.csv` (skill, category, domain) | Adding recognizable skills |
 | `docs/` | You are here | — |
@@ -49,8 +50,9 @@ cd backend/database && docker compose up -d && cd ../..   # outcome logging (Pos
 python -m backend.job_scraper.ats_collector        # collect
 python -m backend.job_scraper.dedupe_jobs          # dedup
 python -m backend.job_scraper.run_real_ranking     # rank + save ranked_jobs.json (--log for Postgres)
-streamlit run backend/ui/app.py                    # UI (docs generation also in-app)
-uvicorn backend.api.app:app --reload               # REST API (/docs)
+streamlit run backend/ui/app.py                    # the DB-less demo
+API_TOKEN=dev uvicorn backend.api.app:app --reload # REST API (/docs); send Authorization: Bearer dev
+python -m backend.api.openapi                      # after an API change: rewrite docs/openapi.json (CI checks it)
 pytest tests/ -q                                   # 68 tests
 python -m backend.resume_engine.resume_tailor --rank 1   # LLM auto-selects:
 python -m backend.resume_engine.cover_letter --rank 1    # Ollama local / Groq if key set
@@ -76,7 +78,7 @@ python -m backend.job_scraper.gate_breakdown       # diagnostics
 
 **Add a market skill:** add `"Skill": r"\bregex\b"` to `MARKET_SKILLS` in `analysis/skill_gap.py`. Word-boundary regexes; beware short tokens (see the `Go` false-positive comment — `\bgo\b` measured 26.1% fake demand vs. 0.9% real).
 
-**Add a health dimension:** new `_score_x(profile) -> (pts, findings)` in `analysis/resume_health.py`, register in `compute_health` dims, add its explanation string to `HEALTH_EXPLANATIONS` in `ui/views/analysis.py`.
+**Add a health dimension:** new `_score_x(profile) -> (pts, findings)` in `analysis/resume_health.py`, register in `compute_health` dims, add its explanation string to `HEALTH_EXPLANATIONS` in `analysis/labels.py`.
 
 ## Gotchas
 

@@ -9,12 +9,10 @@ import pytest
 pytest.importorskip("fastapi")
 pytest.importorskip("sqlalchemy")
 
-from fastapi.testclient import TestClient          # noqa: E402
 from sqlalchemy import text                        # noqa: E402
 
 from backend import taskqueue                      # noqa: E402
 from backend.api import deps                       # noqa: E402
-from backend.api.app import app                    # noqa: E402
 from backend.api.routers import rankings as rankings_router  # noqa: E402
 from backend.database import corpus                # noqa: E402
 from backend.services import ranking               # noqa: E402
@@ -43,7 +41,7 @@ def _fake_scorer(profile):
 
 
 @pytest.fixture
-def api(pg, tmp_path, monkeypatch, profile):
+def api(pg, tmp_path, monkeypatch, profile, api_client):
     profile_file = tmp_path / "candidate_profile.json"
     profile_file.write_text(json.dumps(profile), encoding="utf-8")
     ranked_file = tmp_path / "ranked_jobs.json"
@@ -54,7 +52,7 @@ def api(pg, tmp_path, monkeypatch, profile):
             (ranking, "RANKED_FILE", ranked_file),
             (ranking, "_make_scorer", _fake_scorer)]:
         monkeypatch.setattr(module, attr, value)
-    return TestClient(app), ranked_file
+    return api_client(), ranked_file
 
 
 def _seed(n=3):

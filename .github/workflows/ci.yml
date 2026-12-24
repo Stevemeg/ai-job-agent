@@ -64,13 +64,18 @@ jobs:
         # logic: the ranking tests run the real matcher with the embedding
         # similarity stubbed. The agent tests need LangGraph and its
         # checkpointer, at the versions requirements.txt pins (its
-        # agent-pins block, transitive dependencies included). FastAPI and
-        # Starlette are pinned to the versions requirements.txt pins.
+        # agent-pins block, transitive dependencies included). FastAPI,
+        # Starlette and Pydantic are pinned to the versions requirements.txt
+        # pins: together they decide what docs/openapi.json looks like. The
+        # event stream tests need a real server: uvicorn as production runs it.
         run: |
-          pip install sqlalchemy psycopg2-binary "fastapi==0.165.0" "starlette==1.10.0" httpx python-multipart requests beautifulsoup4 "apscheduler>=3.10,<4"
+          pip install sqlalchemy psycopg2-binary "fastapi==0.165.0" "starlette==1.10.0" "pydantic==2.13.4" "pydantic-core==2.46.4" "argon2-cffi==25.1.0" "argon2-cffi-bindings==26.2.0" "uvicorn[standard]>=0.29" httpx python-multipart requests beautifulsoup4 "apscheduler>=3.10,<4"
           sed -n '/^# agent-pins:begin/,/^# agent-pins:end/p' requirements.txt > /tmp/agent-requirements.txt
           pip install -r /tmp/agent-requirements.txt
           pip check
+
+      - name: The committed OpenAPI spec matches the API
+        run: python -m backend.api.openapi --check
 
       - name: Install the docx generators' Node deps
         # The .docx rendering tests run the real generators.
@@ -126,3 +131,118 @@ jobs:
                   assert needle in z.read("word/document.xml").decode(), path
               print(f"rendered {path} ({path.stat().st_size} bytes)")
           PY
+
+  # The web app by itself: no API, no browser.
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: The image builds with the Node version of .nvmrc
+        run: grep -qxF "FROM node:$(cat .nvmrc)-alpine AS build" Dockerfile
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: The API types match docs/openapi.json
+        run: npm run api:check
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Bundle size
+        run: npm run --silent size | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # The real stack in real browsers: Postgres, the API and Caddy as
+  # docker-compose.yml defines them. No worker, so a scan stays queued and
+  # nothing is fetched from job boards or asked of an LLM.
+  web-smoke:
+    runs-on: ubuntu-latest
+    env:
+      LLM_PROVIDER: fake
+      E2E_PASSWORD: only for this throwaway database
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build the images, and install the browsers meanwhile
+        run: |
+          docker compose build --quiet api web &
+          build=$!
+          npm ci --prefix frontend --no-audit --no-fund
+          (cd frontend && npx playwright install --with-deps chromium firefox webkit)
+          wait "$build"
+
+      - name: First run, as documented (set the password, then start)
+        run: |
+          printf '%s' "$E2E_PASSWORD" | docker compose run --rm -T api python -m backend.api.set_password --stdin
+          docker compose up --detach --wait --wait-timeout 120 db api web
+
+      # LLM_PROVIDER is fake, nothing here reads job boards, and every job of the
+      # seed has its score: no language model and no embedding model is used.
+      - name: Browser tests (Chromium, Firefox, WebKit), then the proxy's
+        working-directory: frontend
+        run: |
+          failed=0
+          seed() { docker compose run --rm --no-deps -T worker python - < e2e/seed.py; }
+          run() {
+            seed
+            npx playwright test --project="$1" --output="test-results/$1" || failed=1
+          }
+          for project in chromium firefox webkit; do run "$project"; done
+          # They leave a scan in the queue. The seed takes it out, so the worker
+          # never sees it.
+          seed
+          docker compose up --detach --wait --wait-timeout 120 worker
+          for project in work-chromium work-firefox work-webkit screens keep upload proxy; do
+            run "$project"
+          done
+          exit "$failed"
+
+      - name: The login throttle counted one client, not the made-up addresses
+        run: |
+          keys=$(docker compose exec -T db psql -At -U ai_job_agent -d ai_job_agent \
+                 -c "SELECT key FROM login_throttle WHERE key <> 'overall'")
+          echo "$keys"
+          test "$(echo "$keys" | wc -l)" -eq 1
+          ! echo "$keys" | grep -F 203.0.113.
+
+      - name: Logs
+        if: failure()
+        run: docker compose logs --no-color --tail 200
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: web-screenshots
+          path: frontend/screenshots/
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: web-traces
+          path: frontend/test-results/
+          if-no-files-found: ignore

@@ -80,7 +80,8 @@ def _scheduler(max_age: float) -> dict:
     return {"ok": leader is not None, "alive": len(rows),
             "leader": leader["process_id"] if leader else None,
             "age_s": round(float(leader["age_s"]), 1) if leader else None,
-            "max_age_s": max_age}
+            "max_age_s": max_age,
+            "next_scan_at": (leader["info"] or {}).get("next_scan_at") if leader else None}
 
 
 QUEUE_SQL = """
@@ -116,19 +117,26 @@ def _budget() -> dict:
         return {"ok": True, "error": f"{exc.__class__.__name__}: {exc}"}
 
 
+def components() -> dict:
+    """The checks that read the database: worker, scheduler, queue and
+    llm_budget. One that fails reports its error; the others still run."""
+    checks: dict = {}
+    for name, check in (("worker", lambda: _workers(heartbeat_max_age_s())),
+                        ("scheduler", lambda: _scheduler(heartbeat_max_age_s())),
+                        ("queue", lambda: _queue(max_queue_lag_s())),
+                        ("llm_budget", _budget)):
+        try:
+            checks[name] = check()
+        except Exception as exc:                            # noqa: BLE001
+            checks[name] = {"ok": False, "error": f"{exc.__class__.__name__}: {exc}"}
+    return checks
+
+
 def readiness() -> tuple[bool, dict]:
     """(ready, report): see the module docstring."""
     checks: dict = {"database": _database()}
     if checks["database"]["ok"]:
-        max_age = heartbeat_max_age_s()
-        for name, check in (("worker", lambda: _workers(max_age)),
-                            ("scheduler", lambda: _scheduler(max_age)),
-                            ("queue", lambda: _queue(max_queue_lag_s())),
-                            ("llm_budget", _budget)):
-            try:
-                checks[name] = check()
-            except Exception as exc:                        # noqa: BLE001
-                checks[name] = {"ok": False, "error": f"{exc.__class__.__name__}: {exc}"}
+        checks.update(components())
     ready = all(c.get("ok") for c in checks.values()) and len(checks) > 1
     return ready, {"ready": ready, "checks": checks}
 

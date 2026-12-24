@@ -14,11 +14,14 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response
 
+from ..problems import problems
+
 router = APIRouter(prefix="/ltr", tags=["ltr"])
 
 
 @router.get("/export", response_class=Response,
-            responses={200: {"content": {"text/csv": {}}}})
+            responses={200: {"content": {"text/csv": {"schema": {"type": "string"}}}},
+                       **problems(503)})
 def export_outcomes():
     from ...database.corpus import db_configured
     from ...ltr import MIN_LABELLED_OUTCOMES

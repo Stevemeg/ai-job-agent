@@ -58,13 +58,14 @@ def test_a_decision_that_died_after_it_was_applied_is_retried_exactly_once(
     assert taskqueue.get_task(made["task_id"])["status"] == "dead"
     app = store.get_application(app_id)
     assert app["status"] == "ready_to_apply" and "503" in app["error"]
+    assert (app["last_decision"]["decision"], app["last_decision"]["state"]) == (
+        "approve", "failed")
     [failed] = decisions.failed_decisions()
     assert (failed["application_id"], failed["decision"], failed["task_id"]) == (
         app_id, "approve", made["task_id"])
-    from backend.ui.views.inbox_lines import failed_decision_line
-    assert failed_decision_line(failed).startswith(
-        "AI Engineer — TestCo: your approve of version 1 did not finish "
-        "(status ready_to_apply): RuntimeError: Gmail answered 503")
+    assert (failed["title"], failed["company"], failed["application_version"],
+            failed["status"]) == ("AI Engineer", "TestCo", 1, "ready_to_apply")
+    assert failed["error"].startswith("RuntimeError: Gmail answered 503")
     assert gmail.drafts() == []
 
     retry = decisions.retry_decision(app_id)
@@ -149,10 +150,8 @@ def test_a_decision_that_died_before_it_was_applied_is_decided_again(agent_env, 
     assert store.get_application(app_id)["status"] == "declined"
 
 
-def test_the_retry_endpoint(agent_env, gmail, monkeypatch):
-    from fastapi.testclient import TestClient
-    from backend.api.app import app
-    c = TestClient(app)
+def test_the_retry_endpoint(agent_env, gmail, monkeypatch, api_client):
+    c = api_client()
     app_id, _ = _draft(agent_env, monkeypatch, jd=JD_WITH_EMAIL)
     assert c.post(f"/v1/applications/{app_id}/decision/retry").status_code == 409
     kill_the_decision(agent_env, app_id, monkeypatch)

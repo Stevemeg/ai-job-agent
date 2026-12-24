@@ -1,24 +1,26 @@
-# Full stack: PostgreSQL + FastAPI + Streamlit + the task worker + the scan scheduler.
+# Full stack: PostgreSQL + FastAPI + the web app + the task worker + the scan scheduler.
 #
+#   # first run only: the login password (asked twice, at least 12 characters)
+#   docker compose run --rm --build api python -m backend.api.set_password
 #   docker compose up --build
 #   # first run only: seed the DB corpus the worker ranks against
 #   docker compose exec api python -m backend.database.corpus import data/sample_jobs.json
 #
-#   UI:   http://localhost:8501
+#   Web:  https://localhost
 #   API:  http://localhost:8000/docs  (GET /readyz, GET /metrics)
 #   DB:   localhost:5432 (ai_job_agent / see .env)
 #
-# Security (Phase 8): API_TOKEN must be set in .env -- the API refuses to
-# listen beyond localhost without it, and compose stops with a message if
-# it is missing. Published ports bind 127.0.0.1 only: the UI has no login
-# and can approve decisions, and the database has a default password.
+# Security: the API needs a login password (above) or API_TOKEN in .env.
+# Without either it refuses to listen beyond localhost: its container exits
+# and restarts, and `docker compose logs api` says why.
+# Published ports bind 127.0.0.1 only: the database has a default password.
 # Publish them on other interfaces deliberately, behind your own auth.
 #
 # ./data and ./uploads are bind-mounted, so profiles, corpora, and rankings
 # are shared between containers AND with host-side CLI runs (resume tailoring
 # via Ollama still runs on the host -- it needs the Ollama daemon).
 #
-# Rankings run on the worker: the API and UI only enqueue "rank" tasks in
+# Rankings run on the worker: the API only enqueues "rank" tasks in
 # Postgres, and the worker is the single writer of data/ranked_jobs.json.
 # The scheduler enqueues a "scan" (collect -> upsert -> incremental rank)
 # every SCAN_CRON (default 09:00 IST); the worker runs that too.
@@ -62,17 +64,30 @@ services:
       DB_USER: ${DB_USER:-ai_job_agent}
       DB_PASSWORD: ${DB_PASSWORD:-dev_password_change_me}
       DB_NAME: ${DB_NAME:-ai_job_agent}
-      # Bearer token for the mutating endpoints (decisions included); reads
-      # stay open. Required: the API won't listen on 0.0.0.0 without it.
-      API_TOKEN: ${API_TOKEN:?set API_TOKEN in .env -- the API refuses to listen beyond localhost without it}
+      # Bearer token for scripts. Optional: the API starts with this or with
+      # a login password (set_password, at the top of this file).
+      API_TOKEN: ${API_TOKEN:-}
+      # Login (CONFIGURATION.md). Empty: the defaults.
+      APP_ORIGINS: ${APP_ORIGINS:-}
+      # Only Caddy (the web service, at its fixed address below) may say who
+      # the client is; the login throttle counts by that.
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-172.30.57.10}
+      SESSION_IDLE_HOURS: ${SESSION_IDLE_HOURS:-12}
+      SESSION_MAX_DAYS: ${SESSION_MAX_DAYS:-7}
       # Logging 'applied' (POST /v1/tracker/events) schedules the follow-up.
       AGENT_FOLLOW_UP_DAYS: ${AGENT_FOLLOW_UP_DAYS:-7}
+      # GET /v1/jobs marks the jobs in these locations, and GET /v1/overview
+      # shows the token budget: the worker's values.
+      AGENT_LOCATIONS: ${AGENT_LOCATIONS:-}
+      AGENT_ACCEPT_GLOBAL_REMOTE: ${AGENT_ACCEPT_GLOBAL_REMOTE:-false}
+      AGENT_DAILY_TOKEN_BUDGET: ${AGENT_DAILY_TOKEN_BUDGET:-0}
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
       - ./data:/app/data
       - ./uploads:/app/uploads
       - models:/models
+    networks: [default, edge]
     depends_on:
       db:
         condition: service_healthy
@@ -84,7 +99,7 @@ services:
 
   # Durable task worker (ADR-001 §2): claims queued tasks from Postgres with
   # SKIP LOCKED, heartbeats its lease, and retries failures with backoff.
-  # Same image as api/ui. It refuses to start without a reachable DB.
+  # Same image as api. It refuses to start without a reachable DB.
   # `docker compose stop` sends SIGTERM: the worker stops claiming and lets
   # the current task finish within --grace. stop_grace_period must be longer
   # than that, or Docker SIGKILLs it first (the task is then retried by the
@@ -127,13 +142,17 @@ services:
       AGENT_LEARN_TITLE_DECLINES: ${AGENT_LEARN_TITLE_DECLINES:-3}
       AGENT_LEARN_PREFER_APPROVALS: ${AGENT_LEARN_PREFER_APPROVALS:-2}
       AGENT_FOLLOW_UP_DAYS: ${AGENT_FOLLOW_UP_DAYS:-7}
+      AGENT_DAILY_TOKEN_BUDGET: ${AGENT_DAILY_TOKEN_BUDGET:-0}  # tokens per day; 0: no budget
+      # The daily maintenance deletes expired login sessions: the API's limits.
+      SESSION_IDLE_HOURS: ${SESSION_IDLE_HOURS:-12}
+      SESSION_MAX_DAYS: ${SESSION_MAX_DAYS:-7}
       # Gmail drafts (optional): e.g. /app/data/secrets/gmail_client.json,
       # after `python -m backend.integrations.gmail_auth` on the host.
       GMAIL_CREDENTIALS_FILE: ${GMAIL_CREDENTIALS_FILE:-}
       GMAIL_TOKEN_FILE: ${GMAIL_TOKEN_FILE:-}
     volumes:
       - ./data:/app/data          # profile in; ranked_jobs.json and applications/ out
-      - models:/models            # embedding model cache, shared with api/ui
+      - models:/models            # embedding model cache, shared with api
     depends_on:
       db:
         condition: service_healthy
@@ -173,39 +192,38 @@ services:
       retries: 3
       start_period: 60s
 
-  ui:
-    build: .
+  # The web app: Caddy serves the built frontend and passes /api/v1/* and
+  # /api/healthz to the API; every other /api path is a 404. HTTPS with a
+  # certificate from Caddy's own CA: the browser warns until you trust it
+  # (DEPLOYMENT.md). Another port: WEB_PORT=8443, and then also
+  # APP_ORIGINS=https://localhost:8443.
+  web:
+    build: ./frontend
     restart: unless-stopped
-    command: streamlit run backend/ui/app.py --server.address 0.0.0.0 --server.port 8501 --server.headless true
-    environment:
-      DB_HOST: db
-      DB_USER: ${DB_USER:-ai_job_agent}
-      DB_PASSWORD: ${DB_PASSWORD:-dev_password_change_me}
-      DB_NAME: ${DB_NAME:-ai_job_agent}
-      # Optional: hosted LLM inside containers (local Ollama isn't reachable
-      # from Docker). Set in .env; empty means document generation is off.
-      GROQ_API_KEY: ${GROQ_API_KEY:-}
-      # The UI's Groq calls share the workers' tokens-per-minute budget.
-      GROQ_TPM: ${GROQ_TPM:-8000}
-      GROQ_REASONING_EFFORT: ${GROQ_REASONING_EFFORT:-low}
-      # The Tracker's 'applied' schedules the follow-up (Phase 6).
-      AGENT_FOLLOW_UP_DAYS: ${AGENT_FOLLOW_UP_DAYS:-7}
     ports:
-      - "127.0.0.1:8501:8501"
+      - "127.0.0.1:${WEB_PORT:-443}:443"
     volumes:
-      - ./data:/app/data
-      - ./uploads:/app/uploads
-      - models:/models
-    depends_on:
-      db:
-        condition: service_healthy
+      - caddy_data:/data          # the CA: keep it, or the browser warns again
+    networks:
+      edge:
+        ipv4_address: 172.30.57.10
+    # Not service_healthy: without the API the page still opens, and says so.
+    depends_on: [api]
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:8501/_stcore/health"]
-      interval: 30s
+      test: ["CMD", "wget", "-q", "--no-check-certificate", "-O", "/dev/null", "https://localhost/"]
+      interval: 15s
       timeout: 5s
-      retries: 3
-      start_period: 30s
+      retries: 5
+
+# web and api only: Caddy can't reach the database, and it has a fixed address
+# that TRUSTED_PROXIES can name.
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: 172.30.57.0/24
 
 volumes:
   pgdata:
   models:
+  caddy_data:

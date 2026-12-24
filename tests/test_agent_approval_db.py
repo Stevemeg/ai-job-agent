@@ -19,6 +19,7 @@ from backend import taskqueue                     # noqa: E402
 from backend.agent import (application_graph, checkpoint, decisions,  # noqa: E402
                            run_graph, store)
 from backend.database import corpus               # noqa: E402
+from backend.database.owner import owner_id      # noqa: E402
 from backend.worker import Worker                 # noqa: E402
 from _fake_gmail import FakeGmailSession    # noqa: E402
 
@@ -441,7 +442,7 @@ def test_the_tracker_shows_approved_declined_and_expired(agent_env, monkeypatch,
     while worker.run_once() is not None:
         pass
 
-    tracked = {t["title"]: t for t in get_tracked_jobs(store.user_for_profile(profile))}
+    tracked = {t["title"]: t for t in get_tracked_jobs(owner_id(profile))}
     assert {t: tracked[t]["status"] for t in tracked} == {
         "AI Engineer": "approved", "ML Engineer": "declined", "LLM Engineer": "expired"}
     history = {t: [(h["event_type"], h["source"]) for h in tracked[t]["history"]]
