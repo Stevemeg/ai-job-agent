@@ -4,15 +4,17 @@ All notable changes to this project. Format follows [Keep a Changelog](https://k
 
 ## [Unreleased] — v2.1, to be released as 3.0.0
 
-The backend and the core screens of the web app of
+The backend and the screens of the web app of
 [ADR-002](docs/adr/ADR-002-web-frontend.md) ([plan](docs/V2_1_PLAN.md), phases
-U1 to U3).
+U1 to U4). It replaces Streamlit, except for the demo without a database.
 
 ### Breaking
 - **Reads need credentials.** Every operation except `GET /healthz` and `POST /v1/auth/login` needs `Authorization: Bearer <API_TOKEN>` or a login session, on localhost too. That includes `GET /readyz` and `GET /metrics`: give your Prometheus scrape job the token.
 - **An unset `API_TOKEN` no longer means an open API.** With neither a token nor a password configured, every other operation is a 401.
 - **Errors are `application/problem+json`** (`type`, `title`, `status`, `detail`), and `detail` is always a string. The flags of a rejected edit moved from `detail.flags` to `flags`; a malformed request's list moved from `detail` to `errors` and no longer repeats the values sent; a 503 from `/readyz` carries `ready` and `checks` next to the problem's members.
 - An `apply_link` that isn't `http(s)` is returned as `null`.
+- **Compose has no `ui` service any more**, and nothing listens on port 8501. The web app on `https://localhost` has everything it had ([the list](docs/STREAMLIT_PARITY.md)). After the update, `docker compose up -d --build --remove-orphans` takes the old container away. The image has no Streamlit.
+- **The Streamlit app has no Inbox any more**, with a database either: it has no login, and could approve. Without a database it is unchanged.
 - The operation ids in the OpenAPI document changed (they are the endpoint functions' names now).
 
 ### Added
@@ -33,6 +35,15 @@ U1 to U3).
   - **Jobs:** search, filters and pages in the address; for one job the parts of its score, your skills and the description; and a draft for a job the agent did not pick. An outdated ranking says so, and ranking again is always your click.
   - **Profile:** upload a resume, see what was read with low confidence, and correct education, experience, projects and skills.
   - **Status:** the queue, the last scan and the worker.
+  - **Tracker:** what you applied for, what happened and when to follow up; log the next step with a note, or add a job yourself. The Inbox has the group "Time to follow up".
+  - **Agent** (it replaces Status): the last drafting run as a sum, the last job board reading, what runs and waits now, and buttons that start either after asking. **What it learned** shows every memory with the decisions behind it; add, edit, switch off or delete them.
+  - **How you compare:** the resume check and how it is scored, what would help most, the skills jobs ask for, and the roles that fit.
+  - **Profile > Contact:** name, email, phone and links. Text you have not saved is merged field by field with a version saved elsewhere; where both changed, you choose.
+- **`followed_up`**, a tracker event for "I wrote to them". It ends the reminder and nothing else.
+- **`Idempotency-Key`** for `POST /v1/tracker/events`, and an optional note for `POST /v1/applications/{id}/applied`.
+- **`ETag` and `If-Match`** for the profile: a save of an outdated version is a 412.
+- `considered` and `over_cap` in an agent run's result, `next_scan_at` in the scheduler's health, `company` in a scan's failed sources, `display_value` in a memory, `reason` in an open point, `how`, `domains` and `total_jobs` in the profile's analysis, and the application, follow-up and dates of each tracked job.
+- Live updates for tracker events and memories.
 - **Compose service `web`:** Caddy serves the web app on `https://localhost` and passes only `/api/v1/*` and `/api/healthz` to the API, with a strict Content-Security-Policy. `WEB_PORT` moves it to another port.
 - CI jobs `frontend` (types, lint, unit tests, build) and `web-smoke` (the Compose stack in Chromium, Firefox and WebKit: an application from draft to files, and every screen checked by axe).
 
@@ -46,9 +57,14 @@ U1 to U3).
 - Request bodies over 11 MB are refused with a 413 before they are read.
 - On SIGTERM the API ends its open event streams at once and gives other requests 4 seconds.
 - `pydantic`, `pydantic-core`, `argon2-cffi` and `argon2-cffi-bindings` are pinned exactly.
+- PyMuPDF is pinned to 1.27.2.3 and imported by its own name instead of `fitz`.
 - The daily maintenance also deletes expired login sessions and old throttle counters.
 
 ### Fixed
+- **Another email in the profile opened an empty tracker,** without memories, and let the agent draft the same jobs again: the user was looked up by it. The app's user is one row now, whatever the profile says ([CONFIGURATION.md](CONFIGURATION.md#the-apps-user)). The first start adopts the row of the current email or, if there is none, the one with the most history. No other row is changed.
+- **A scanned resume replaced the profile with an empty one.** It is refused now.
+- A company in a memory or a tracker event, typed as the jobs show it ("DoorDash"), was not the one the agent knows by its board's name ("doordashusa"), so the memory had no effect and the event belonged to another job.
+- The first request could deadlock with a worker or scheduler that was just starting.
 - **A resume without a phone, college or grade made the profile unreadable:** the upload saved it but answered 500, and so did every `GET /v1/profile` after it. What the parser doesn't find is an empty text now.
 - Parsing an uploaded resume blocked every other request to the API; it runs in a worker thread now.
 - Two first requests at the same time could fail with a 503 while both created the user's row.

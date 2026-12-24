@@ -27,15 +27,15 @@ Design rules: routers contain no business logic (every endpoint is a thin adapte
 | POST | `/v1/auth/login` | `auth.passwords`, `auth.sessions` | Start a session ([details](#authentication)). Open |
 | POST | `/v1/auth/logout` | `auth.sessions.delete` | End the session (204) |
 | GET | `/v1/auth/session` | `auth.sessions` | The current session and its CSRF token |
-| GET | `/v1/overview` | `services.overview.overview` | The start page in one read: applications by status, how many await approval and how many of those still wait for you (`waiting_for_you`), the latest scan and agent run, the queue, worker and scheduler health, today's token budget |
+| GET | `/v1/overview` | `services.overview.overview` | The start page in one read: applications by status, how many await approval and how many of those still wait for you (`waiting_for_you`), the latest scan and agent run, the queue, worker and scheduler health with the next scan (`scheduler.next_scan_at`: what the scheduler itself says, null when unknown), today's token budget |
 | GET | `/v1/events` | `api.changes` | Live updates: which tasks and applications changed, as Server-Sent Events ([details](#live-updates)) |
-| POST | `/v1/resumes` | `resume_parser.api.parse_resume_pdf` | Upload PDF → parsed profile + parse confidence. A text the parser didn't find is `""`. 422 if the file isn't a PDF, 413 over 10 MB |
-| GET | `/v1/profile` | — | Current profile |
-| PUT | `/v1/profile` | `resume_parser.api.save_profile` | Save user-corrected profile (Review & Edit). Phase 8: the profile carries `experience` ({title, company, dates, location, bullets}) |
-| PUT | `/v1/profile/education` | `resume_parser.api.save_profile` | Replace just the education entries (Phase 8) |
-| PUT | `/v1/profile/experience` | `resume_parser.api.save_profile` | Replace just the jobs and internships (Phase 8); the prompts, validators and claim verifier read them, the resume renders them as written |
-| GET | `/v1/profile/health` | `analysis.resume_health.compute_health` | Health score + breakdown + findings |
-| GET | `/v1/profile/gaps` | `analysis.skill_gap.compute_skill_gaps` | Role-weighted skill gaps |
+| POST | `/v1/resumes` | `resume_parser.api.parse_resume_pdf` | Upload PDF → parsed profile + parse confidence. A text the parser didn't find is `""`. 422 if the file isn't a PDF or has no skills, projects and experience in it (a scan): the profile stays as it was. 413 over 10 MB |
+| GET | `/v1/profile` | — | Current profile, with its version as `ETag` ([details](#versions-of-the-profile)) |
+| PUT | `/v1/profile` | `resume_parser.api.save_profile` | Save the corrected profile, with `experience` ({title, company, dates, location, bullets}). 412 with an `If-Match` that is out of date |
+| PUT | `/v1/profile/education` | `resume_parser.api.save_profile` | Replace just the education entries. Takes `If-Match` too |
+| PUT | `/v1/profile/experience` | `resume_parser.api.save_profile` | Replace just the jobs and internships; the prompts, validators and claim verifier read them, the resume renders them as written. Takes `If-Match` too |
+| GET | `/v1/profile/health` | `analysis.resume_health.compute_health` | Health score + breakdown + findings, `how` each part is scored, and the `domains` seen in the profile |
+| GET | `/v1/profile/gaps` | `analysis.skill_gap.compute_skill_gaps` | Role-weighted skill gaps. `demand_pct` is a share of `total_jobs` |
 | GET | `/v1/profile/careers` | `analysis.career_recommender.recommend_careers` | Role fits + evidence + missing |
 | GET | `/v1/profile/suggestions` | `analysis.suggestions.generate_suggestions` | Evidence-backed suggestions |
 | POST | `/v1/rankings` | `services.ranking.request_ranking` → worker runs `services.ranking.execute_rank` | Queue a ranking run (202). 409 while one is active; 503 without a database ([details](#rankings-on-the-task-queue)) |
@@ -54,11 +54,11 @@ Design rules: routers contain no business logic (every endpoint is a thin adapte
 | POST | `/v1/applications/{id}/retry` | `agent.store.retry_application` → worker runs the application graph | Draft a `failed` application again from its last checkpoint (202). 409 for any other status |
 | POST | `/v1/applications/{id}/decision` | `agent.decisions.submit_decision` → worker runs `agent.application_graph.run_decision_task` | Approve / decline / edit the version you reviewed (202). 409 if it isn't awaiting approval at that version or was already decided; 422 for a flagged edit without `acknowledge_flags`; 503 without a database ([details](#approval-gate-phase-5)) |
 | POST | `/v1/applications/{id}/decision/retry` | `agent.decisions.retry_decision` → worker runs `agent.application_graph.run_decision_task` | Phase 8: re-drive the latest decision when its task died **after** it was applied (202, with `retry`). It resumes where it stopped; the packet and the Gmail draft stay exactly-once. 409 when nothing failed or it is being applied |
-| POST | `/v1/applications/{id}/applied` | `agent.followups.mark_applied` | You applied yourself, with these files. Logged as the tracker logs `applied`, with the same [follow-up](#follow-ups). Saying it again changes nothing; 409 unless it was approved |
+| POST | `/v1/applications/{id}/applied` | `agent.followups.mark_applied` | You applied yourself, with these files; optionally with a `{"note"}`. Logged as the tracker logs `applied`, with the same [follow-up](#follow-ups). Saying it again changes nothing; 409 unless it was approved |
 | GET | `/v1/decisions/failed` | `agent.decisions.failed_decisions` | Decisions whose task died after they were applied: what the retry above can re-drive |
 | GET | `/v1/follow-ups/due` | `agent.followups.list_follow_ups_due` | Applications whose follow-up is due, oldest first, with the follow-up draft if there is one |
-| GET | `/v1/tracker` | `database.tracker.get_tracked_jobs` | Tracked applications with derived status |
-| POST | `/v1/tracker/events` | `database.events.log_outcome` | Log save/applied/interview/rejected/offer/dismiss. Phase 6: `applied` for a job the agent has an application for queues its follow-up; a later outcome clears a due one ([details](#follow-ups)) |
+| GET | `/v1/tracker` | `database.tracker.get_tracked_jobs` | Every job with something on its timeline, newest activity first, with its application and follow-up ([details](#the-tracker)) |
+| POST | `/v1/tracker/events` | `database.events.log_outcome` | Log save/applied/followed_up/interview/rejected/offer/dismiss (201). It writes something down and sends nothing. With an `Idempotency-Key`, a repeated request logs one event ([details](#the-tracker)) |
 | GET | `/v1/memories` | `agent.memory.list_memories` | What the agent remembers: every memory with its provenance (`stated` / `learned`) and evidence (`kind`, `active`, `provenance` filters) ([details](#memory)) |
 | POST | `/v1/memories` | `agent.memory.create_stated` | State a memory (201). Stating a learned one makes it yours; one you already stated is 409; a bad kind/value/weight 422 |
 | PATCH | `/v1/memories/{id}` | `agent.memory.update` | Edit `value` / `weight` / `active`. 404 / 409 / 422 |
@@ -111,6 +111,18 @@ Every error, from any endpoint, the router (404, 405) or an unhandled exception 
 python -m backend.api.openapi            # write docs/openapi.json
 python -m backend.api.openapi --check    # exit 1 if it is out of date
 ```
+
+## Versions of the profile
+
+`GET /v1/profile`, every save of it and `POST /v1/resumes` answer with an `ETag`. Send it back as `If-Match` and the save is only done if nobody saved another version in the meantime; otherwise it is a `412` and nothing is written. The check and the write happen under one lock.
+
+```http
+GET /v1/profile                               -> 200, ETag: "5c1f..."
+PUT /v1/profile   If-Match: "5c1f..."         -> 200, ETag: "a07e..."
+PUT /v1/profile   If-Match: "5c1f..."         -> 412 {"detail": "The profile was changed since you read it. ...", ...}
+```
+
+Without the header the last save wins, as before. The web app always sends it.
 
 ## Rankings on the task queue
 
@@ -207,7 +219,7 @@ No profile is needed. Without one the scan still refreshes the corpus and skips 
 |---|---|
 | `inserted`, `updated`, `changed` | From the upsert: new jobs, re-sighted jobs, and re-sighted jobs whose content changed |
 | `scored`, `skipped_unchanged` | Jobs scored by this scan's rank, and jobs whose cached score was still current. An unchanged re-scan scores 0 |
-| `sources_ok`, `sources_failed` | Boards fetched, and `[{source, slug, error}]` for the ones that failed after the collector's retries. A failing board doesn't fail the scan. Only when **every** board fails does the attempt fail and retry with backoff |
+| `sources_ok`, `sources_failed` | Boards fetched, and `[{source, slug, company, error}]` for the ones that failed after the collector's retries. A failing board doesn't fail the scan. Only when **every** board fails does the attempt fail and retry with backoff |
 | `duration_s` | Wall time of the whole scan |
 | `corpus_version`, `profile_hash`, `formula_version`, `ranked_count` | What was ranked, for whom, and how many jobs passed the gates |
 
@@ -266,6 +278,8 @@ GET  /v1/applications/7/artifacts/cover_letter_txt -> 200 text/plain (X-Artifact
 
 Phase 4's `drafted` and `needs_review` are gone: the migration moved those rows to `awaiting_approval` (with the `needs_review` flag). Artifact kinds are `resume_docx`, `cover_letter_docx`, `cover_letter_txt`, `jd_requirements` and `packet`. An unknown kind, an application with no such file yet, or a file deleted from disk returns 404. `?status=` must be one of the statuses above (otherwise 422).
 
+**The sum of a run.** `result.considered` is how many jobs passed the score gate (with their age, and without an application or an event that rules them out). Of those, `excluded` left out some by location, title and memory, `over_cap` were left but over `AGENT_MAX_DRAFTS_PER_RUN`, and the rest was `triaged`: `considered = location + title + memory + over_cap + triaged`. Both are null for a run from before v3.0.0 and for one that had nothing to do.
+
 ## Approval gate (Phase 5)
 
 After `persist` the application graph calls LangGraph's `interrupt({application_id, version})`. The thread pauses in the checkpointer and the `application` task **completes** (`result.state = "awaiting_approval"`), so no worker waits for a person. A decision resumes the same thread with `Command(resume=decision)`. **Approve, decline and expire make no LLM call.** Nothing is ever sent or submitted: you apply yourself.
@@ -310,7 +324,7 @@ The web app's Inbox is this queue.
   | `flag` | A word or number the validator could not verify, or one in resume bullets that you edited and kept | An exact string from the text |
   | `posting_name` | Such a word that the job posting uses | An exact string from the text |
 
-  `paragraph` counts the letter's paragraphs from 1; `project` and `bullet` count `documents.resume_projects` and its bullets. A rewritten project that the validator refused is not an open point, because the resume has the original bullets instead.
+  `paragraph` counts the letter's paragraphs from 1; `project` and `bullet` count `documents.resume_projects` and its bullets. A rewritten project that the validator refused is not an open point, because the resume has the original bullets instead. A claim has a `reason`: why the verifier found no support.
 - **`last_decision`**: `{decision, version, state, source, decided_at}`, or null. `state` is `applying` until the worker has carried it out (the application is still `awaiting_approval` until then), `done`, or `failed` when it stopped halfway and [can be retried](#approval-gate-phase-5).
 - **`applied_at`**: when you said that you applied.
 
@@ -333,6 +347,8 @@ What the agent remembers about your preferences (`backend/agent/memory.py`). **T
 
 Expiries and edits teach nothing. `evidence` lists every decision behind a learned memory (approval, application, job and event ids, title, company, decline reason). A learned memory whose evidence no longer meets its rule is removed. Learning never learns the opposite of a memory you stated and keep active. A **deactivated** memory has no effect and learning never touches it again; editing a learned memory's `value` or `weight` makes it `stated`. A deleted learned memory can be learned again from the same decisions: deactivate it to stop that. A stated memory's default `weight` is 2.
 
+**Company names.** Triage knows a company by its board's name (`doordashusa`). A company you name as the jobs show it ("DoorDash") is stored under that name, so that it takes effect: `value` in the answer is then the board's name, and `display_value` the one to show. A company that no job has yet is stored as you typed it. The decisions in `evidence` carry a `company_display` too.
+
 ```http
 POST  /v1/memories {"kind": "company_avoid", "value": "Acme"}          -> 201 {"id": 4, "kind": "company_avoid", "value": "Acme", "provenance": "stated", "evidence": {"stated_via": "api"}, "weight": 2.0, "active": true, ...}
 POST  /v1/memories {"kind": "company_avoid", "value": "ACME"}          -> 409 {"detail": "You already have a company_avoid memory for 'Acme' (#4); edit it instead."}
@@ -348,7 +364,16 @@ When you log `applied` (`POST /v1/applications/{id}/applied`, `POST /v1/tracker/
 - if an `interview`, `rejected`, `offer` or `dismiss` was logged for the job after `applied`, it does nothing;
 - otherwise the application's `follow_up_due` becomes `true` (`GET /v1/applications`, the Inbox's **Follow-ups due**), and only if the job description names a contact address **and** Gmail is configured, it creates **one** follow-up Gmail draft (never sent): a fixed template (title, company, your name and contact lines; checked by the cover-letter validator), `In-Reply-To` the approval's draft if there was one. Exactly once: the `gmail_follow_up` action row is committed with the Message-ID `<aja-followup-<application_id>@ai-job-agent>` before Gmail is called, and a retry looks the draft up first (`tests/test_follow_up_kill.py` kills a worker in that window).
 
-Logging a later outcome clears `follow_up_due`.
+Logging a later outcome clears `follow_up_due`. So does `followed_up`: you wrote to them yourself. Logged before the reminder is due, it cancels it.
+
+## The tracker
+
+`GET /v1/tracker` is one job per entry: `job_id`, `company` (the board's name) and `company_display`, `title`, `location`, the derived `status`, `applied_at`, `posting_link`, the application's id and status, `follow_up_due`, `follow_up_at` (when the reminder is, or was, due), `follow_up_draft` (the email drafted in Gmail) and the `history`, newest first. In an event, `note` is the text as stored; `your_note` is only what you wrote, and `version` the version of the documents it is about.
+
+`POST /v1/tracker/events` names the job by company and title. The company may be the board's name or the one shown.
+
+- **`followed_up`** needs an `applied` event (otherwise `409`). It ends the reminder and is on the timeline. It never changes the job's status, triage, memories or the learning-to-rank data.
+- **`Idempotency-Key`**: any text of yours for this one event, such as a UUID. The same request again, also at the same time, logs nothing and answers with the first event's id. A key that already logged another job or type is a `409`.
 
 ## Truthfulness checks (Phase 6 and 7)
 
@@ -386,7 +411,7 @@ it was applied is still removed (decide again) and is not retryable.
 
 ## Live updates
 
-`GET /v1/events` is a stream of [Server-Sent Events](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events) that says which tasks and applications changed, right after the change is committed (`backend/api/changes.py`):
+`GET /v1/events` is a stream of [Server-Sent Events](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events) that says what changed, right after the change is committed (`backend/api/changes.py`):
 
 ```
 event: application
@@ -399,7 +424,7 @@ event: resync
 data: {"type":"resync","id":null}
 ```
 
-- An event names a row, not its contents: read it through its normal endpoint. Tasks are announced when they are created and when their status or attempts change; applications when they are created and when `status`, `version`, `needs_review`, `error` or `follow_up_due` change. A worker's heartbeat is not an event.
+- An event names a row, not its contents: read it through its normal endpoint. Tasks are announced when they are created and when their status or attempts change; applications when they are created and when `status`, `version`, `needs_review`, `error` or `follow_up_due` change; `tracker` names an event that was logged, and `memory` a memory that was added, changed or deleted. A worker's heartbeat is not an event.
 - **`resync`** means events may have been missed (the client fell more than 100 changes behind, or the API lost its database connection for a moment): refetch what is on screen. Do the same whenever the stream (re)connects, because nothing is kept for a client that is away.
 - The browser's `EventSource` sends the cookie by itself and reconnects after an interruption, but it gives up on an error status. On a `401` log in again; on a `503` (no database, or the API is stopping) open a new one after `Retry-After`.
 - A session's streams end at once when it logs out or the password changes, and within 15 seconds when it expires. An open stream doesn't count as activity.
