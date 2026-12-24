@@ -30,13 +30,12 @@ U1 to U4). It replaces Streamlit, except for the demo without a database.
 - Settings: `APP_ORIGINS`, `TRUSTED_PROXIES`, `SESSION_IDLE_HOURS`, `SESSION_MAX_DAYS`.
 - `ranking` in `GET /v1/jobs` and `GET /v1/overview`: whether the scores belong to the current profile (`current`, `outdated`, `none`). After a profile change the list keeps showing the most recent ranking, marked as outdated, instead of nothing. A new table, `rankings`, records completed rankings.
 - `python -m backend.api.set_password --stdin`, for scripts and CI.
-- **The web app** (`frontend/`): React 19 in strict TypeScript, on types generated from `docs/openapi.json`, with a login, light and dark themes, phone and desktop layouts, and live updates. Streamlit is unchanged and still has everything else.
+- **The web app** (`frontend/`): React 19 in strict TypeScript, on types generated from `docs/openapi.json`, with a login, light and dark themes, phone and desktop layouts, and live updates.
   - **Inbox:** the letter with the checker's marks in place, the resume's changes and why the job matched; approve, decline or edit, then both files and "I have applied". An edit that says something your profile doesn't is shown at its paragraph and saved only if you keep it.
   - **Jobs:** search, filters and pages in the address; for one job the parts of its score, your skills and the description; and a draft for a job the agent did not pick. An outdated ranking says so, and ranking again is always your click.
   - **Profile:** upload a resume, see what was read with low confidence, and correct education, experience, projects and skills.
-  - **Status:** the queue, the last scan and the worker.
   - **Tracker:** what you applied for, what happened and when to follow up; log the next step with a note, or add a job yourself. The Inbox has the group "Time to follow up".
-  - **Agent** (it replaces Status): the last drafting run as a sum, the last job board reading, what runs and waits now, and buttons that start either after asking. **What it learned** shows every memory with the decisions behind it; add, edit, switch off or delete them.
+  - **Agent:** the last drafting run as a sum, the last job board reading, what runs and waits now, and buttons that start either after asking. **What it learned** shows every memory with the decisions behind it; add, edit, switch off or delete them.
   - **How you compare:** the resume check and how it is scored, what would help most, the skills jobs ask for, and the roles that fit.
   - **Profile > Contact:** name, email, phone and links. Text you have not saved is merged field by field with a version saved elsewhere; where both changed, you choose.
 - **`followed_up`**, a tracker event for "I wrote to them". It ends the reminder and nothing else.

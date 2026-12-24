@@ -9,7 +9,7 @@
 [![Version](https://img.shields.io/badge/version-2.0.0-blueviolet.svg)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/python-3.11-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Streamlit](https://img.shields.io/badge/UI-Streamlit-FF4B4B.svg)](https://streamlit.io/)
+[![React](https://img.shields.io/badge/UI-React%2019-149ECA.svg)](https://react.dev/)
 [![PostgreSQL](https://img.shields.io/badge/DB-PostgreSQL%2016-336791.svg)](https://www.postgresql.org/)
 [![LangGraph](https://img.shields.io/badge/agent-LangGraph-1C3C3C.svg)](https://www.langchain.com/langgraph)
 [![LLM](https://img.shields.io/badge/LLM-Groq%20gpt--oss--120b%20%7C%20Ollama-black.svg)](CONFIGURATION.md)
@@ -342,7 +342,7 @@ Folder-by-folder purpose: **[docs/DEVELOPER_GUIDE.md](docs/DEVELOPER_GUIDE.md)**
 
 ## 🛠 Technologies
 
-Python 3.11 · LangGraph + langgraph-checkpoint-postgres · APScheduler 3 · PostgreSQL 16 + SQLAlchemy (psycopg2) + psycopg 3 · FastAPI · Streamlit · sentence-transformers (`all-MiniLM-L6-v2`) · PyMuPDF · Node.js + docx.js (ATS-safe documents) · React 19 + TypeScript + Vite, served by Caddy · Docker Compose · GitHub Actions
+Python 3.11 · LangGraph + langgraph-checkpoint-postgres · APScheduler 3 · PostgreSQL 16 + SQLAlchemy (psycopg2) + psycopg 3 · FastAPI · sentence-transformers (`all-MiniLM-L6-v2`) · PyMuPDF · Node.js + docx.js (ATS-safe documents) · React 19 + TypeScript + Vite, served by Caddy · Streamlit (the DB-less demo) · Docker Compose · GitHub Actions
 
 **LLM:** Groq `openai/gpt-oss-120b` (JSON mode, reasoning effort low) when `GROQ_API_KEY` is set, Ollama locally otherwise, and a deterministic fake provider for CI. Same prompts, same validators and verifier either way — see [CONFIGURATION.md](CONFIGURATION.md).
 
@@ -352,7 +352,8 @@ Python 3.11 · LangGraph + langgraph-checkpoint-postgres · APScheduler 3 · Pos
 |---|---|
 | ✅ v1.0 | Legal ATS sourcing · explainable ranking · resume tailoring and cover letters behind a deterministic validator · tracker · FastAPI · Docker |
 | ✅ v2.0 | Always-on agent: scheduled scans, Postgres queue, LangGraph with checkpoints, approval Inbox, packets and Gmail drafts, memory, follow-ups, claim verifier, health, metrics, budget, retention |
-| ⏭ Next | Fewer false review flags (forward-looking sentences, skills implied by projects) · a live Gmail run · auth for the UI |
+| 🚧 v3.0 | A web app with a login instead of Streamlit: Inbox, Jobs, Tracker, Agent and Profile, with live updates, on a phone too ([plan](docs/V2_1_PLAN.md)) |
+| ⏭ Next | Fewer false review flags (forward-looking sentences, skills implied by projects) · a live Gmail run |
 | 🔮 Future | Learning-to-rank from real outcomes (after 50) · multi-domain taxonomies · multi-user |
 
 Detailed roadmap: **[docs/ROADMAP.md](docs/ROADMAP.md)** · changes: **[CHANGELOG.md](CHANGELOG.md)**

@@ -234,4 +234,5 @@ that needs a real hostname and certificate.
   claim verifier reports nothing, so no flag would ever appear. The demo data
   needs hand-written documents that show the validators working.
 - **Two UIs until U4.** Streamlit and the SPA run side by side, and new features
-  go only to the SPA.
+  go only to the SPA. (Over since U4: Compose has no Streamlit, and what is left
+  of it is the demo without a database.)

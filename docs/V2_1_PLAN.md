@@ -20,7 +20,7 @@ tests for what it introduces.
 | U1 | Backend for the browser | Login, logout and sessions work with the cookie and CSRF rules of ADR-002; every operation except `/healthz` needs a session or the bearer token and returns 401 when no credentials are configured; errors are `application/problem+json` with a string `detail`; an SSE stream reports a committed task or application change within 2 seconds; failed decisions, follow-ups due, on-demand documents and a single job have endpoints; and Pydantic is pinned and CI fails when the committed OpenAPI spec is out of date. | ✅ Done |
 | U2 | Frontend scaffold | `frontend/` builds in strict TypeScript on the generated client, CI lints, type-checks, tests and builds it, and a user can log in, see the app shell and log out on one origin, both through Caddy in Compose and through the Vite dev server. | ✅ Done |
 | U3 | Core screens | In the browser alone a user can upload a resume, correct the profile, browse ranked jobs with the reasons for each match, and review, edit, approve or decline an application, with progress appearing without a page reload. | ✅ Done |
-| U4 | Remaining screens | Overview, skills, gaps, suggestions, career paths, tracker, memory, follow-ups, failed decisions, scans, agent runs and system status are in the SPA; a checklist shows nothing Streamlit does is missing; and Compose no longer runs Streamlit. | Planned |
+| U4 | Remaining screens | Overview, skills, gaps, suggestions, career paths, tracker, memory, follow-ups, failed decisions, scans, agent runs and system status are in the SPA; a checklist shows nothing Streamlit does is missing; and Compose no longer runs Streamlit. | ✅ Done |
 | U5 | Quality / E2E | Playwright drives upload → draft → approve → packet against the real stack with the fake LLM in CI; every screen passes automated accessibility checks and works by keyboard and at phone width; the CSP is enforced; and tests cover CSRF, session expiry, the login rate limit and unauthenticated reads. | Planned |
 | U6 | Public demo + release | A hosted `DEMO_MODE` stack shows a synthetic profile and refuses every mutation, the mode starts only on a database marked by the demo seed command, with no real files under `data/` and none of `GROQ_API_KEY`, `GMAIL_*` or `API_TOKEN` set, the docs and screenshots match the app, CI is green, and `v3.0.0` is tagged from a reviewed merge to `main`. | Planned |
 
@@ -107,10 +107,54 @@ What U3 decided beyond its criteria:
 
 Left open on purpose, for later phases:
 
-- Name, email, phone and links can't be edited on Profile. The design has no fields for them, and Streamlit's review step does.
-- `PUT /v1/profile` has no version check. The page notices a profile that changed elsewhere when it reads it again, on returning to the tab, but two saves in the same moment are last-write-wins.
+- Name, email, phone and links can't be edited on Profile. The design has no fields for them, and Streamlit's review step does. (Done in U4.)
+- `PUT /v1/profile` has no version check. The page notices a profile that changed elsewhere when it reads it again, on returning to the tab, but two saves in the same moment are last-write-wins. (Done in U4.)
 - Playwright's WebKit downloads nothing from an address with a self-signed certificate, so there the test reads the file's address instead of clicking it.
 - U5 asks for a browser test from upload to files. Both halves exist, but as two tests.
+
+## U4 record
+
+At the end of U4, 2026-12-24. The design is in [design/u4/](design/u4/DESIGN.md), and where everything of Streamlit went is in [STREAMLIT_PARITY.md](STREAMLIT_PARITY.md).
+
+| Suite | Result |
+|---|---|
+| Backend without a database | 836 passed |
+| Backend with Postgres 16 | 357 passed, 1 skipped (POSIX only; it runs in CI) |
+| Frontend unit tests (`npm test`) | 524 passed |
+| Browser tests on the real stack (`npm run e2e`) | 72 passed: the way through the app and six pieces of work (draft to files, decline, apply to follow-up, memories in the agent's next run, a job of your own, How you compare) in Chromium, Firefox and WebKit; 51 screens and states in both themes at 390 and 1360 px, each walked through with the Tab key; the three cases of lost data; a resume upload; and Caddy's rules |
+
+axe finds no serious or critical problem on any screen. The built app is 549 kB, 173 kB compressed, plus the two fonts.
+
+**Data safety,** which came first:
+
+- **The app's user is one row,** marked `is_owner`, behind `backend/database/owner.py`. The email is a label on it. An existing database adopts the row of the current profile's email or, if there is none, the row with the most history; no other row is changed ([CONFIGURATION.md](../CONFIGURATION.md#the-apps-user)).
+- **Going on with unsaved text merges it field by field** with the version saved elsewhere. Where both changed a field, both texts are shown and you choose.
+- **A save of the profile says which version it is for** (`ETag`, `If-Match`, 412). The check and the write are one step inside the API process. The Streamlit demo and the command line write the same file without it.
+
+Where the app departs from the design, and why:
+
+- **The merge screen has no design.** It uses the parts of U3's.
+- **The question before a job board reading says that drafts follow only if drafting on a schedule is switched on.** `AGENT_ENABLED` is off by default.
+- **One more line in the sum of a run,** for jobs that already had an application. Without it the numbers don't add up.
+- **Kept from the Status page or added for parity:** the ranking job, how many applications there are, the version, "Keep a note" as a kind of memory, and links from a job to the tracker.
+- **In What it learned, the counts of a learned memory are a button** that opens the decisions behind it.
+- **How you compare shows the server's words** for titles and findings. The design's are friendlier, but they are not what the check says.
+- **How you compare has no button that adds a missing skill to your profile.** The profile says what is true, and one click there would be too easy.
+
+What U4 decided beyond its criteria:
+
+- **`followed_up` needs an application you sent.** For another job it is a 409. Logged before the reminder is due, it cancels the reminder.
+- **A company counts under both of its names,** the one on the jobs page and the job board's. A memory about "DoorDash" had no effect, because the agent knows it as "doordashusa".
+- **A resume in which nothing was found is refused.** A scan used to replace the profile with an empty one.
+- **The Streamlit app is the demo and nothing else.** It has no login, so it can't decide about applications any more. Without a database it shows the same as before, element by element.
+
+Left open on purpose, for later phases:
+
+- The five things of Streamlit that were [not built](STREAMLIT_PARITY.md#not-built).
+- The demo's Tracker still tries a database on `localhost:5432` with the default password when none is configured. It always did, and the demo was to stay as it is.
+- Any change of the profile, the email too, outdates the ranking. The scores belong to the whole profile.
+- The browser tests start no real job board reading with a worker, because it would call the job boards. The button is tested without one, and the reading itself by the backend's tests.
+- U5 still asks for one browser test from upload to files.
 
 ## Additions to U1's scope
 
