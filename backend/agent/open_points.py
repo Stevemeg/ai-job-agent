@@ -36,7 +36,7 @@ def _claims(report: dict, document: str) -> list[dict]:
             if place else (None, None, None)
         points.append({"kind": "claim", "document": document, "text": claim.get("claim") or "",
                        "paragraph": paragraph, "project": project, "bullet": bullet,
-                       "project_title": None})
+                       "project_title": None, "reason": claim.get("reason") or None})
     return points
 
 

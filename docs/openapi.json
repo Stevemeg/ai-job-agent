@@ -2865,6 +2865,17 @@
             ],
             "title": "Project Title"
           },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
           "text": {
             "title": "Text",
             "type": "string"
@@ -8114,7 +8125,7 @@
     },
     "/v1/resumes": {
       "post": {
-        "description": "Parse a resume PDF. Saves the profile (backing up any existing one)\nand returns it with parse-confidence so clients can drive a review step.",
+        "description": "Parse a resume PDF. Saves the profile (backing up any existing one)\nand returns it with parse-confidence so clients can drive a review step.\nA file without skills, projects and experience is a 422, and the profile\nstays as it was.",
         "operationId": "upload_resume",
         "requestBody": {
           "content": {

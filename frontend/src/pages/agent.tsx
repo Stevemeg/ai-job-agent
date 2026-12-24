@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { isRunning, type Work } from '@/api/agent'
-import { overviewQuery } from '@/api/queries'
+import { overviewQuery, versionQuery } from '@/api/queries'
 import { useNoWorker } from '@/api/worker'
 import { Ask } from '@/agent/ask'
 import { headingOf, LastDrafting, LastReading } from '@/agent/last-runs'
@@ -25,6 +25,7 @@ export function AgentPage() {
   const phone = useIsPhone()
   const query = useQuery(overviewQuery)
   const { data: overview } = query
+  const version = useQuery(versionQuery).data
   const [asking, setAsking] = useState<Work>()
   const focus = useFocusLater()
   const running = WORKS.filter((work) => overview && isRunning(overview, work))
@@ -127,6 +128,7 @@ export function AgentPage() {
               >
                 Refresh
               </Button>
+              {version !== undefined && `Version ${version}`}
             </p>
           </>
         )}

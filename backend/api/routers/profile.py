@@ -72,7 +72,9 @@ def _save(response: Response, change: Callable[[], dict], if_match: str | None =
 @router.post("/resumes", response_model=ParseResult, responses={**_ETAG, **problems(413)})
 def upload_resume(file: UploadFile, response: Response):
     """Parse a resume PDF. Saves the profile (backing up any existing one)
-    and returns it with parse-confidence so clients can drive a review step."""
+    and returns it with parse-confidence so clients can drive a review step.
+    A file without skills, projects and experience is a 422, and the profile
+    stays as it was."""
     # Not async: this runs in a worker thread, so a slow parse holds up
     # nobody else's request.
     if not (file.filename or "").lower().endswith(".pdf"):
@@ -85,6 +87,10 @@ def upload_resume(file: UploadFile, response: Response):
     from ...analysis.parse_confidence import compute_parse_confidence
     with _parsing:
         parsed = _parse(contents)
+    if not any(parsed.get(part) for part in ("skills", "projects", "experience")):
+        # Most likely pictures of text. It must not replace a real profile.
+        raise HTTPException(422, "No skills, projects or experience were found in this file. "
+                                 "A scanned resume is a picture: upload one with real text.")
     profile = _save(response, lambda: parsed)
     return {"profile": profile, "parse_confidence": compute_parse_confidence(profile)}
 

@@ -3,8 +3,8 @@ the list and the marks beside the text come from this one function."""
 from backend.agent.open_points import open_points
 
 
-def _claim(place, text, label="UNSUPPORTED"):
-    return {"id": place, "claim": text, "label": label}
+def _claim(place, text, label="UNSUPPORTED", **more):
+    return {"id": place, "claim": text, "label": label, **more}
 
 
 LETTER = {"ok": False,
@@ -37,6 +37,13 @@ def test_claims_flags_and_posting_names_in_reading_order():
         ("resume", "claim", "Sub-second latency", (2, 1)),
         # Edited and kept. "Refused" is not in the resume, so its flag isn't here.
         ("resume", "flag", "Spark", "Kept")]
+
+
+def test_a_claim_says_why_it_has_no_support():
+    why = "the claim names Rust, which the profile does not"
+    [said, unsaid] = open_points(None, {"claims": [_claim("p1", "Knows Rust", reason=why),
+                                                   _claim("p2", "Knows Go", reason="")]})
+    assert (said["reason"], unsaid["reason"]) == (why, None)
 
 
 def test_nothing_drafted_or_nothing_wrong_has_none():

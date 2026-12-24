@@ -263,12 +263,21 @@ describe('the letter', () => {
 
   test('a claim that fits no sentence marks nothing, and is still said', async () => {
     playApplications(
-      detail({ points: [point({ kind: 'claim', text: 'Has a doctorate in physics' })] }),
+      detail({
+        points: [
+          point({
+            kind: 'claim',
+            text: 'Has a doctorate in physics',
+            reason: 'the quote is not in the profile (verbatim)',
+          }),
+        ],
+      }),
     )
     renderApp('/inbox/1')
     await title()
     expect(marks()).toEqual([])
     expect(letter()).toHaveTextContent('“Has a doctorate in physics”')
+    expect(letter()).toHaveTextContent('The quote is not in the profile (verbatim).')
   })
 
   test('a point without a paragraph is said too', async () => {

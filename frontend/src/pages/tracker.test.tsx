@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
 import { describe, expect, test } from 'vitest'
 import { FakeEventSource } from '@/test/event-source'
+import { job, playJobs } from '@/test/jobs'
 import { renderApp } from '@/test/render-app'
 import { api, problem, server } from '@/test/server'
 import { stubSystemTheme } from '@/test/system-theme'
@@ -152,6 +153,14 @@ describe('a job', () => {
     )
   })
 
+  test('says why there is no draft of an email', async () => {
+    playTracker(due())
+    renderApp('/tracker/101')
+    expect(
+      await screen.findByText(/the posting has no email address, or Gmail is not connected/),
+    ).toBeVisible()
+  })
+
   test('that waits for a decision leads to the inbox, and has nothing to log', async () => {
     playTracker(
       tracked({
@@ -280,6 +289,47 @@ describe('a job added by hand', () => {
     })
     expect(screen.getAllByText('Fernhill Labs')).toHaveLength(2) // in the list and on the sheet
     expect(screen.queryByRole('link', { name: 'Open it in Jobs' })).not.toBeInTheDocument()
+  })
+
+  test('that the agent knows is filled in, and keeps its score', async () => {
+    playJobs(job())
+    const { requests } = playTracker(saved)
+    const app = renderApp('/jobs/101')
+    await userEvent.click(await screen.findByRole('link', { name: 'Add it to the tracker' }))
+    expect(app.location()).toBe('/tracker/new?job=101')
+    expect(await screen.findByLabelText('Company')).toHaveValue('Lantern Learning')
+    expect(screen.getByLabelText('Job title')).toHaveValue('GenAI Developer')
+    await userEvent.click(await button('Add to the tracker'))
+    await screen.findByRole('heading', { name: 'GenAI Developer' })
+    expect(requests[0]?.body).toEqual({
+      company: 'Lantern Learning',
+      title: 'GenAI Developer',
+      event_type: 'applied',
+      note: null,
+      match_score: 28.1,
+      score_breakdown: job().score_breakdown,
+    })
+  })
+
+  test('that is changed to another one has no score', async () => {
+    playJobs(job())
+    const { requests } = playTracker()
+    const app = renderApp('/tracker/new?job=101')
+    // Nothing is lost yet.
+    await userEvent.click(await screen.findByRole('link', { name: 'Cancel' }))
+    expect(app.location()).toBe('/tracker')
+    await app.back()
+    await userEvent.type(await screen.findByLabelText('Job title'), ' II')
+    await userEvent.click(await button('Add to the tracker'))
+    await screen.findByRole('heading', { name: 'GenAI Developer II' })
+    expect(requests[0]?.body).not.toHaveProperty('match_score')
+  })
+
+  test('that is not there any more leaves an empty form', async () => {
+    playJobs()
+    playTracker()
+    renderApp('/tracker/new?job=5')
+    expect(await screen.findByLabelText('Company')).toHaveValue('')
   })
 
   test('needs a company and a title', async () => {

@@ -138,7 +138,7 @@ function EmailDraft({ job }: { job: TrackedJob }) {
     case 'failed':
       return ' Its draft could not be put into your Gmail, so write it yourself.'
     default:
-      return null
+      return ' There is no draft of one: the posting has no email address, or Gmail is not connected.'
   }
 }
 

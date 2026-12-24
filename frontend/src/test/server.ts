@@ -31,6 +31,9 @@ export const notLoggedIn = () => problem(401, 'Not logged in.')
 export const server = setupServer(
   http.get(api('/v1/auth/session'), () => HttpResponse.json(sessionInfo())),
   http.post(api('/v1/auth/logout'), () => new HttpResponse(null, { status: 204 })),
+  http.get(api('/healthz'), () =>
+    HttpResponse.json({ status: 'ok', version: '2.0.0', formula_version: '1' }),
+  ),
   http.get(api('/v1/overview'), () => HttpResponse.json(overview())),
   http.get(api('/v1/applications'), () => HttpResponse.json([])),
   http.get(api('/v1/follow-ups/due'), () => HttpResponse.json([])),

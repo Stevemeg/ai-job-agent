@@ -2,6 +2,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { bestJobQuery, jobQuery, useDraftApplication, type JobDetail } from '@/api/jobs'
+import { trackerQuery } from '@/api/tracker'
 import { Actions, Bar, Failure } from '@/components/panel'
 import { formatScore, ScoreExplanation } from '@/components/score'
 import { ARRIVED, BackLink, Sheet, SheetHeader, type Back } from '@/components/split'
@@ -10,6 +11,7 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { tabPath } from '@/inbox/tabs'
 import { formatDay } from '@/lib/format'
 import { useDocumentTitle, useIsPhone } from '@/lib/hooks'
+import { addPath, groupOf, TRACKER } from '@/tracker/jobs'
 import { JOBS, readFilters, writeFilters } from './filters'
 import { STATUS } from './status'
 
@@ -65,6 +67,7 @@ function OpenJob({ job, back }: { job: JobDetail; back: Back }) {
         title={job.title}
         about={phone ? where : `${where}.${seen(job)}`}
         posting={job.apply_link}
+        links={<TrackerLink job={job} />}
       />
       <div className="flex flex-col gap-8 px-5 py-6 md:px-8">
         {job.match_score == null ? (
@@ -83,6 +86,25 @@ function OpenJob({ job, back }: { job: JobDetail; back: Back }) {
       </div>
       <DraftBar job={job} />
     </Sheet>
+  )
+}
+
+/** One found here can be applied for without the agent. */
+function TrackerLink({ job }: { job: JobDetail }) {
+  const tracked = useQuery(trackerQuery).data?.find(({ job_id }) => job_id === job.id)
+  const look = buttonVariants({ variant: 'link', size: 'inline' })
+  if (tracked && groupOf(tracked)) {
+    return (
+      <Link to={`${TRACKER}/${job.id}`} className={look}>
+        Open it in the tracker
+      </Link>
+    )
+  }
+  if (job.application_id != null) return null
+  return (
+    <Link to={addPath(job.id)} className={look}>
+      Add it to the tracker
+    </Link>
   )
 }
 

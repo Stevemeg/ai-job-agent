@@ -695,6 +695,8 @@ export interface paths {
          * Upload Resume
          * @description Parse a resume PDF. Saves the profile (backing up any existing one)
          *     and returns it with parse-confidence so clients can drive a review step.
+         *     A file without skills, projects and experience is a 422, and the profile
+         *     stays as it was.
          */
         post: operations["upload_resume"];
         delete?: never;
@@ -1780,6 +1782,8 @@ export interface components {
             project?: number | null;
             /** Project Title */
             project_title?: string | null;
+            /** Reason */
+            reason?: string | null;
             /** Text */
             text: string;
         };

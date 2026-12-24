@@ -1,11 +1,14 @@
-/** A job the agent had no part in. */
-import { useQueryClient } from '@tanstack/react-query'
+/** A job the agent had no part in: one it knows, from its page in Jobs, or
+ * one it never saw. */
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
+import { jobQuery, type JobDetail } from '@/api/jobs'
 import { trackerQuery, useLogEvent, type Outcome } from '@/api/tracker'
 import { LeaveGuard } from '@/components/leave-guard'
 import { Failure } from '@/components/panel'
 import { ARRIVED, Sheet, SheetHeader } from '@/components/split'
+import { LoadingState } from '@/components/states'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -21,17 +24,38 @@ type Field = (typeof FIELDS)[number]['id']
 
 export function AddJob() {
   useDocumentTitle('Add a job')
+  const [params] = useSearchParams()
+  const id = params.get('job') ?? ''
+  const known = /^\d{1,9}$/.test(id)
+  const job = useQuery({ ...jobQuery(Number(id)), enabled: known })
+  if (known && job.isPending) {
+    return (
+      <div className="p-5 md:p-8">
+        <LoadingState label="Loading the job" />
+      </div>
+    )
+  }
+  // One that can't be found can still be typed in.
+  return <AddForm key={id} job={job.data} />
+}
+
+function AddForm({ job: known }: { job: JobDetail | undefined }) {
   const navigate = useNavigate()
   const queries = useQueryClient()
   const log = useLogEvent()
   const focus = useFocusLater()
-  const [typed, setTyped] = useState<Record<Field, string>>({ company: '', title: '' })
+  const [typed, setTyped] = useState<Record<Field, string>>({
+    company: known?.company_display ?? '',
+    title: known?.title ?? '',
+  })
   const [outcome, setOutcome] = useState<Outcome>('applied')
   const [note, setNote] = useState('')
   const [asked, setAsked] = useState(false)
   const [added, setAdded] = useState(false)
   const missing = FIELDS.find(({ id }) => typed[id].trim() === '')
-  const unsaved = !added && [typed.company, typed.title, note].some((text) => text.trim() !== '')
+  const same = known?.company_display === typed.company && known.title === typed.title
+  const empty = typed.company.trim() === '' && typed.title.trim() === ''
+  const unsaved = !added && (note.trim() !== '' || !(same || empty))
 
   const add = () => {
     setAsked(true)
@@ -46,6 +70,13 @@ export function AddJob() {
         title: typed.title.trim(),
         outcome,
         ...(said && { note: said }),
+        ...(same &&
+          known.match_score != null && {
+            score: {
+              match_score: known.match_score,
+              score_breakdown: known.score_breakdown ?? {},
+            },
+          }),
       },
       {
         onSuccess: (event) => {

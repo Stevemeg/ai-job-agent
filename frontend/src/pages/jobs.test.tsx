@@ -8,6 +8,7 @@ import { job, manyJobs, playJobs } from '@/test/jobs'
 import { renderApp } from '@/test/render-app'
 import { api, problem, server } from '@/test/server'
 import { stubSystemTheme } from '@/test/system-theme'
+import { playTracker, tracked } from '@/test/tracker'
 
 const arrives = () => {
   act(() => {
@@ -173,6 +174,17 @@ describe('one job', () => {
     expect(sheet).toHaveTextContent('still open today.')
     expect(await screen.findByText('Scoring is strict: your best match today is 36.')).toBeVisible()
     expect(document.title).toBe('GenAI Developer, Lantern Learning · Job Agent')
+  })
+
+  test('leads to the tracker, where it is there', async () => {
+    playJobs(job())
+    playTracker(tracked({ job_id: 101 }))
+    renderApp('/jobs/101')
+    expect(await screen.findByRole('link', { name: 'Open it in the tracker' })).toHaveAttribute(
+      'href',
+      '/tracker/101',
+    )
+    expect(screen.queryByRole('link', { name: 'Add it to the tracker' })).not.toBeInTheDocument()
   })
 
   test('shows the description as text, whatever is in it', async () => {

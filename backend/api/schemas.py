@@ -444,6 +444,7 @@ class OpenPoint(BaseModel):
     project: Optional[int] = None           # of documents.resume_projects
     bullet: Optional[int] = None            # None for a flag: somewhere in the project
     project_title: Optional[str] = None
+    reason: Optional[str] = None            # a claim: why the verifier found no support
 
 
 class LastDecision(BaseModel):

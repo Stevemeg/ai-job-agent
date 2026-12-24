@@ -423,6 +423,7 @@ test('an error can be tried again, and keeps what was there', async () => {
   await section('Right now')
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 
+  expect(screen.getByText(/Version 2\.0\.0/)).toBeVisible()
   server.use(fail)
   await userEvent.click(await button('Refresh'))
   expect(await screen.findByRole('alert')).toBeVisible()

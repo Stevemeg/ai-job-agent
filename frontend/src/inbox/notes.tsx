@@ -2,13 +2,16 @@
 import type { ReactNode } from 'react'
 import type { Claim, OpenPoint } from '@/api/applications'
 import { LOOKS, Note } from '@/components/note'
-import { inList, inWords, quoted } from '@/lib/words'
+import { capitalize, inList, inWords, quoted } from '@/lib/words'
 
 export function PointNote({ point }: { point: OpenPoint }) {
   if (point.kind === 'claim') {
     return (
       <Note look="unsupported" title="No support in your profile">
         <p>{quoted(point.text)}</p>
+        {point.reason && (
+          <p className="mt-1 text-muted-foreground">{capitalize(point.reason)}.</p>
+        )}
         <p className="mt-1 text-muted-foreground">
           Edit the sentence, or keep it only if it is true.
         </p>

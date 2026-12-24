@@ -117,21 +117,19 @@ export function SecondLook({ confidence }: { confidence: ParseConfidence }) {
       {doubtful.length === 0 && (
         <p className="text-muted-foreground">Nothing looks wrong. Check it anyway.</p>
       )}
-      {doubtful.map(([name, { warnings }]) => (
+      <p className="text-muted-foreground">
+        The reader is {Math.round(confidence.overall)}% sure of what it read.
+      </p>
+      {doubtful.map(([name, { warnings, confidence: sure }]) => (
         <Note key={name} look="question" title={name}>
-          {warnings.length === 0 && (
-            <p className="text-muted-foreground">Read with low confidence. Is everything there?</p>
-          )}
+          <p className="text-muted-foreground">
+            {Math.round(sure)}% sure.{warnings.length === 0 && ' Is everything there?'}
+          </p>
           {warnings.map((warning) => (
             <p key={warning} className="text-muted-foreground">
               {warning.replaceAll(' -- ', ', ')}
             </p>
           ))}
-          {name === 'Contact' && (
-            <p className="text-muted-foreground">
-              This page can’t change it. Correct it in the resume, and upload that again.
-            </p>
-          )}
         </Note>
       ))}
     </section>

@@ -33,6 +33,8 @@ export interface Happened {
   title: string
   outcome: Outcome
   note?: string
+  /** What it scored when that happened, where the page knows it. */
+  score?: { match_score: number; score_breakdown: Record<string, number> }
   /** You applied with the files of this application: its version is logged. */
   application?: number
 }
@@ -41,7 +43,8 @@ export interface Happened {
  * logged all the same, so the next one repeats the same request. */
 const keys = new Map<string, string>()
 
-async function logEvent({ company, title, outcome, note, application }: Happened): Promise<number> {
+async function logEvent(happened: Happened): Promise<number> {
+  const { company, title, outcome, note, score, application } = happened
   if (application !== undefined) {
     const { event_id } = await unwrap(
       client.POST('/v1/applications/{application_id}/applied', {
@@ -57,7 +60,7 @@ async function logEvent({ company, title, outcome, note, application }: Happened
   const { event_id } = await unwrap(
     client.POST('/v1/tracker/events', {
       params: { header: { 'idempotency-key': key } },
-      body: { company, title, event_type: outcome, note: note ?? null },
+      body: { company, title, event_type: outcome, note: note ?? null, ...score },
     }),
   )
   keys.delete(press)

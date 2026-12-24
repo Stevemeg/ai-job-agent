@@ -4,6 +4,8 @@ import { capitalize, inWords } from '@/lib/words'
 
 export const TRACKER = '/tracker'
 export const ADD = `${TRACKER}/new`
+/** The form, filled in with a job the agent knows. */
+export const addPath = (job: number): string => `${ADD}?job=${job}`
 
 export type Group =
   | 'followUp'

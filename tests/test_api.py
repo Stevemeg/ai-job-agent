@@ -405,6 +405,16 @@ def test_an_upload_with_gaps_is_returned(parser, monkeypatch):
     assert answer.json()["parse_confidence"]["sections"]["Contact"]["warnings"]
 
 
+def test_an_upload_in_which_nothing_was_found_keeps_the_profile(parser, monkeypatch):
+    """A scanned resume: its name may be read, and nothing else."""
+    empty = {"name": "Unknown", "email": "", "phone": "", "linkedin": None, "github": None,
+             "skills": [], "education": [], "projects": [], "experience": []}
+    monkeypatch.setattr(parser.api, "parse_resume_pdf", lambda path: dict(empty))
+    r = _upload(parser.c, b"%PDF-1.7 ...")
+    assert r.status_code == 422 and "scanned" in r.json()["detail"]
+    assert parser.saved == []
+
+
 def test_an_upload_over_the_limit_is_a_413(parser):
     r = _upload(parser.c, b"%PDF-" + b"x" * (10 * 1024 * 1024))
     assert r.status_code == 413 and parser.saved == []
