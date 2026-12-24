@@ -189,7 +189,8 @@ def test_the_first_request_waits_for_another_processs_migration(pg):
             me = pool.submit(owner_id, {"email": "me@x.example"})
             _wait_for_a_waiting_session(pg)
             migration.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS email TEXT"))
-        assert _rows(pg) == {me.result(timeout=20): ("me@x.example", True)}
+        mine = me.result(timeout=20)          # before the rows are read
+    assert _rows(pg) == {mine: ("me@x.example", True)}
 
 
 def _wait_for_a_waiting_session(pg):
