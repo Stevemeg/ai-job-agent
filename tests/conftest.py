@@ -7,7 +7,9 @@ Database isolation:
   real tracker/corpus data even when pointed at the local dev database.
 - Every other test runs with DATABASE_URL/DB_HOST removed from the
   environment, so the DB-first corpus loader always takes the JSON path
-  there, exactly as it did before the corpus moved to Postgres.
+  there, exactly as it did before the corpus moved to Postgres. The tracker
+  has a default address all the same (db.py: localhost:5432, which is the
+  Compose database), so these tests get a port where nobody listens.
 """
 import os
 import sys
@@ -22,6 +24,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 DB_ENV_VARS = ("DATABASE_URL", "DB_HOST")
+NO_DB_PORT = "1"
 
 
 def _db_configured() -> bool:
@@ -33,6 +36,12 @@ def _reset_corpus_caches() -> None:
     corpus = sys.modules.get("backend.database.corpus")
     if corpus is not None:
         corpus._reset_caches()
+
+
+def _forget_engine() -> None:
+    db = sys.modules.get("backend.database.db")
+    if db is not None:
+        db._engine, db._SessionLocal, db._initialized = None, None, False
 
 
 @pytest.fixture(autouse=True)
@@ -57,9 +66,13 @@ def _db_isolation(request, monkeypatch):
     else:
         for var in DB_ENV_VARS:
             monkeypatch.delenv(var, raising=False)
+        monkeypatch.setenv("DB_PORT", NO_DB_PORT)
+        _forget_engine()
     _reset_corpus_caches()
     yield
     _reset_corpus_caches()
+    if not request.node.get_closest_marker("db"):
+        _forget_engine()                       # it leads to NO_DB_PORT
 
 
 @pytest.fixture

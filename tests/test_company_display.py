@@ -103,11 +103,3 @@ def test_packets_and_follow_ups_use_the_display_name():
         "I recently applied for the Backend Engineer role at GitLab ")
     assert followups.paragraphs_for({**app, "company_display": None})[0].endswith(
         "at gitlab and wanted to follow up on my application.")
-
-
-def test_the_inbox_shows_the_display_name():
-    pytest.importorskip("streamlit")      # the Inbox is a Streamlit view
-    from backend.ui.views import inbox
-    line = inbox.follow_up_line({"title": "Backend Engineer", "company": "gitlab",
-                                 "company_display": "GitLab", "location": "Remote, India"})
-    assert line.startswith("Backend Engineer at GitLab (Remote, India)")

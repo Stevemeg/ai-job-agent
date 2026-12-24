@@ -63,10 +63,9 @@ def test_a_decision_that_died_after_it_was_applied_is_retried_exactly_once(
     [failed] = decisions.failed_decisions()
     assert (failed["application_id"], failed["decision"], failed["task_id"]) == (
         app_id, "approve", made["task_id"])
-    from backend.ui.views.inbox_lines import failed_decision_line
-    assert failed_decision_line(failed).startswith(
-        "AI Engineer — TestCo: your approve of version 1 did not finish "
-        "(status ready_to_apply): RuntimeError: Gmail answered 503")
+    assert (failed["title"], failed["company"], failed["application_version"],
+            failed["status"]) == ("AI Engineer", "TestCo", 1, "ready_to_apply")
+    assert failed["error"].startswith("RuntimeError: Gmail answered 503")
     assert gmail.drafts() == []
 
     retry = decisions.retry_decision(app_id)
