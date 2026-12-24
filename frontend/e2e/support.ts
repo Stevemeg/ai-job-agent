@@ -5,7 +5,8 @@ import { test as base, expect, type APIRequestContext, type Page } from '@playwr
 const { E2E_PASSWORD } = process.env
 if (!E2E_PASSWORD) throw new Error('E2E_PASSWORD is not set')
 export const PASSWORD: string = E2E_PASSWORD
-export type SessionInfo = components['schemas']['SessionInfo']
+type Schemas = components['schemas']
+export type SessionInfo = Schemas['SessionInfo']
 
 interface Refusal {
   status: number
@@ -68,8 +69,16 @@ export async function markDocument(page: Page): Promise<() => Promise<void>> {
   return () => expect(page.locator('body')).toHaveAttribute('data-same-document', 'yes')
 }
 
-/** What belongs to the person, whatever their profile says. */
+/** What belongs to the person, whatever their profile says. The seed leaves
+ * one reminder that is due, and the worker marks it a moment later: before
+ * that, two answers can differ although nothing was lost. */
 export async function historyOf(request: APIRequestContext): Promise<unknown> {
+  await expect
+    .poll(async () => {
+      const jobs = (await (await request.get('/api/v1/tracker')).json()) as Schemas['TrackedJob'][]
+      return jobs.some((job) => job.follow_up_due)
+    }, 'the reminder in the seed is due')
+    .toBe(true)
   const answers = await Promise.all(
     ['tracker', 'memories', 'applications'].map((list) => request.get(`/api/v1/${list}`)),
   )
