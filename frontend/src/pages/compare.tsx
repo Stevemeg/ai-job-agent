@@ -55,7 +55,7 @@ export function ComparePage() {
           <NoProfile>There is nothing to compare with the jobs.</NoProfile>
         </div>
       ) : (
-        <div className="flex max-w-page flex-wrap gap-x-12 gap-y-10 px-5 py-6 md:px-8">
+        <div className="flex max-w-wide flex-wrap gap-x-16 gap-y-10 px-5 py-6 md:px-8">
           <div className="flex min-w-0 flex-3 basis-110 flex-col gap-10 max-md:basis-full">
             {unsaved && (
               <p className="max-w-prose">
@@ -202,15 +202,13 @@ function Gaps({ gaps }: { gaps: SkillGap[] }) {
       </p>
       <dl className="divide-y border-y">
         {gaps.map((gap) => (
-          <div key={gap.skill} className="py-3.5">
-            <div className="flex justify-between gap-4">
-              <dt className="min-w-0 break-words">{gap.skill}</dt>
-              <dd className="text-right text-muted-foreground">
-                {formatNumber(gap.jobs_mentioning)} {gap.jobs_mentioning === 1 ? 'job' : 'jobs'},{' '}
-                {percentOf(gap.demand_pct)}
-              </dd>
-            </div>
-            <dd className="text-sm text-muted-foreground">
+          <div key={gap.skill} className="flex flex-wrap gap-x-4 py-3.5">
+            <dt className="min-w-0 flex-1 break-words">{gap.skill}</dt>
+            <dd className="text-right text-muted-foreground">
+              {formatNumber(gap.jobs_mentioning)} {gap.jobs_mentioning === 1 ? 'job' : 'jobs'},{' '}
+              {percentOf(gap.demand_pct)}
+            </dd>
+            <dd className="w-full text-sm text-muted-foreground">
               {gap.priority} priority
               {gap.role_weighted &&
                 `, ${percentOf(gap.role_demand_pct)} of the ${formatNumber(gap.role_jobs)} jobs in roles that fit`}
@@ -229,17 +227,17 @@ function Careers({ careers }: { careers: CareerFit[] }) {
   return (
     <dl className="divide-y border-y">
       {careers.map(({ role, fit_pct, evidence, missing }) => (
-        <div key={role} className="flex flex-col gap-1.5 py-3.5">
-          <div className="flex justify-between gap-4">
-            <dt>{role}</dt>
-            <dd>{fit_pct}%</dd>
-          </div>
-          <dd aria-hidden>
+        <div key={role} className="flex flex-wrap gap-x-4 gap-y-1.5 py-3.5">
+          <dt className="min-w-0 flex-1">{role}</dt>
+          <dd>{fit_pct}%</dd>
+          <dd aria-hidden className="w-full">
             <BarLine share={fit_pct / 100} />
           </dd>
-          <dd className="text-muted-foreground">You have: {evidence.slice(0, 8).join(', ')}</dd>
+          <dd className="w-full text-muted-foreground">You have: {evidence.slice(0, 8).join(', ')}</dd>
           {missing.length > 0 && (
-            <dd className="text-muted-foreground">Would add to it: {missing.slice(0, 5).join(', ')}</dd>
+            <dd className="w-full text-muted-foreground">
+              Would add to it: {missing.slice(0, 5).join(', ')}
+            </dd>
           )}
         </div>
       ))}

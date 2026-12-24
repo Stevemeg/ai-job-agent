@@ -80,7 +80,7 @@ export function AgentPage() {
           }}
         />
       )}
-      <div className="flex max-w-page flex-col gap-8 px-5 py-6 md:px-8">
+      <div className="flex max-w-wide flex-col gap-8 px-5 py-6 md:px-8">
         {query.isError && (
           <ErrorState
             error={query.error}

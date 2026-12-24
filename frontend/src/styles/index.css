@@ -42,8 +42,10 @@
   --spacing: var(--space-unit);
   --container-form: var(--width-form);
   --container-page: var(--width-page);
+  --container-wide: var(--width-wide);
   --container-nav: var(--width-nav);
   --container-queue: var(--width-queue);
+  --container-tracker: var(--width-tracker);
 
   --radius-sm: var(--corner-sm);
   --radius-md: var(--corner-md);

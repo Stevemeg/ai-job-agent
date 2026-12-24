@@ -34,8 +34,10 @@
   --space-unit: 0.25rem;
   --width-form: 24rem;
   --width-page: 64rem;
+  --width-wide: 72.75rem;
   --width-nav: 12.25rem;
   --width-queue: 19rem;
+  --width-tracker: 21.25rem;
 
   /* ---- shape ---- */
   --corner-sm: 0.25rem;

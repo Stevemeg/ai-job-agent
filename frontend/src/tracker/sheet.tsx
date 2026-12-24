@@ -216,11 +216,11 @@ interface EntryProps {
 
 function Entry({ what, more, when, newest }: EntryProps) {
   return (
-    <li className="relative flex gap-4 pb-6 last:pb-0">
+    <li className="group relative flex gap-4 pb-6 last:pb-0">
       {/* The line down to the next one. */}
       <span
         aria-hidden
-        className="absolute top-6 bottom-0 left-1.25 w-0.5 bg-border-strong in-last:hidden"
+        className="absolute top-6 bottom-0 left-1.25 w-0.5 bg-border-strong group-last:hidden"
       />
       <span
         aria-hidden

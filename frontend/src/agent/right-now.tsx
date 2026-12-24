@@ -22,18 +22,16 @@ interface FactProps {
 
 function Fact({ label, value, children }: FactProps) {
   return (
-    <div className="flex flex-col gap-1.5 py-3.5">
-      <div className="flex justify-between gap-4">
-        <dt>{label}</dt>
-        <dd className="text-right font-semibold break-words">{value}</dd>
-      </div>
+    <div className="flex flex-wrap gap-x-4 gap-y-1.5 py-3.5">
+      <dt className="flex-1">{label}</dt>
+      <dd className="min-w-0 text-right font-semibold break-words">{value}</dd>
       {children}
     </div>
   )
 }
 
 const Note = ({ children }: { children: ReactNode }) => (
-  <dd className="text-sm break-words text-muted-foreground">{children}</dd>
+  <dd className="w-full text-sm break-words text-muted-foreground">{children}</dd>
 )
 
 const LINK = 'font-semibold text-link underline hover:text-link-hover'
@@ -148,7 +146,7 @@ function Tokens({ budget }: { budget: Overview['token_budget'] }) {
     !resets_at || isMidnight(new Date(resets_at)) ? 'at midnight' : formatDayTime(resets_at)
   return (
     <Fact label={label} value={`${formatNumber(used)} of ${formatNumber(limit)}`}>
-      <dd aria-hidden>
+      <dd aria-hidden className="w-full">
         <BarLine share={limit > 0 ? used / limit : 1} />
       </dd>
       <Note>
@@ -178,7 +176,7 @@ export function AllApplications({ overview }: { overview: Overview }) {
   const { applications, waiting_for_you: waiting } = overview
   const total = Object.values(applications).reduce((sum, count) => sum + count, 0)
   return (
-    <section aria-labelledby="applications" className="flex max-w-form flex-col gap-2">
+    <section aria-labelledby="applications" className="flex flex-col gap-2">
       <div>
         <h2 id="applications" className="text-lg leading-tight font-semibold">
           {total === 0

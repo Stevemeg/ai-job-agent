@@ -41,7 +41,7 @@ export function TrackerPage() {
           </TrackerList>
         </>
       }
-      listClass="desk:w-queue"
+      listClass="desk:w-tracker"
       open={open}
     >
       <Outlet />

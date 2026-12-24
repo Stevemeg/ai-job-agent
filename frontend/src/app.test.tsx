@@ -144,8 +144,11 @@ describe('live updates', () => {
   test('are not activity in the session, what the user does is', async () => {
     const marked: [string, boolean][] = []
     server.events.on('request:start', ({ request }) => {
+      const { pathname } = new URL(request.url)
+      // /healthz, for the version, needs no session.
+      if (!pathname.startsWith('/api/v1/')) return
       marked.push([
-        new URL(request.url).pathname.replace('/api/v1', ''),
+        pathname.replace('/api/v1', ''),
         request.headers.has('X-Background-Refresh'),
       ])
     })

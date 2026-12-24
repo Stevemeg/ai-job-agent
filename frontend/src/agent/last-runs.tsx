@@ -152,7 +152,7 @@ function SumTable({ lines }: { lines: SumLine[] }) {
           const strong = kind === 'total' || kind === 'start'
           return (
             <tr key={text}>
-              <td className={cn('w-7 py-1.5 text-right text-muted-foreground', rule)}>
+              <td className={cn('w-7 py-1.5 text-right align-baseline text-muted-foreground', rule)}>
                 {kind === 'less' && '−'}
               </td>
               <td

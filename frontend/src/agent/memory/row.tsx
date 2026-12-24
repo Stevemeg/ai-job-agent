@@ -133,7 +133,7 @@ function Why({ memory }: { memory: Memory }) {
           <Button
             variant="link"
             size="inline"
-            className="text-left font-normal"
+            className="-my-2.5 text-left font-normal"
             aria-expanded={open}
             aria-controls={`${nameId(id)}-why`}
             onClick={() => {
@@ -142,7 +142,7 @@ function Why({ memory }: { memory: Memory }) {
           >
             {told ? `Learned first: ${lowerFirst(countsOf(memory))}` : countsOf(memory)}
           </Button>
-          <ul id={`${nameId(id)}-why`} hidden={!open} className="flex flex-col gap-1 pb-2">
+          <ul id={`${nameId(id)}-why`} hidden={!open} className="flex flex-col gap-1 py-2">
             {decisions.map(({ key, approved, application, title, company, reason, day }) => {
               const job = [title, company].filter(Boolean).join(', ')
               return (

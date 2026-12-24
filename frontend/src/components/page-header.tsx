@@ -34,7 +34,7 @@ export function PageHeader({ title, about, tabs, children }: PageHeaderProps) {
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
         <div className="min-w-0 max-md:basis-full md:flex-1 md:basis-80">
           <PageTitle large>{title}</PageTitle>
-          <p className="mt-1 max-w-prose text-muted-foreground">{about}</p>
+          <p className="mt-1 max-w-170 text-muted-foreground">{about}</p>
         </div>
         {children && <div className="flex flex-wrap gap-3">{children}</div>}
       </div>

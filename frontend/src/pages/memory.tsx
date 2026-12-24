@@ -21,7 +21,7 @@ export function MemoryPage() {
         about="This decides which jobs are drafted, and in what order. It never changes a match score."
         tabs={AGENT_TABS}
       />
-      <div className="flex max-w-180 flex-col gap-8 px-5 py-6 md:px-8">
+      <div className="flex max-w-page flex-col gap-8 px-5 py-6 md:px-8">
         {query.data ? (
           <Memories latest={query.data} />
         ) : query.isPending ? (
