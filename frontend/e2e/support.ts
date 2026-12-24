@@ -68,6 +68,16 @@ export async function markDocument(page: Page): Promise<() => Promise<void>> {
   return () => expect(page.locator('body')).toHaveAttribute('data-same-document', 'yes')
 }
 
+/** What belongs to the person, whatever their profile says. */
+export async function historyOf(request: APIRequestContext): Promise<unknown> {
+  const answers = await Promise.all(
+    ['tracker', 'memories', 'applications'].map((list) => request.get(`/api/v1/${list}`)),
+  )
+  const lists = await Promise.all(answers.map((answer) => answer.json() as Promise<unknown[]>))
+  for (const list of lists) expect(list.length).toBeGreaterThan(3)
+  return lists
+}
+
 /** As another program with this login would do it, not through the page. */
 export async function requestScan(request: APIRequestContext): Promise<void> {
   const session = (await (await request.get('/api/v1/auth/session')).json()) as SessionInfo

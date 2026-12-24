@@ -200,8 +200,8 @@ jobs:
           printf '%s' "$E2E_PASSWORD" | docker compose run --rm -T api python -m backend.api.set_password --stdin
           docker compose up --detach --wait --wait-timeout 120 db api web
 
-      # LLM_PROVIDER is fake, and nothing here scans or ranks: no language model
-      # and no embedding model is used.
+      # LLM_PROVIDER is fake, nothing here reads job boards, and every job of the
+      # seed has its score: no language model and no embedding model is used.
       - name: Browser tests (Chromium, Firefox, WebKit), then the proxy's
         working-directory: frontend
         run: |
@@ -216,7 +216,7 @@ jobs:
           # never sees it.
           seed
           docker compose up --detach --wait --wait-timeout 120 worker
-          for project in work-chromium work-firefox work-webkit screens upload proxy; do
+          for project in work-chromium work-firefox work-webkit screens keep upload proxy; do
             run "$project"
           done
           exit "$failed"

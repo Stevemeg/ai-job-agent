@@ -2,7 +2,7 @@
  * the sizes run side by side. */
 import type { APIRequestContext, Page } from '@playwright/test'
 import type { components } from '../src/api/schema'
-import { look, SIZES } from './look'
+import { look, SIZES, walk } from './look'
 import { expect, logIn, test } from './support'
 
 type Schemas = components['schemas']
@@ -14,7 +14,7 @@ interface Screen {
   /** Is there once the screen is. */
   ready: (page: Page) => ReturnType<Page['getByRole']>
   /** For a state that the seed can't hold still: what the browser is told. */
-  told?: (page: Page) => Promise<void>
+  told?: (page: Page) => Promise<unknown>
   /** What leads to it from the path. */
   open?: (page: Page) => Promise<void>
 }
@@ -38,8 +38,199 @@ const approval = (state: Schemas['LastDecision']['state']): Schemas['LastDecisio
   decided_at: new Date().toISOString(),
 })
 
+/** The overview as it is in another situation. */
+async function tellOverview(page: Page, change: (now: Schemas['Overview']) => Partial<Schemas['Overview']>) {
+  await page.route(/\/api\/v1\/overview$/, async (route) => {
+    const response = await route.fetch()
+    const overview = (await response.json()) as Schemas['Overview']
+    await route.fulfill({ response, json: { ...overview, ...change(overview) } })
+  })
+}
+
+const at9 = (days: number) => {
+  const time = new Date()
+  time.setDate(time.getDate() + days)
+  time.setHours(9, 0, 0, 0)
+  return time.toISOString()
+}
+const scheduled: Schemas['Overview']['scheduler'] = { ok: true, alive: 1, next_scan_at: at9(1) }
+const idle = { state: 'idle', attempts: 0, detail: '' }
+const waiting = { state: 'running', attempts: 0, detail: '', created_at: new Date().toISOString() }
+
+/** The lists of a page, as they are where there is nothing, where the server
+ * stumbles, and before they are there. */
+function states(name: string, path: string, list: RegExp, loading: string, empty: string): Screen[] {
+  return [
+    {
+      name: `${name}-empty`,
+      path,
+      ready: heading(empty),
+      told: (page) => page.route(list, (route) => route.fulfill({ json: [] })),
+    },
+    {
+      name: `${name}-error`,
+      path,
+      ready: button('Try again'),
+      told: (page) => page.route(list, (route) => route.fulfill(STUMBLED)),
+    },
+    {
+      name: `${name}-loading`,
+      path,
+      ready: (page) => page.getByText(loading),
+      told: (page) => page.route(list, () => new Promise(() => undefined)),
+    },
+  ]
+}
+const STUMBLED = {
+  status: 500,
+  contentType: 'application/problem+json',
+  json: { title: 'Internal Server Error', status: 500, detail: 'Something went wrong.' },
+}
+
 const heading = (name: string | RegExp) => (page: Page) => page.getByRole('heading', { name }).first()
 const button = (name: string | RegExp) => (page: Page) => page.getByRole('button', { name })
+
+async function trackerScreensOf(request: APIRequestContext): Promise<Screen[]> {
+  const tracked = (await (await request.get('/api/v1/tracker')).json()) as Schemas['TrackedJob'][]
+  const job = (company: string) => {
+    const found = tracked.find(({ company_display }) => company_display === company)
+    if (!found) throw new Error(`${company} is not on the tracker`)
+    return `/tracker/${found.job_id}`
+  }
+  return [
+    { name: 'tracker', path: '/tracker', ready: heading('Time to follow up') },
+    { name: 'tracked', path: job('Quillon Retail'), ready: button('I followed up') },
+    { name: 'tracked-interview', path: job('Ridgeline Mobility'), ready: button('Got an offer') },
+    {
+      name: 'tracker-closed',
+      path: '/tracker',
+      ready: heading('Closed'),
+      open: (page) => page.getByRole('button', { name: 'Show 4 closed' }).click(),
+    },
+    {
+      name: 'tracker-add',
+      path: '/tracker/new',
+      ready: (page) => page.getByText('Enter the company.'),
+      open: (page) => page.getByRole('button', { name: 'Add to the tracker' }).click(),
+    },
+    ...states('tracker', '/tracker', /\/api\/v1\/tracker$/, 'Loading the tracker', 'Nothing is tracked yet'),
+  ]
+}
+
+function agentScreens(): Screen[] {
+  const agent = (page: Page) => tellOverview(page, ({ token_budget }) => ({
+      scheduler: scheduled,
+      token_budget: { ...token_budget, budget: 150_000, used_today: 58_243 },
+    }))
+  const alone = (page: Page) =>
+    tellOverview(page, ({ worker }) => ({
+      worker: { ...worker, ok: false, alive: 0 },
+      last_scan: idle,
+      last_agent_run: idle,
+    }))
+  return [
+    { name: 'agent', path: '/agent', ready: heading('From 937 jobs to 5 drafts'), told: agent },
+    {
+      name: 'agent-ask',
+      path: '/agent',
+      ready: button('Start drafting'),
+      told: agent,
+      open: (page) => page.getByRole('button', { name: 'Draft now' }).click(),
+    },
+    { name: 'agent-new', path: '/agent', ready: heading('Nothing drafted yet'), told: alone },
+    {
+      name: 'agent-no-worker',
+      path: '/agent',
+      ready: button('Reading job boards…'),
+      told: (page) =>
+        tellOverview(page, ({ worker }) => ({
+          worker: { ...worker, ok: false, alive: 0 },
+          last_scan: waiting,
+          last_agent_run: waiting,
+        })),
+    },
+    {
+      name: 'agent-ask-no-worker',
+      path: '/agent',
+      ready: button('Read them now'),
+      told: alone,
+      open: (page) => page.getByRole('button', { name: 'Read job boards now' }).click(),
+    },
+    {
+      name: 'agent-error',
+      path: '/agent',
+      ready: button('Try again'),
+      told: (page) => page.route(/\/api\/v1\/overview$/, (route) => route.fulfill(STUMBLED)),
+    },
+    {
+      name: 'agent-loading',
+      path: '/agent',
+      ready: (page) => page.getByText('Loading what the agent does'),
+      told: (page) => page.route(/\/api\/v1\/overview$/, () => new Promise(() => undefined)),
+    },
+  ]
+}
+
+function memoryScreens(): Screen[] {
+  return [
+    { name: 'memory', path: '/agent/memory', ready: heading('It learned from your decisions') },
+    {
+      name: 'memory-edit',
+      path: '/agent/memory',
+      ready: (page) => page.getByRole('form', { name: /^Edit: Prefer jobs in Bengaluru/ }),
+      open: async (page) => {
+        await page.getByRole('button', { name: /^You declined 2/ }).first().click()
+        await page.getByRole('button', { name: /^Edit.*Prefer jobs in Bengaluru/ }).click()
+      },
+    },
+    {
+      name: 'memory-delete',
+      path: '/agent/memory',
+      ready: (page) => page.getByRole('dialog'),
+      open: (page) => page.getByRole('button', { name: /^Delete.*Avoid Marram Foods/ }).click(),
+    },
+    ...states('memory', '/agent/memory', /\/api\/v1\/memories$/, 'Loading what it learned', 'Nothing yet'),
+  ]
+}
+
+function compareScreens(): Screen[] {
+  return [
+    { name: 'compare', path: '/profile/compare', ready: heading(/^Resume check: /) },
+    {
+      name: 'compare-how',
+      path: '/profile/compare',
+      ready: (page) => page.getByText(/^Scored by: Name/),
+      open: (page) => page.getByRole('button', { name: 'Show how each part is scored' }).click(),
+    },
+    {
+      name: 'compare-error',
+      path: '/profile/compare',
+      ready: (page) => page.getByRole('button', { name: 'Try again' }).first(),
+      told: (page) =>
+        page.route(/\/api\/v1\/profile\/(health|gaps|careers|suggestions)$/, (route) => route.fulfill(STUMBLED)),
+    },
+    {
+      name: 'compare-loading',
+      path: '/profile/compare',
+      ready: (page) => page.getByText('Loading: Resume check'),
+      told: (page) =>
+        page.route(/\/api\/v1\/profile\/(health|gaps|careers|suggestions)$/, () => new Promise(() => undefined)),
+    },
+    {
+      name: 'compare-new',
+      path: '/profile/compare',
+      ready: (page) => page.getByText('There is nothing to compare with the jobs.'),
+      told: (page) =>
+        page.route(/\/api\/v1\/profile(\/.*)?$/, (route) =>
+          route.fulfill({
+            status: 404,
+            contentType: 'application/problem+json',
+            json: { title: 'Not Found', status: 404, detail: 'No profile yet.' },
+          }),
+        ),
+    },
+  ]
+}
 
 async function screensOf(request: APIRequestContext): Promise<Screen[]> {
   const { items } = (await (await request.get('/api/v1/jobs?limit=200')).json()) as Schemas['JobPage']
@@ -163,29 +354,46 @@ async function screensOf(request: APIRequestContext): Promise<Screen[]> {
         await page.getByRole('button', { name: 'Add a job or internship' }).click()
       },
     },
-    { name: 'status', path: '/status', ready: heading('Last scan') },
     { name: 'not-found', path: '/nowhere', ready: heading('Page not found') },
   ]
 }
 
+const isInbox = ({ path }: Screen) => path.startsWith('/inbox')
+const PARTS: Record<string, (request: APIRequestContext) => Screen[] | Promise<Screen[]>> = {
+  'the inbox': async (request) => (await screensOf(request)).filter(isInbox),
+  'jobs and profile': async (request) => (await screensOf(request)).filter((it) => !isInbox(it)),
+  'the tracker': trackerScreensOf,
+  'the agent': agentScreens,
+  'what it learned': memoryScreens,
+  'how you compare': compareScreens,
+}
+
 for (const size of SIZES) {
-  test(`every screen, ${size.width} px`, async ({ page, refusals }) => {
-    test.setTimeout(240_000)
-    await page.setViewportSize(size)
-    await page.goto('/login')
-    await expect(page.getByLabel('Password')).toBeVisible()
-    await look(page, 'login')
-    await logIn(page)
-    refusals.push({ status: 422, path: /\/decision$/ }, { status: 409, path: /\/decision$/ })
-    for (const screen of await screensOf(page.request)) {
-      await test.step(screen.name, async () => {
-        await screen.told?.(page)
-        await page.goto(screen.path)
-        await screen.open?.(page)
-        await expect(screen.ready(page)).toBeVisible()
-        await look(page, screen.name)
-        await page.unrouteAll({ behavior: 'ignoreErrors' })
-      })
-    }
-  })
+  for (const [part, screens] of Object.entries(PARTS)) {
+    test(`every screen of ${part}, ${size.width} px`, async ({ page, refusals }) => {
+      test.setTimeout(240_000)
+      await page.setViewportSize(size)
+      await page.goto('/login')
+      await expect(page.getByLabel('Password')).toBeVisible()
+      await look(page, 'login')
+      await logIn(page)
+      refusals.push(
+        { status: 422, path: /\/decision$/ },
+        { status: 409, path: /\/decision$/ },
+        { status: 500, path: /\/api\/v1\// },
+        { status: 404, path: /\/profile(\/\w+)?$/ },
+      )
+      for (const screen of await screens(page.request)) {
+        await test.step(screen.name, async () => {
+          await screen.told?.(page)
+          await page.goto(screen.path)
+          await screen.open?.(page)
+          await expect(screen.ready(page)).toBeVisible()
+          await look(page, screen.name)
+          await walk(page, `${screen.name}, ${size.width} px`)
+          await page.unrouteAll({ behavior: 'ignoreErrors' })
+        })
+      }
+    })
+  }
 }

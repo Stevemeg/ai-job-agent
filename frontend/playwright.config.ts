@@ -6,7 +6,7 @@ import { defineConfig, devices } from '@playwright/test'
  * e2e/seed.py before each project: CI's web-smoke job shows how.
  *
  * chromium, firefox, webkit and proxy want no worker (docker compose up db api
- * web); the work-* projects, screens and upload want one, with the fake language model.
+ * web); the others want one, with the fake language model.
  */
 export default defineConfig({
   testDir: 'e2e',
@@ -36,6 +36,7 @@ export default defineConfig({
       use: devices['Desktop Chrome'],
       fullyParallel: true,
     },
+    { name: 'keep', testMatch: 'keep.spec.ts', use: devices['Desktop Chrome'] },
     { name: 'upload', testMatch: 'upload.spec.ts', use: devices['Desktop Chrome'] },
     // Makes the server refuse logins for a minute: run it last, by itself.
     { name: 'proxy', testMatch: 'proxy.spec.ts' },

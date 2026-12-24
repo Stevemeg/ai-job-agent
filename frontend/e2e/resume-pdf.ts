@@ -22,11 +22,11 @@ export function pdfOf(lines: string[]): Buffer {
   return Buffer.from(file, 'latin1')
 }
 
-/** Asha's next resume. It says less than the parser hopes for: there is no
+/** Asha's next resume, with another email. It says less than the parser hopes for: there is no
  * grade, and the second project has one point. */
 export const NEW_RESUME = pdfOf([
   'Asha Example',
-  'asha@example.com | +91 90000 00000 | github.com/example',
+  'asha.new@example.com | +91 90000 00000 | github.com/example',
   'EDUCATION',
   'Sahyadri Institute of Technology 2022 - 2026',
   'B.E. Computer Science',

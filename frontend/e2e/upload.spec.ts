@@ -2,7 +2,7 @@
 import type { components } from '../src/api/schema'
 import { look, SIZES } from './look'
 import { NEW_RESUME } from './resume-pdf'
-import { expect, logIn, test, type SessionInfo } from './support'
+import { expect, historyOf, logIn, test, type SessionInfo } from './support'
 
 type Schemas = components['schemas']
 
@@ -12,6 +12,7 @@ test('a new resume, and an outdated ranking', async ({ page }) => {
   await logIn(page)
   await expect(page.getByLabel('Grade')).toHaveValue('8.1')
   const before = (await (await page.request.get('/api/v1/profile')).json()) as Schemas['Profile']
+  const history = await historyOf(page.request)
   try {
     await page.getByLabel('Resume', { exact: true }).setInputFiles({
       name: 'resume.pdf',
@@ -21,6 +22,9 @@ test('a new resume, and an outdated ranking', async ({ page }) => {
     await expect(page.getByRole('heading', { name: 'Worth a second look' })).toBeFocused()
     await expect(page.getByText('Institution missing from education.')).toBeVisible()
     await expect(page.getByLabel('Grade')).toHaveValue('')
+    // Another email, the same person.
+    await expect(page.getByLabel('Email')).toHaveValue('asha.new@example.com')
+    expect(await historyOf(page.request)).toEqual(history)
     const bar = page.getByText('Your ranking is from before your last change.')
     for (const size of SIZES) {
       await page.setViewportSize(size)
@@ -34,7 +38,7 @@ test('a new resume, and an outdated ranking', async ({ page }) => {
     for (const size of SIZES) {
       await page.setViewportSize(size)
       await expect(bar).toBeVisible()
-      await expect(page.getByRole('link', { name: /^AI Engineer/ })).toBeVisible()
+      await expect(page.getByRole('link', { name: /^AI Engineer.*Kaveri Health/ })).toBeVisible()
       await look(page, 'jobs-outdated')
     }
   } finally {

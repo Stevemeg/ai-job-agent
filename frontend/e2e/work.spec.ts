@@ -106,3 +106,118 @@ test('decline another one', async ({ page }) => {
   await page.getByRole('link', { name: 'Open the application' }).click()
   await expect(page.getByText('Your reason: Too much infrastructure')).toBeVisible()
 })
+
+const trackerIn = (page: Page, group: string) => page.getByRole('region', { name: group })
+const situation = (page: Page) => page.getByRole('article').getByRole('status')
+
+test('apply, get a reminder, follow up', async ({ context, page }) => {
+  await page.goto('/tracker')
+  await logIn(page)
+  const inbox = await context.newPage()
+  await inbox.goto('/inbox')
+
+  // Approved and built: it was applied for just now.
+  await trackerIn(page, 'Ready to apply').getByRole('link', { name: /^Search Engineer/ }).click()
+  await expect(page.getByRole('heading', { name: 'Search Engineer' })).toBeVisible()
+  await expect(situation(page)).toContainText('Your files are ready.')
+  await page.getByLabel('What happened?').fill('Their form asked for a portfolio.')
+  await page.getByRole('button', { name: 'I applied' }).click()
+  await expect(situation(page)).toContainText('You applied today.')
+  await expect(situation(page)).toContainText('You get a reminder')
+  const newest = page.getByRole('list', { name: /^What happened/ }).getByRole('listitem').first()
+  await expect(newest).toContainText('With version 1 of the resume and letter.')
+  await expect(newest).toContainText('Their form asked for a portfolio.')
+  await expect(trackerIn(page, 'No reply yet').getByRole('link', { name: /^Search Engineer/ })).toBeVisible()
+  await expect(trackerIn(inbox, 'Ready to apply').getByRole('link', { name: /Rivulet/ })).toBeHidden()
+
+  // A week after another one, the worker has made a reminder of it.
+  const reminder = trackerIn(inbox, 'Time to follow up').getByRole('link', { name: /Quillon Retail/ })
+  await expect(reminder).toBeVisible({ timeout: 30_000 })
+  await trackerIn(page, 'Time to follow up').getByRole('link', { name: /^Data Analyst/ }).click()
+  await expect(situation(page)).toContainText('have not logged a reply')
+  await page.getByRole('button', { name: 'I followed up' }).click()
+  await expect(situation(page)).toContainText('followed up today')
+  await expect(newest).toContainText('You followed up')
+  await expect(trackerIn(page, 'No reply yet').getByRole('link', { name: /^Data Analyst/ })).toBeVisible()
+  await expect(trackerIn(page, 'Time to follow up')).toBeHidden()
+  await expect(reminder).toBeHidden()
+
+  // What was sent is one step away.
+  await page.getByRole('link', { name: 'What you sent' }).click()
+  await expect(page.getByRole('article')).toContainText('role at Quillon Retail')
+})
+
+test('what you tell the agent counts in its next run', async ({ page }) => {
+  await page.goto('/agent/memory')
+  await logIn(page)
+  const said = page.getByRole('status').filter({ hasText: /^(Added|Switched off|In use again|Deleted): / })
+
+  // With the keyboard.
+  await page.getByLabel('Company', { exact: true }).focus()
+  await page.keyboard.type('civic grid')
+  await page.keyboard.press('Enter')
+  await expect(said).toHaveText(/^Added: Avoid civic grid\.$/i)
+  const told = page.getByRole('region', { name: 'You told it' })
+  await expect(told.getByRole('listitem').filter({ hasText: /Avoid Civic Grid/ })).toBeVisible()
+
+  // Another one: off, and still off after a reload; then gone.
+  await page.getByLabel('Tell it something').selectOption({ label: 'Prefer a place' })
+  await page.getByLabel('Place').fill('Pune')
+  await page.getByLabel('Place').press('Enter')
+  await expect(said).toHaveText('Added: Prefer jobs in Pune.')
+  const inUse = page.getByRole('checkbox', { name: /Prefer jobs in Pune$/ })
+  await inUse.focus()
+  await page.keyboard.press('Space')
+  await expect(said).toHaveText('Switched off: Prefer jobs in Pune.')
+  await page.reload()
+  await expect(inUse).not.toBeChecked()
+  await page.getByRole('button', { name: /^Delete.*Prefer jobs in Pune$/ }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click()
+  await expect(said).toHaveText('Deleted: Prefer jobs in Pune.')
+  await expect(inUse).toBeHidden()
+
+  // What it learned says why.
+  const learned = page.getByRole('region', { name: 'It learned from your decisions' })
+  const marram = learned.getByRole('listitem').filter({ hasText: 'Avoid Marram Foods' }).first()
+  await marram.getByRole('button', { name: 'You declined 2 of its drafts and approved none' }).click()
+  await expect(marram).toContainText('Your reason: Mostly dashboards')
+
+  // A run over the few jobs that are left: Civic Grid's is out.
+  await page.getByRole('link', { name: 'Activity' }).click()
+  await page.getByRole('button', { name: 'Draft now' }).click()
+  await page.getByRole('button', { name: 'Start drafting' }).click()
+  const sum = page.getByRole('table', { name: 'How the run got to its drafts' })
+  await expect(sum.getByRole('row', { name: /1 is one to avoid/ })).toBeVisible({ timeout: 40_000 })
+  await expect(sum.getByRole('row', { name: /drafts? (was|were) started/ })).toBeVisible()
+  await page.getByRole('link', { name: 'Open the inbox' }).first().click()
+  await expect(waitingIn(page).getByRole('link', { name: /^Research Engineer/ })).toBeVisible({
+    timeout: 30_000,
+  })
+  await expect(page.getByText('Civic Grid')).toBeHidden()
+})
+
+test('add a job that the agent never saw', async ({ page }) => {
+  await page.goto('/tracker')
+  await logIn(page)
+  await page.getByRole('link', { name: 'Add a job yourself' }).click()
+  await page.getByLabel('Company').fill('Bramble Works')
+  await page.getByLabel('Job title').fill('Junior Python Developer')
+  await page.getByLabel('Note, if you want one').fill('A friend works there.')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('heading', { name: 'Junior Python Developer' })).toBeVisible()
+  await expect(situation(page)).toContainText('You applied today.')
+  await expect(page.getByRole('article')).toContainText('A friend works there.')
+  await expect(trackerIn(page, 'No reply yet').getByRole('link', { name: /^Junior Python/ })).toBeVisible()
+})
+
+test('see how you compare', async ({ page }) => {
+  await page.goto('/profile')
+  await logIn(page)
+  await page.getByRole('link', { name: 'How you compare' }).click()
+  await expect(page.getByRole('heading', { name: /^Resume check: \d+ of 100, grade [A-F]/ })).toBeVisible()
+  await expect(page.getByText(/LinkedIn/).first()).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Roles that fit' })).toBeVisible()
+  await page.getByRole('button', { name: 'Show how each part is scored' }).click()
+  await expect(page.getByText(/^Scored by: Name, email, phone/)).toBeVisible()
+  await expect(page.getByText(/^Loading/)).toHaveCount(0)
+})
