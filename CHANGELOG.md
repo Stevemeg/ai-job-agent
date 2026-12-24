@@ -63,6 +63,7 @@ U1 to U4). It replaces Streamlit, except for the demo without a database.
 - **Another email in the profile opened an empty tracker,** without memories, and let the agent draft the same jobs again: the user was looked up by it. The app's user is one row now, whatever the profile says ([CONFIGURATION.md](CONFIGURATION.md#the-apps-user)). The first start adopts the row of the current email or, if there is none, the one with the most history. No other row is changed.
 - **A scanned resume replaced the profile with an empty one.** It is refused now.
 - A company in a memory or a tracker event, typed as the jobs show it ("DoorDash"), was not the one the agent knows by its board's name ("doordashusa"), so the memory had no effect and the event belonged to another job.
+- **Every 30 seconds a request or a task could be ended as a deadlock** (2.0.0 too). Each new process checks the database's schema, and the health checks of the worker and the scheduler start one every 30 seconds. The check locked every table, even with nothing to change. It looks first now, and locks nothing in a current database.
 - The first request could deadlock with a worker or scheduler that was just starting.
 - **A resume without a phone, college or grade made the profile unreadable:** the upload saved it but answered 500, and so did every `GET /v1/profile` after it. What the parser doesn't find is an empty text now.
 - Parsing an uploaded resume blocked every other request to the API; it runs in a worker thread now.

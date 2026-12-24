@@ -119,7 +119,7 @@ At the end of U4, 2026-12-24. The design is in [design/u4/](design/u4/DESIGN.md)
 | Suite | Result |
 |---|---|
 | Backend without a database | 836 passed |
-| Backend with Postgres 16 | 357 passed, 1 skipped (POSIX only; it runs in CI) |
+| Backend with Postgres 16 | 358 passed, 1 skipped (POSIX only; it runs in CI) |
 | Frontend unit tests (`npm test`) | 524 passed |
 | Browser tests on the real stack (`npm run e2e`) | 72 passed: the way through the app and six pieces of work (draft to files, decline, apply to follow-up, memories in the agent's next run, a job of your own, How you compare) in Chromium, Firefox and WebKit; 51 screens and states in both themes at 390 and 1360 px, each walked through with the Tab key; the three cases of lost data; a resume upload; and Caddy's rules |
 
@@ -146,6 +146,7 @@ What U4 decided beyond its criteria:
 - **`followed_up` needs an application you sent.** For another job it is a 409. Logged before the reminder is due, it cancels the reminder.
 - **A company counts under both of its names,** the one on the jobs page and the job board's. A memory about "DoorDash" had no effect, because the agent knows it as "doordashusa".
 - **A resume in which nothing was found is refused.** A scan used to replace the profile with an empty one.
+- **A process that starts locks no table of a current database.** The migration used `ALTER TABLE ... IF NOT EXISTS`, which locks the table with nothing to add, too, and the health checks start a process every 30 seconds. A CI run ended in the deadlock; v2.0.0 has it as well.
 - **The Streamlit app is the demo and nothing else.** It has no login, so it can't decide about applications any more. Without a database it shows the same as before, element by element.
 
 Left open on purpose, for later phases:

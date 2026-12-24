@@ -749,11 +749,35 @@ def _column_exists(conn, table, column):
         "AND column_name = :c"), {"t": table, "c": column}).scalar())
 
 
+def _add_columns(conn, table, *columns):
+    """Add the columns the table lacks ("name TYPE ..."). It looks first:
+    ALTER TABLE ... ADD COLUMN IF NOT EXISTS locks the whole table even when
+    it has nothing to add. Every process runs the migrations when it starts,
+    and the health checks of the worker and the scheduler start one every 30
+    seconds: whoever used two tables at that moment was ended as a deadlock."""
+    present = set(conn.execute(text(
+        "SELECT column_name FROM information_schema.columns "
+        "WHERE table_schema = current_schema() AND table_name = :t"), {"t": table}).scalars())
+    for column in columns:
+        if column.split()[0] not in present:
+            conn.execute(text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column}"))
+
+
+def _create_unique_index(conn, name, definition):
+    """The same for an index: IF NOT EXISTS locks out the table's writers
+    before it looks."""
+    if conn.execute(text(
+            "SELECT 1 FROM pg_indexes WHERE schemaname = current_schema() "
+            "AND indexname = :n"), {"n": name}).first() is None:
+        conn.execute(text(f"CREATE UNIQUE INDEX IF NOT EXISTS {name} ON {definition}"))
+
+
 def _run_migrations(conn=None):
     """Idempotent, additive migrations for columns added after the original
     schema.sql shipped. create_all() does NOT alter existing tables, so
-    databases created before a column existed need these. Each statement is
-    IF NOT EXISTS (or checks first) -- safe to run on every startup. (Whole
+    databases created before a column existed need these. Each step checks
+    first and locks no table that is current, so every startup can run them
+    while others are at work (_add_columns says why). (Whole
     new tables need nothing here: create_all() creates missing tables, with
     their indexes and constraints -- that is how existing databases get
     tasks (Phase 1) and job_scores (Phase 3).)
@@ -765,27 +789,18 @@ def _run_migrations(conn=None):
             _run_migrations(own)
         return
     _take_migration_lock(conn)
-    conn.execute(text(
-        "ALTER TABLE events ADD COLUMN IF NOT EXISTS note TEXT"))
+    _add_columns(conn, "events", "note TEXT")
     # v2 corpus identity + change detection. The DEFAULT backfills
     # existing rows with an empty postings list.
-    conn.execute(text(
-        "ALTER TABLE canonical_jobs ADD COLUMN IF NOT EXISTS "
-        "postings JSONB NOT NULL DEFAULT '[]'::jsonb"))
-    conn.execute(text(
-        "ALTER TABLE canonical_jobs ADD COLUMN IF NOT EXISTS content_hash TEXT"))
-    conn.execute(text(
-        "ALTER TABLE canonical_jobs ADD COLUMN IF NOT EXISTS "
-        "content_changed_at TIMESTAMPTZ"))
+    _add_columns(conn, "canonical_jobs", "postings JSONB NOT NULL DEFAULT '[]'::jsonb",
+                 "content_hash TEXT", "content_changed_at TIMESTAMPTZ")
     # v2 queue (Phase 2) columns on a Phase 1 tasks table. The partial
     # unique index allows one queued/running task per concurrency_key; all
     # pre-existing rows have a NULL key, so it builds without conflicts.
-    for column in ("concurrency_key TEXT", "result JSONB",
-                   "started_at TIMESTAMPTZ", "finished_at TIMESTAMPTZ"):
-        conn.execute(text(f"ALTER TABLE tasks ADD COLUMN IF NOT EXISTS {column}"))
-    conn.execute(text(
-        f"CREATE UNIQUE INDEX IF NOT EXISTS {TASK_CONCURRENCY_INDEX} "
-        f"ON tasks (concurrency_key) WHERE {_task_active_predicate()}"))
+    _add_columns(conn, "tasks", "concurrency_key TEXT", "result JSONB",
+                 "started_at TIMESTAMPTZ", "finished_at TIMESTAMPTZ")
+    _create_unique_index(conn, TASK_CONCURRENCY_INDEX,
+                         f"tasks (concurrency_key) WHERE {_task_active_predicate()}")
     # Phase 3 review: job_scores is keyed on the scoring fingerprint
     # (scoring.cache_key()), not the bare FORMULA_VERSION. The rename keeps
     # the primary key and lookup index (they follow the column); the old
@@ -801,8 +816,7 @@ def _run_migrations(conn=None):
     # superset, so existing rows validate). An up-to-date constraint is left
     # alone: re-running never rewrites it (same pg_constraint oid).
     # Phase 5: the posting triage matched on location (agent/locations.py).
-    conn.execute(text(
-        "ALTER TABLE applications ADD COLUMN IF NOT EXISTS posting JSONB"))
+    _add_columns(conn, "applications", "posting JSONB")
     _migrate_phase5(conn)
     _migrate_phase6(conn)
     _migrate_phase7(conn)
@@ -842,49 +856,38 @@ def _migrate_v3(conn):
     create_all() made them."""
     # The app's one user. Which row it is, is decided where the profile is at
     # hand (owner.owner_id), not here: the scheduler migrates too, and has none.
-    conn.execute(text(
-        "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_owner BOOLEAN NOT NULL DEFAULT false"))
-    conn.execute(text(
-        "CREATE UNIQUE INDEX IF NOT EXISTS uq_users_owner ON users (is_owner) WHERE is_owner"))
+    _add_columns(conn, "users", "is_owner BOOLEAN NOT NULL DEFAULT false")
+    _create_unique_index(conn, "uq_users_owner", "users (is_owner) WHERE is_owner")
     # A repeated POST /v1/tracker/events logs one event.
-    conn.execute(text("ALTER TABLE events ADD COLUMN IF NOT EXISTS idempotency_key TEXT"))
-    conn.execute(text(
-        "CREATE UNIQUE INDEX IF NOT EXISTS uq_events_idempotency_key "
-        "ON events (user_id, idempotency_key) WHERE idempotency_key IS NOT NULL"))
+    _add_columns(conn, "events", "idempotency_key TEXT")
+    _create_unique_index(conn, "uq_events_idempotency_key",
+                         "events (user_id, idempotency_key) WHERE idempotency_key IS NOT NULL")
 
 
 def _migrate_phase8(conn):
     """Phase 8 on a Phase 7 database. process_heartbeats and llm_usage are
     new tables: create_all() made them."""
     # Budget deferrals are counted apart from rate-limit deferrals.
-    conn.execute(text(
-        "ALTER TABLE tasks ADD COLUMN IF NOT EXISTS budget_deferrals INT NOT NULL DEFAULT 0"))
+    _add_columns(conn, "tasks", "budget_deferrals INT NOT NULL DEFAULT 0")
 
 
 def _migrate_phase7(conn):
     """Phase 7 on a Phase 6 database (each step checks first).
     llm_rate_limits is a new table: create_all() made it."""
     # Rate-limit deferrals: retries that consumed no attempt, and their wait.
-    conn.execute(text(
-        "ALTER TABLE tasks ADD COLUMN IF NOT EXISTS deferrals INT NOT NULL DEFAULT 0"))
-    conn.execute(text(
-        "ALTER TABLE tasks ADD COLUMN IF NOT EXISTS "
-        "deferred_s DOUBLE PRECISION NOT NULL DEFAULT 0"))
+    _add_columns(conn, "tasks", "deferrals INT NOT NULL DEFAULT 0",
+                 "deferred_s DOUBLE PRECISION NOT NULL DEFAULT 0")
     # The company's display name (the unique key is unchanged).
-    conn.execute(text(
-        "ALTER TABLE canonical_jobs ADD COLUMN IF NOT EXISTS company_display TEXT"))
+    _add_columns(conn, "canonical_jobs", "company_display TEXT")
 
 
 def _migrate_phase6(conn):
     """Phase 6 on a Phase 5 database (each step checks first).
     agent_memories is a new table: create_all() made it."""
     # Which memories moved an application up the triage order.
-    conn.execute(text(
-        "ALTER TABLE applications ADD COLUMN IF NOT EXISTS memory_effects JSONB"))
+    _add_columns(conn, "applications", "memory_effects JSONB")
     # Follow-ups: the due flag and the follow-up draft action.
-    conn.execute(text(
-        "ALTER TABLE applications ADD COLUMN IF NOT EXISTS "
-        "follow_up_due BOOLEAN NOT NULL DEFAULT false"))
+    _add_columns(conn, "applications", "follow_up_due BOOLEAN NOT NULL DEFAULT false")
     name = "application_actions_action_check"
     if not check_allows_exactly(_check_def(conn, "application_actions", name),
                                 "action", ACTION_KINDS):
@@ -896,18 +899,14 @@ def _migrate_phase5(conn):
     first, so re-running changes nothing. approvals and
     application_actions are new tables: create_all() made them."""
     # Who caused an agent event.
-    conn.execute(text("ALTER TABLE events ADD COLUMN IF NOT EXISTS source TEXT"))
+    _add_columns(conn, "events", "source TEXT")
     if _check_def(conn, "events", EVENT_SOURCE_CHECK_NAME) is None:
         conn.execute(text(
             f"ALTER TABLE events ADD CONSTRAINT {EVENT_SOURCE_CHECK_NAME} "
             f"CHECK ({_in_list('source', EVENT_SOURCES)})"))
     # The application's review flag and documents version.
-    conn.execute(text(
-        "ALTER TABLE applications ADD COLUMN IF NOT EXISTS "
-        "needs_review BOOLEAN NOT NULL DEFAULT false"))
-    conn.execute(text(
-        "ALTER TABLE applications ADD COLUMN IF NOT EXISTS "
-        "version INTEGER NOT NULL DEFAULT 0"))
+    _add_columns(conn, "applications", "needs_review BOOLEAN NOT NULL DEFAULT false",
+                 "version INTEGER NOT NULL DEFAULT 0")
     # The new status set. Phase 4's drafted / needs_review rows are
     # awaiting the user now: version 1 (their one draft), with the flag
     # carrying what 'needs_review' meant -- and the approval expiry task

@@ -1,6 +1,7 @@
 """Migrations must upgrade a database created by an OLDER schema.sql in
 place, idempotently, without losing rows. Each test runs in a throwaway
 schema (see the ``pg`` fixture in conftest.py)."""
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -301,6 +302,20 @@ def test_rerunning_migrations_never_rewrites_the_events_check(
     _migrate(monkeypatch)
     db._run_migrations()                           # the bare entry point too
     assert _event_check_oid(pg) == first
+
+
+def test_a_new_process_locks_no_table_of_a_current_database(pg, monkeypatch):
+    """Every process migrates when it starts, and the health checks of the
+    worker and the scheduler start one every 30 seconds. ALTER TABLE ... IF
+    NOT EXISTS locks the table with nothing to add, too, so a request or a
+    task that used two tables at that moment was ended as a deadlock."""
+    db.init_db()
+    tables = ", ".join(table.name for table in db.Base.metadata.sorted_tables)
+    monkeypatch.setattr(db, "_initialized", False)
+    with ThreadPoolExecutor(1) as pool:
+        with pg.begin() as at_work:
+            at_work.execute(text(f"LOCK TABLE {tables} IN ROW EXCLUSIVE MODE"))
+            pool.submit(db.init_db).result(timeout=10)
 
 
 def test_migrations_take_the_advisory_lock(pg, monkeypatch):
